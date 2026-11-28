@@ -1,7 +1,7 @@
 /** 隱藏資訊的唯一出口：只挑看得到的欄位組出畫面資料，新增狀態欄位時預設不外流。 */
 import type { CellKey, Terrain } from './board';
 import type { TileKind } from './tiles';
-import type { GameSettings, GameState, Phase, Piece, PlayerId } from './types';
+import type { ExplorerAt, GameSettings, GameState, Phase, Piece, PlayerId } from './types';
 
 export interface PlayerView {
   readonly you: PlayerId;
@@ -11,7 +11,7 @@ export interface PlayerView {
   readonly explorers: readonly {
     readonly id: number;
     readonly owner: PlayerId;
-    readonly cell: CellKey;
+    readonly at: ExplorerAt;
   }[];
   /** 自己還沒放上場的分值 */
   readonly unplacedValues: readonly number[];
@@ -35,9 +35,12 @@ export function viewFor(state: GameState, player: PlayerId): PlayerView {
   return {
     you: player,
     settings: { ...state.settings },
-    phase: { ...state.phase },
+    phase:
+      state.phase.kind === 'turn'
+        ? { ...state.phase, spent: [...state.phase.spent] }
+        : { ...state.phase },
     tiles: Object.entries(state.tiles).map(([cell, { terrain }]) => ({ cell, terrain })),
-    explorers: state.explorers.map(({ id, owner, cell }) => ({ id, owner, cell })),
+    explorers: state.explorers.map(({ id, owner, at }) => ({ id, owner, at: { ...at } })),
     unplacedValues: [...state.supply[player]!],
     unplacedCounts: state.supply.map((values) => values.length),
     boatsToPlace: [...state.boatsToPlace],

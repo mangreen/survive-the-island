@@ -67,7 +67,7 @@ describe('viewFor', () => {
     const view = viewFor(state, 0);
     expect(view.unplacedValues).toEqual([]);
     for (const explorer of view.explorers) {
-      expect(Object.keys(explorer).sort()).toEqual(['cell', 'id', 'owner']);
+      expect(Object.keys(explorer).sort()).toEqual(['at', 'id', 'owner']);
     }
     expect(viewFor(newGame(4), 2).unplacedValues).toHaveLength(10);
   });

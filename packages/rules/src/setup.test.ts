@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { ISLAND_CELLS, SERPENT_STARTS, TERRAINS, hexKey, neighbors } from './board';
 import { applyAction, createGame, legalActions, replay } from './game';
 import { PLAYER_COUNTS, act, newGame, playSetup, settings } from './testing';
-import type { Action, GameState } from './types';
+import type { Action, Explorer, GameState } from './types';
 
 const sorted = (values: readonly number[]) => [...values].sort((a, b) => a - b);
+const cellOf = ({ at }: Explorer): string => (at.kind === 'tile' ? at.cell : '');
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object') {
@@ -86,6 +87,14 @@ describe('開局', () => {
     expect(sorted(state.supply[0]!)).not.toContain(6);
   });
 
+  // 回歸：地形用物件存，`in` 會把 toString 這類內建名稱當成板塊
+  it.each(['toString', '__proto__', 'constructor'])('ENG-5：拒絕假的格子代號 %s', (cell) => {
+    expect(applyAction(newGame(4), { type: 'placeExplorer', player: 0, cell, value: 1 })).toEqual({
+      ok: false,
+      reason: 'no-tile',
+    });
+  });
+
   it.each(PLAYER_COUNTS)('SET-4：%i 人放完後，每人的人物都在板塊上', (players) => {
     const state = playSetup(newGame(players), 'explorers').state;
     const each = ({ 5: 8, 6: 7 } as Record<number, number>)[players] ?? 10;
@@ -93,7 +102,7 @@ describe('開局', () => {
     for (let player = 0; player < players; player++) {
       expect(state.explorers.filter((e) => e.owner === player)).toHaveLength(each);
     }
-    expect(new Set(state.explorers.map((e) => e.cell)).size).toBe(Math.min(40, each * players));
+    expect(new Set(state.explorers.map(cellOf)).size).toBe(Math.min(40, each * players));
     expect(state.phase).toEqual({ kind: 'placeBoats', player: 0 });
   });
 
@@ -103,7 +112,9 @@ describe('開局', () => {
       const extras = state.explorers.slice(40);
       expect(extras.map((e) => e.owner)).toEqual([4, 5]);
       for (const extra of extras) {
-        const mates = state.explorers.filter((e) => e.cell === extra.cell && e.id !== extra.id);
+        const mates = state.explorers.filter(
+          (e) => cellOf(e) === cellOf(extra) && e.id !== extra.id,
+        );
         expect(mates.length).toBeGreaterThan(0);
         expect(mates.map((e) => e.owner)).not.toContain(extra.owner);
       }
@@ -113,7 +124,7 @@ describe('開局', () => {
   it('SET-6：沒有空板塊時，放到有自己顏色的板塊會被拒絕', () => {
     let state = newGame(6);
     while (state.explorers.length < 40) state = act(state, legalActions(state)[0]!);
-    const own = state.explorers.find((e) => e.owner === 4)!.cell;
+    const own = cellOf(state.explorers.find((e) => e.owner === 4)!);
     const value = state.supply[4]![0]!;
     expect(applyAction(state, { type: 'placeExplorer', player: 4, cell: own, value })).toEqual({
       ok: false,
@@ -153,7 +164,7 @@ describe('開局', () => {
     const { state, actions } = playSetup(start, 'boats');
     expect(actions.map((a) => a.player)).toEqual(order);
     expect(state.boats).toHaveLength(order.length);
-    expect(state.phase).toEqual({ kind: 'turn', player: 0 });
+    expect(state.phase).toMatchObject({ kind: 'turn', player: 0 });
   });
 
   it.each([1, 7, 2.5])('拒絕不支援的人數 %s', (playerCount) => {
