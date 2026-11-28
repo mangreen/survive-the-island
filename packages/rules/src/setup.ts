@@ -13,9 +13,11 @@ import {
 } from './board';
 import { createRandom, type Seed } from './random';
 import { TILE_KINDS, allocateBacks, type TileKind } from './tiles';
+import { turnStart } from './turn';
 import type {
   Action,
   ActionResult,
+  Explorer,
   GameSettings,
   GameState,
   PlayerId,
@@ -98,8 +100,12 @@ function nextWith(
   return undefined;
 }
 
+/** 布置階段每個人都在板塊上 */
+const tileOf = ({ at }: Explorer): CellKey | undefined =>
+  at.kind === 'tile' ? at.cell : undefined;
+
 const hasEmptyTile = (state: GameState): boolean =>
-  Object.keys(state.tiles).length > new Set(state.explorers.map((e) => e.cell)).size;
+  Object.keys(state.tiles).length > new Set(state.explorers.map(tileOf)).size;
 
 /** 能不能把 player 的人物放到這格；可以就回傳 null */
 function explorerCellProblem(
@@ -107,8 +113,8 @@ function explorerCellProblem(
   player: PlayerId,
   cell: CellKey,
 ): RejectReason | null {
-  if (!(cell in state.tiles)) return 'no-tile';
-  const occupants = state.explorers.filter((e) => e.cell === cell);
+  if (!Object.hasOwn(state.tiles, cell)) return 'no-tile';
+  const occupants = state.explorers.filter((e) => tileOf(e) === cell);
   if (hasEmptyTile(state)) return occupants.length > 0 ? 'tile-occupied' : null;
   // 板塊放滿之後只會剩 6 人局的最後兩人
   return occupants.some((e) => e.owner === player) ? 'own-color-on-tile' : null;
@@ -134,7 +140,7 @@ export function placeExplorer(
     state: {
       ...state,
       supply,
-      explorers: [...state.explorers, { id, owner: player, value, cell }],
+      explorers: [...state.explorers, { id, owner: player, value, at: { kind: 'tile', cell } }],
       phase:
         next === undefined
           ? { kind: 'placeBoats', player: 0 }
@@ -146,11 +152,11 @@ export function placeExplorer(
 
 function boatCellProblem(state: GameState, cell: CellKey): RejectReason | null {
   if (!isCell(cell)) return 'unknown-cell';
-  if (cell in state.tiles) return 'not-sea';
+  if (Object.hasOwn(state.tiles, cell)) return 'not-sea';
   if ([...state.boats, ...state.serpents].some((piece) => piece.cell === cell)) {
     return 'space-blocked';
   }
-  return neighbors(cell).some((other) => other in state.tiles) ? null : 'not-coast';
+  return neighbors(cell).some((other) => Object.hasOwn(state.tiles, other)) ? null : 'not-coast';
 }
 
 export function placeBoat(
@@ -164,14 +170,12 @@ export function placeBoat(
   const id = state.boats.length;
   const boatsToPlace = state.boatsToPlace.map((count, i) => (i === player ? count - 1 : count));
   const next = nextWith(player, state.settings.playerCount, (p) => boatsToPlace[p]! > 0);
+  const placed = { ...state, boatsToPlace, boats: [...state.boats, { id, cell }] };
   return {
     ok: true,
     state: {
-      ...state,
-      boatsToPlace,
-      boats: [...state.boats, { id, cell }],
-      phase:
-        next === undefined ? { kind: 'turn', player: 0 } : { kind: 'placeBoats', player: next },
+      ...placed,
+      phase: next === undefined ? turnStart(placed, 0) : { kind: 'placeBoats', player: next },
     },
     events: [{ type: 'boatPlaced', cause: 'setup', player, boatId: id, cell }],
   };

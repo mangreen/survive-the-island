@@ -15,7 +15,15 @@ export interface GameSettings {
 export type Phase =
   | { readonly kind: 'placeExplorers'; readonly player: PlayerId }
   | { readonly kind: 'placeBoats'; readonly player: PlayerId }
-  | { readonly kind: 'turn'; readonly player: PlayerId };
+  | {
+      readonly kind: 'turn';
+      readonly player: PlayerId;
+      /** 拆地形與擲生物骰還沒實作 */
+      readonly step: 'move' | 'sink';
+      readonly movesLeft: number;
+      /** 這回合不能再自己移動的泳者（MOVE-6、MOVE-18） */
+      readonly spent: readonly number[];
+    };
 
 export interface Tile {
   readonly terrain: Terrain;
@@ -23,12 +31,25 @@ export interface Tile {
   readonly back: TileKind;
 }
 
+export type ExplorerAt =
+  | { readonly kind: 'tile'; readonly cell: CellKey }
+  /** 泳者 */
+  | { readonly kind: 'sea'; readonly cell: CellKey }
+  | { readonly kind: 'boat'; readonly boat: number }
+  /** 已上安全島 */
+  | { readonly kind: 'safe' }
+  /** 離場 */
+  | { readonly kind: 'lost' };
+
+/** 人物能主動移動到的地方 */
+export type Destination = Exclude<ExplorerAt, { readonly kind: 'lost' }>;
+
 export interface Explorer {
   readonly id: number;
   readonly owner: PlayerId;
   /** 隱藏：放下後沒有人看得到 */
   readonly value: number;
-  readonly cell: CellKey;
+  readonly at: ExplorerAt;
 }
 
 /** 船和生物 */
@@ -62,7 +83,20 @@ export type Action =
       readonly cell: CellKey;
       readonly value: number;
     }
-  | { readonly type: 'placeBoat'; readonly player: PlayerId; readonly cell: CellKey };
+  | { readonly type: 'placeBoat'; readonly player: PlayerId; readonly cell: CellKey }
+  | {
+      readonly type: 'moveExplorer';
+      readonly player: PlayerId;
+      readonly explorer: number;
+      readonly to: Destination;
+    }
+  | {
+      readonly type: 'moveBoat';
+      readonly player: PlayerId;
+      readonly boat: number;
+      readonly cell: CellKey;
+    }
+  | { readonly type: 'endMove'; readonly player: PlayerId };
 
 export type RejectReason =
   | 'wrong-phase'
@@ -74,26 +108,76 @@ export type RejectReason =
   | 'value-unavailable'
   | 'not-sea'
   | 'space-blocked'
-  | 'not-coast';
+  | 'not-coast'
+  | 'unknown-explorer'
+  | 'not-your-explorer'
+  | 'explorer-gone'
+  | 'already-moved'
+  | 'left-island'
+  | 'not-adjacent'
+  | 'not-landing'
+  | 'unknown-boat'
+  | 'boat-full'
+  | 'not-controller';
 
 /** 事件發生的原因，之後的提示與教學要用 */
-export type Cause = 'setup';
+export type Cause = 'setup' | 'move' | 'player' | 'serpent' | 'shark' | 'whale';
 
 /** 事件會給所有人看，不可放隱藏資訊 */
 export type GameEvent =
   | {
       readonly type: 'explorerPlaced';
-      readonly cause: Cause;
+      readonly cause: 'setup';
       readonly player: PlayerId;
       readonly explorerId: number;
       readonly cell: CellKey;
     }
   | {
       readonly type: 'boatPlaced';
-      readonly cause: Cause;
+      readonly cause: 'setup';
       readonly player: PlayerId;
       readonly boatId: number;
       readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'explorerMoved';
+      readonly cause: 'move';
+      readonly player: PlayerId;
+      readonly explorerId: number;
+      readonly from: ExplorerAt;
+      readonly to: Destination;
+    }
+  | {
+      readonly type: 'boatMoved';
+      readonly cause: 'move';
+      readonly player: PlayerId;
+      readonly boatId: number;
+      readonly from: CellKey;
+      readonly to: CellKey;
+    }
+  | {
+      readonly type: 'boatDestroyed';
+      readonly cause: Extract<Cause, 'serpent' | 'whale'>;
+      readonly boatId: number;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'explorerFellIn';
+      readonly cause: Extract<Cause, 'serpent' | 'whale'>;
+      readonly explorerId: number;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'explorerLost';
+      readonly cause: Extract<Cause, 'serpent' | 'shark'>;
+      readonly explorerId: number;
+      readonly cell: CellKey;
+    }
+  | { readonly type: 'explorerRescued'; readonly cause: 'move'; readonly explorerId: number }
+  | {
+      readonly type: 'moveEnded';
+      readonly cause: Extract<Cause, 'player' | 'move'>;
+      readonly player: PlayerId;
     };
 
 export type ActionResult =

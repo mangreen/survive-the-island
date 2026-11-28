@@ -1,7 +1,8 @@
 /** 測試共用：快速開局、隨機走完布置。 */
 import { applyAction, createGame, legalActions } from './game';
+import { turnStart } from './turn';
 import { createRandom, type Seed } from './random';
-import type { Action, GameSettings, GameState } from './types';
+import type { Action, ExplorerAt, GameSettings, GameState, Piece, PlayerId } from './types';
 
 export const PLAYER_COUNTS = [2, 3, 4, 5, 6] as const;
 
@@ -19,6 +20,33 @@ export function act(state: GameState, action: Action): GameState {
   const result = applyAction(state, action);
   if (!result.ok) throw new Error(`測試動作被拒絕：${result.reason}`);
   return result.state;
+}
+
+export interface Scenario {
+  /** 依序給編號 0、1、2…：[擁有者, 位置] */
+  readonly explorers: readonly (readonly [PlayerId, ExplorerAt])[];
+  readonly boats?: readonly string[];
+  readonly serpents?: readonly string[];
+  readonly sharks?: readonly string[];
+  readonly whales?: readonly string[];
+}
+
+const pieces = (cells: readonly string[] = []): Piece[] => cells.map((cell, id) => ({ id, cell }));
+
+/** 直接擺出一個盤面，輪到玩家 0 移動。沒指定的生物就是沒有。 */
+export function scenario(setup: Scenario): GameState {
+  const base = newGame(4);
+  const state: GameState = {
+    ...base,
+    explorers: setup.explorers.map(([owner, at], id) => ({ id, owner, at, value: 1 })),
+    supply: base.supply.map(() => []),
+    boatsToPlace: base.boatsToPlace.map(() => 0),
+    boats: pieces(setup.boats),
+    serpents: pieces(setup.serpents),
+    sharks: pieces(setup.sharks),
+    whales: pieces(setup.whales),
+  };
+  return { ...state, phase: turnStart(state, 0) };
 }
 
 /** 隨機挑合法動作，走完指定的布置階段（all 是兩個都走完） */
