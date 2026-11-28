@@ -31,7 +31,7 @@ M0 驗收步驟見 [docs/runbooks/m0-acceptance.md](docs/runbooks/m0-acceptance.
 
 - `main` 只透過 Pull Request 更新（初始提交除外）。合併授權分級見 [AGENTS.md](AGENTS.md#git-與合併授權)。
 - 里程碑分支併入 `main` 前，由專案擁有者驗收。
-- 除 `main` 外，只保留最新的里程碑分支。
+- 除 `main` 外，每個里程碑保留一支里程碑分支；里程碑內的小分支併入後刪除。
 
 ## 第三方內容
 
