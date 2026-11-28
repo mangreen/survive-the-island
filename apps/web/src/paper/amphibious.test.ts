@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { explorerForms } from './pieces';
-import { PLAYER_COLORS } from './palette';
+import { PALETTE, PLAYER_COLORS } from './palette';
 import { SURFACES } from './surfaces';
 
 function bounds(geometry: THREE.BufferGeometry): THREE.Box3 {
@@ -16,18 +16,19 @@ function hasWater(geometry: THREE.BufferGeometry): boolean {
   return Array.from({ length: surface.count }).some((_, i) => surface.getComponent(i, channel) > 0);
 }
 
-/** 高過指定高度的頂點裡，有沒有這個紙色 */
-function showsAbove(geometry: THREE.BufferGeometry, color: string, y: number): boolean {
+/** 指定紙色的所有頂點 */
+function vertices(geometry: THREE.BufferGeometry, color: string): THREE.Vector3[] {
   const position = geometry.getAttribute('position');
   const colors = geometry.getAttribute('color');
   const want = new THREE.Color(color);
-  return Array.from({ length: position.count }).some(
-    (_, i) =>
-      position.getY(i) > y &&
-      Math.abs(colors.getX(i) - want.r) < 1e-4 &&
-      Math.abs(colors.getY(i) - want.g) < 1e-4 &&
-      Math.abs(colors.getZ(i) - want.b) < 1e-4,
-  );
+  return Array.from({ length: position.count }, (_, i) => i)
+    .filter(
+      (i) =>
+        Math.abs(colors.getX(i) - want.r) < 1e-4 &&
+        Math.abs(colors.getY(i) - want.g) < 1e-4 &&
+        Math.abs(colors.getZ(i) - want.b) < 1e-4,
+    )
+    .map((i) => new THREE.Vector3().fromBufferAttribute(position, i));
 }
 
 describe('人物的陸上與海中外形', () => {
@@ -39,7 +40,7 @@ describe('人物的陸上與海中外形', () => {
   });
 
   it.each(PLAYER_COLORS)('%s：海中仍看得出是哪位玩家', (color) => {
-    expect(showsAbove(explorerForms(color).sea, color, 0.1)).toBe(true);
+    expect(vertices(explorerForms(color).sea, color).some((p) => p.y > 0.1)).toBe(true);
   });
 
   it('只有海中外形帶水波', () => {
@@ -48,12 +49,34 @@ describe('人物的陸上與海中外形', () => {
     expect(hasWater(land)).toBe(false);
   });
 
-  it('海中外形張開手臂划水，比陸上寬，但不超出一格', () => {
+  it('浮圈用陸上底座的奶油色，看得出是同一個棋子', () => {
     const { land, sea } = explorerForms(PLAYER_COLORS[0]);
-    const width = (geometry: THREE.BufferGeometry) =>
-      bounds(geometry).max.x - bounds(geometry).min.x;
-    expect(width(sea)).toBeGreaterThan(width(land) * 1.5);
-    // 板塊上的人物放大 1.38 倍，一格寬 2
-    expect(width(sea) * 1.38).toBeLessThan(1.5);
+    for (const form of [land, sea]) {
+      expect(vertices(form, PALETTE.cream).some((p) => p.y < 0.06)).toBe(true);
+    }
+    // 浮圈比陸上底座大；一格寬 2，放大 1.38 倍後四周仍要留空間
+    const width = bounds(sea).max.x - bounds(sea).min.x;
+    expect(width).toBeGreaterThan(0.55);
+    expect(width * 1.38).toBeLessThan(1);
+  });
+
+  it('身體歪向一邊漂著', () => {
+    const middle = (form: THREE.BufferGeometry, above: number) => {
+      const xs = vertices(form, PLAYER_COLORS[0])
+        .filter((p) => p.y > above)
+        .map((p) => p.x);
+      return (Math.min(...xs) + Math.max(...xs)) / 2;
+    };
+    const { land, sea } = explorerForms(PLAYER_COLORS[0]);
+    // 最高處是帽子：陸上正中，海中偏向一側
+    expect(Math.abs(middle(land, 0.6))).toBeLessThan(0.02);
+    expect(middle(sea, 0.44)).toBeLessThan(-0.08);
+  });
+
+  it('只舉起一隻手', () => {
+    const skin = vertices(explorerForms(PLAYER_COLORS[0]).sea, PALETTE.skin);
+    // 頭往左歪，右邊高處的膚色只會是手；左邊沒有伸出去的手
+    expect(skin.some((p) => p.x > 0.08 && p.y > 0.34)).toBe(true);
+    expect(skin.some((p) => p.x < -0.26)).toBe(false);
   });
 });

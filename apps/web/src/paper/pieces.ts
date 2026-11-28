@@ -209,98 +209,77 @@ export function explorer(color: string): THREE.BufferGeometry {
   return merge([base, body, ...headAndHat(color, 0.52)]);
 }
 
+/** 水面高度，和海中人物歪向左邊的角度 */
+const WATERLINE = 0.02;
+const SWIM_TILT = 0.34;
+
+/** 直立時的座標換成歪著漂的座標（xy 平面） */
+function tilted([x, y]: Point): Point {
+  const [cos, sin] = [Math.cos(SWIM_TILT), Math.sin(SWIM_TILT)];
+  return [x * cos - y * sin + 0.03, x * sin + y * cos - 0.02];
+}
+
+/** 剪掉多邊形在水線以下的部分 */
+function cutAtWater(points: readonly Point[]): Point[] {
+  return points.flatMap((a, i): Point[] => {
+    const b = points[(i + 1) % points.length]!;
+    const kept: Point[] = a[1] >= WATERLINE ? [a] : [];
+    if (a[1] >= WATERLINE !== b[1] >= WATERLINE) {
+      const t = (WATERLINE - a[1]) / (b[1] - a[1]);
+      kept.push([a[0] + (b[0] - a[0]) * t, WATERLINE]);
+    }
+    return kept;
+  });
+}
+
+/** 浮圈：和陸上底座一樣的奶油色外圈，中間是水 */
+function floatRing(): THREE.BufferGeometry {
+  const ring = slab(ellipse(0, 0, 0.31, 0.31, 16), PALETTE.cream, 0, 0.035, PALETTE.ink);
+  const water = slab(ellipse(0, 0, 0.23, 0.23, 16), PALETTE.seaLight, 0.035, 0.012);
+  return merge([ring, textured(water, 'water')]);
+}
+
 /**
- * 海中的人物：水面以下看不到，只剩上半身、一手划出水面、一手往前伸，周圍是水波。
+ * 海中的人物：和陸上同一個人，手臂以下沉在水裡，歪著漂在浮圈中、舉起一隻手。
  * y = 0 是水面。
  */
 function swimmer(color: string): THREE.BufferGeometry {
-  // 身體前面立一片小浪蓋住胸口下緣，看起來是泡在水裡而不是坐在上面
-  const wave = (points: readonly Point[], color: string, z: number) => {
-    const geometry = textured(card(points, color, 0.025, PALETTE.seaFoam), 'water');
-    geometry.translate(0, 0, z);
-    return geometry;
-  };
-  const frontWave = wave(
-    [
-      [-0.25, 0],
-      [0.25, 0],
-      [0.19, 0.07],
-      [0.12, 0.045],
-      [0.04, 0.1],
-      [-0.04, 0.055],
-      [-0.13, 0.09],
-      [-0.19, 0.045],
-    ],
-    PALETTE.seaFoam,
-    0.11,
-  );
-  const chestOutline: readonly Point[] = [
-    [-0.15, 0.02],
-    [0.15, 0.02],
-    [0.16, 0.12],
-    [0.09, 0.2],
-    [-0.09, 0.2],
-    [-0.16, 0.12],
+  // 左邊是陸上人物的短手臂；右邊那隻舉起來了。身體往下多畫一段，歪了以後再沿水線剪掉
+  const chest: readonly Point[] = [
+    [-0.18, 0.02],
+    [-0.1, 0.18],
+    [0.1, 0.18],
+    [0.13, 0.02],
+    [0.12, -0.1],
+    [-0.12, -0.1],
   ];
-  // 側向的紙片剪窄，才不會穿出前面的浪
-  const chestSide = card(
-    chestOutline.map(([x, y]): Point => [x * 0.55, y]),
+  const front = card(cutAtWater(chest.map(tilted)), color, 0.05);
+  // 前後向的紙片剪窄，從上面看才不會像一根棍子伸出水面
+  const side = card(
+    [
+      [-0.08, 0.02],
+      [0.08, 0.02],
+      [0.045, 0.18],
+      [-0.045, 0.18],
+    ],
     color,
     0.05,
   ).rotateY(Math.PI / 2);
-  const chest = merge([card(chestOutline, color, 0.05), chestSide]);
-  // 手臂是單片紙，往後仰一點讓俯視鏡頭看得到
-  const arm = (points: readonly Point[], z: number) =>
-    leanArm(card(ribbon(points, 0.085, 0.055), color, 0.04), z);
-  const hand = (x: number, y: number, z: number) =>
-    leanArm(card(ellipse(x, y, 0.048, 0.048, 8), PALETTE.skin, 0.05), z);
-  const splash = (x: number, size: number) =>
-    leanArm(
-      card(
-        [
-          [x - size * 0.5, 0.03],
-          [x + size * 0.5, 0.03],
-          [x + size * 0.15, 0.03 + size],
-        ],
-        PALETTE.cream,
-        0.02,
-      ),
-      0.06,
-    );
-  return merge([
-    ripple(0.31, 0.21),
-    chest,
-    frontWave,
-    ...headAndHat(color, 0.33),
-    // 一手高舉過肩往下划，一手貼著水面往前伸
-    arm(
-      [
-        [0.11, 0.15],
-        [0.27, 0.33],
-        [0.38, 0.14],
-      ],
-      0.02,
-    ),
-    hand(0.39, 0.1, 0.02),
-    arm(
-      [
-        [-0.11, 0.13],
-        [-0.24, 0.07],
-        [-0.34, 0.05],
-      ],
-      0.08,
-    ),
-    hand(-0.36, 0.05, 0.08),
-    splash(0.42, 0.1),
-    splash(0.5, 0.06),
-  ]);
-}
-
-/** 以水面為軸往後仰 */
-function leanArm<T extends THREE.BufferGeometry>(geometry: T, z: number): T {
-  geometry.rotateX(-0.42);
-  geometry.translate(0, 0, z);
-  return geometry;
+  const arm = card(
+    [
+      [0.07, 0.07],
+      [0.15, 0.04],
+      [0.3, 0.3],
+      [0.22, 0.34],
+    ],
+    color,
+    0.05,
+  );
+  const hand = card(ellipse(0.27, 0.35, 0.05, 0.05, 8), PALETTE.skin, 0.06);
+  const leaning = merge([side, arm, hand, ...headAndHat(color, 0.34)]);
+  leaning.rotateZ(SWIM_TILT);
+  leaning.translate(...tilted([0, 0]), 0);
+  return merge([floatRing(), front, leaning]);
 }
 
 /** 棋子所在的環境 */
