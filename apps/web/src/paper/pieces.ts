@@ -232,15 +232,36 @@ function cutAtWater(points: readonly Point[]): Point[] {
   });
 }
 
-/** 浮圈：和陸上底座一樣的奶油色外圈，中間是水 */
+/** 浮圈：和陸上底座一樣的奶油色細圈，中間是水 */
 function floatRing(): THREE.BufferGeometry {
-  const ring = slab(ellipse(0, 0, 0.31, 0.31, 16), PALETTE.cream, 0, 0.035, PALETTE.ink);
-  const water = slab(ellipse(0, 0, 0.23, 0.23, 16), PALETTE.seaLight, 0.035, 0.012);
+  const ring = slab(ellipse(0, 0, 0.26, 0.26, 16), PALETTE.cream, 0, 0.025, PALETTE.ink);
+  const water = slab(ellipse(0, 0, 0.22, 0.22, 16), PALETTE.seaLight, 0.025, 0.012);
   return merge([ring, textured(water, 'water')]);
 }
 
+/** 胸前的一片浪：站在身體前面並往後斜，俯視時才會蓋住胸口下緣 */
+function chestWave(): THREE.BufferGeometry {
+  const wave = card(
+    [
+      [-0.165, 0],
+      [0.165, 0],
+      [0.125, 0.095],
+      [0.06, 0.065],
+      [0, 0.13],
+      [-0.06, 0.07],
+      [-0.125, 0.105],
+    ],
+    PALETTE.seaFoam,
+    0.025,
+    PALETTE.seaFoam,
+  );
+  wave.rotateX(-0.5);
+  wave.translate(0, 0.025, 0.11);
+  return textured(wave, 'water');
+}
+
 /**
- * 海中的人物：和陸上同一個人，手臂以下沉在水裡，歪著漂在浮圈中、舉起一隻手。
+ * 海中的人物：和陸上同一個人，手臂以下沉在水裡，胸前一片浪，歪著漂在浮圈中、舉起一隻手。
  * y = 0 是水面。
  */
 function swimmer(color: string): THREE.BufferGeometry {
@@ -254,13 +275,13 @@ function swimmer(color: string): THREE.BufferGeometry {
     [-0.12, -0.1],
   ];
   const front = card(cutAtWater(chest.map(tilted)), color, 0.05);
-  // 前後向的紙片剪窄，從上面看才不會像一根棍子伸出水面
+  // 前後向的紙片剪窄，從上面看才不會像一根棍子伸出水面，也不會穿過胸前的浪
   const side = card(
     [
-      [-0.08, 0.02],
-      [0.08, 0.02],
-      [0.045, 0.18],
-      [-0.045, 0.18],
+      [-0.055, 0.02],
+      [0.055, 0.02],
+      [0.035, 0.18],
+      [-0.035, 0.18],
     ],
     color,
     0.05,
@@ -279,7 +300,7 @@ function swimmer(color: string): THREE.BufferGeometry {
   const leaning = merge([side, arm, hand, ...headAndHat(color, 0.34)]);
   leaning.rotateZ(SWIM_TILT);
   leaning.translate(...tilted([0, 0]), 0);
-  return merge([floatRing(), front, leaning]);
+  return merge([floatRing(), front, leaning, chestWave()]);
 }
 
 /** 棋子所在的環境 */

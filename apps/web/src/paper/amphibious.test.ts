@@ -54,10 +54,39 @@ describe('人物的陸上與海中外形', () => {
     for (const form of [land, sea]) {
       expect(vertices(form, PALETTE.cream).some((p) => p.y < 0.06)).toBe(true);
     }
-    // 浮圈比陸上底座大；一格寬 2，放大 1.38 倍後四周仍要留空間
-    const width = bounds(sea).max.x - bounds(sea).min.x;
-    expect(width).toBeGreaterThan(0.55);
-    expect(width * 1.38).toBeLessThan(1);
+  });
+
+  it('浮圈只比陸上底座大一點，奶油色圈是細的一道', () => {
+    const { land, sea } = explorerForms(PLAYER_COLORS[0]);
+    const reach = (form: THREE.BufferGeometry, color: string) =>
+      Math.max(...vertices(form, color).map((p) => Math.hypot(p.x, p.z)));
+    const outer = reach(sea, PALETTE.cream);
+    expect(outer).toBeGreaterThan(reach(land, PALETTE.cream));
+    expect(outer).toBeLessThan(0.27);
+    // 中間的水面蓋掉內側，露出來的奶油色寬度
+    const band = outer - reach(sea, PALETTE.seaLight);
+    expect(band).toBeGreaterThan(0.025);
+    expect(band).toBeLessThan(0.05);
+  });
+
+  it('胸前有一片浪：俯視看得到浪蓋住胸口下緣，上面仍露出胸口', () => {
+    const { land, sea } = explorerForms(PLAYER_COLORS[0]);
+    const wave = vertices(sea, PALETTE.seaFoam);
+    expect(wave.length).toBeGreaterThan(0);
+    expect(vertices(land, PALETTE.seaFoam)).toHaveLength(0);
+    // 不超出浮圈的水面
+    expect(Math.max(...wave.map((p) => Math.hypot(p.x, p.z)))).toBeLessThan(0.22);
+
+    // 橫向畫面的鏡頭俯角是 56 度，換算成畫面上的高低
+    const elevation = THREE.MathUtils.degToRad(56);
+    const onScreen = (p: THREE.Vector3) => p.y * Math.cos(elevation) - p.z * Math.sin(elevation);
+    const crest = Math.max(...wave.map(onScreen));
+    // 胸口正面的紙片在 z = 0 附近，水面以上
+    const chest = vertices(sea, PLAYER_COLORS[0])
+      .filter((p) => Math.abs(p.z) < 0.03 && p.y < 0.2 && Math.abs(p.x) < 0.2)
+      .map(onScreen);
+    expect(crest).toBeGreaterThan(Math.min(...chest) + 0.02);
+    expect(crest).toBeLessThan(Math.max(...chest) - 0.03);
   });
 
   it('身體歪向一邊漂著', () => {
