@@ -100,6 +100,31 @@ describe('生物自然模式', () => {
     }
   });
 
+  it('Q11：走法只看起點和停止點，疊在同一格的生物不會讓那格的走法變兩倍', () => {
+    const state = waiting('shark', { explorers: [], sharks: ['0,-6', '0,-6', '8,0'] });
+    const trip = (seeded: GameState) => {
+      const moves = run(seeded).events.filter((e) => e.type === 'creatureMoved');
+      return moves.length > 0 ? `${moves[0]!.from}>${moves.at(-1)!.to}` : 'stay';
+    };
+    const trips = new Set<string>(['stay']);
+    for (const action of legalActions({ ...state, settings: settings(4) })) {
+      if (action.type !== 'moveCreature') continue;
+      const start = state.sharks[action.creature]!.cell;
+      if (action.path.at(-1) !== start) trips.add(`${start}>${action.path.at(-1)}`);
+    }
+    const expected = 200;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < trips.size * expected; i++) {
+      const key = trip(withSeed(state, i));
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual([...trips].sort());
+    for (const count of counts.values()) {
+      expect(count).toBeGreaterThan(expected * 0.7);
+      expect(count).toBeLessThan(expected * 1.3);
+    }
+  });
+
   it('照最短路徑走', () => {
     const state = waiting('whale', { explorers: [], whales: ['0,-6'] });
     for (let i = 0; i < 60; i++) {
@@ -166,16 +191,19 @@ describe('生物自然模式', () => {
     expect(after.sharks).toEqual([]);
   });
 
-  it('Q13：電腦移動時，當回合玩家一樣不能防禦', () => {
+  it('Q13：電腦移動生物攻擊到當回合玩家，他也能防禦', () => {
     const state = waiting('shark', {
       explorers: [[0, inSea(neighborsOfA[0]!)]],
       sharks: [A],
       hands: [['sharkDefense']],
     });
-    for (let i = 0; i < 50; i++) {
-      const { state: after } = run(withSeed(state, i));
-      expect(after.phase).not.toMatchObject({ step: 'defend' });
-    }
+    const attacked = Array.from({ length: 50 }, (_, i) => run(withSeed(state, i)).state).find(
+      (s) => s.phase.kind === 'turn' && s.phase.step === 'defend',
+    )!;
+    expect(attacked.phase).toMatchObject({ player: 0, ask: [0], cell: neighborsOfA[0] });
+    const after = act(attacked, { type: 'defend', player: 0 });
+    expect(after.sharks).toEqual([]);
+    expect(after.explorers[0]!.at).toEqual(inSea(neighborsOfA[0]!));
   });
 
   it('隱藏資訊不影響電腦的選擇', () => {

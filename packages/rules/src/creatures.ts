@@ -102,7 +102,7 @@ function attack(effects: Effects, creature: Creature, cell: CellKey) {
   }
 }
 
-/** DEF-3：能防禦的人，從當回合玩家的下一位依序排；當回合玩家自己不能防禦 */
+/** DEF-3：能防禦的人（含當回合玩家，Q13），從當回合玩家起依回合順序排（Q14） */
 function defenders(
   state: GameState,
   current: PlayerId,
@@ -112,7 +112,7 @@ function defenders(
   if (creature === 'serpent') return [];
   const owners = new Set(targets(state, creature, cell).map((explorer) => explorer.owner));
   const count = state.settings.playerCount;
-  return Array.from({ length: count - 1 }, (_, i) => (current + i + 1) % count).filter((p) =>
+  return Array.from({ length: count }, (_, i) => (current + i) % count).filter((p) =>
     owners.has(p),
   );
 }
@@ -121,8 +121,8 @@ function defenders(
 const ATTACK_PERCENT = 60;
 
 /**
- * ROOM-4：回傳電腦要走的路，null 表示不動。一種走法是「哪一隻、停在哪一格」
- * （Q11），路取最短的一條；只用公開資訊決定。
+ * ROOM-4：回傳電腦要走的路，null 表示不動。一種走法用「起點＋停止點」區分
+ * （Q11，所以疊在同一格的同種生物算同一種），路取最短的一條；只用公開資訊決定。
  */
 function natureChoice(state: GameState, die: Creature, random: Random) {
   const outcomes = new Map<string, ReturnType<typeof creatureMoves>[number]>();
@@ -130,7 +130,7 @@ function natureChoice(state: GameState, die: Creature, random: Random) {
     const end = move.path.at(-1)!;
     // 繞回原地等於不動
     if (end === move.start) continue;
-    const key = `${move.creature}:${end}`;
+    const key = `${move.start}>${end}`;
     const known = outcomes.get(key);
     if (!known || move.path.length < known.path.length) outcomes.set(key, move);
   }
