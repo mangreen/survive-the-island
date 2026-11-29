@@ -1,8 +1,9 @@
 export * from './board';
 export { applyAction, createGame, legalActions, replay } from './game';
-export type { RandomState, Seed } from './random';
+export { createRandom, type Random, type RandomState, type Seed } from './random';
 export {
   CLASSIC_BACKS,
+  DIVE_CREATURE,
   IMMEDIATE_KINDS,
   TILE_KINDS,
   type HandKind,
