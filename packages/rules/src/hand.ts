@@ -1,5 +1,6 @@
 /** 回合開始打出的手牌：海豚、船移動、三種潛行（HAND-1～4）。 */
-import { CELLS, hexKey, neighbors, type CellKey } from './board';
+import { CELLS, hexKey, type CellKey } from './board';
+import { pathProblem, paths } from './path';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import { controls, seaProblem } from './movement';
 import { DIVE_CREATURE, type DiveKind, type HandKind } from './tiles';
@@ -23,27 +24,6 @@ const MAX_STEPS = 3;
 const holds = (state: GameState, player: PlayerId, tile: HandKind): boolean =>
   state.hands[player]!.includes(tile);
 
-/** 一步步檢查路徑。stops：進去就停下的格子，後面不能再走 */
-function pathProblem(
-  state: GameState,
-  start: CellKey,
-  path: readonly CellKey[],
-  blocked: (cell: CellKey) => boolean,
-  stops: (cell: CellKey) => boolean,
-): RejectReason | null {
-  if (!Array.isArray(path) || path.length < 1 || path.length > MAX_STEPS) return 'bad-path';
-  let here = start;
-  for (const [i, cell] of path.entries()) {
-    const problem = seaProblem(state, cell);
-    if (problem) return problem;
-    if (!neighbors(here).includes(cell)) return 'not-adjacent';
-    if (blocked(cell)) return 'space-blocked';
-    if (stops(cell) && i < path.length - 1) return 'bad-path';
-    here = cell;
-  }
-  return null;
-}
-
 /** HAND-1：泳者碰到海蛇或鯊魚就停 */
 const eatsSwimmer = (state: GameState) => (cell: CellKey) =>
   isAt(state.serpents, cell) || isAt(state.sharks, cell);
@@ -65,7 +45,7 @@ function dolphinProblem(
   if (!swimmer) return 'unknown-explorer';
   if (swimmer.owner !== player) return 'not-your-explorer';
   if (swimmer.at.kind !== 'sea') return 'not-swimmer';
-  return pathProblem(state, swimmer.at.cell, path, () => false, eatsSwimmer(state));
+  return pathProblem(state, swimmer.at.cell, path, () => false, eatsSwimmer(state), MAX_STEPS);
 }
 
 function boatMoveProblem(
@@ -77,7 +57,7 @@ function boatMoveProblem(
   if (!piece) return 'unknown-boat';
   // HAND-2：空船沒有控制者
   if (crewOf(state, boat).length === 0 || !controls(state, player, boat)) return 'not-controller';
-  return pathProblem(state, piece.cell, path, otherBoat(state, boat), wrecksBoat(state));
+  return pathProblem(state, piece.cell, path, otherBoat(state, boat), wrecksBoat(state), MAX_STEPS);
 }
 
 const piecesFor = (state: GameState, tile: DiveKind): readonly Piece[] =>
@@ -198,22 +178,6 @@ export function playDive(state: GameState, phase: TurnPhase, action: PlayDive): 
   });
 }
 
-/** 從 start 出發的所有合法路徑 */
-function paths(
-  start: CellKey,
-  allowed: (cell: CellKey) => boolean,
-  stops: (cell: CellKey) => boolean,
-  steps = MAX_STEPS,
-): CellKey[][] {
-  if (steps === 0) return [];
-  return neighbors(start)
-    .filter(allowed)
-    .flatMap((cell) => [
-      [cell],
-      ...(stops(cell) ? [] : paths(cell, allowed, stops, steps - 1).map((rest) => [cell, ...rest])),
-    ]);
-}
-
 /** 打手牌步驟所有合法的動作；候選動作用同一套判斷過濾 */
 export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   const actions: Action[] = [{ type: 'skipPlay', player }];
@@ -222,7 +186,7 @@ export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   if (holds(state, player, 'dolphin')) {
     for (const { id, owner, at } of state.explorers) {
       if (owner !== player || at.kind !== 'sea') continue;
-      for (const path of paths(at.cell, isSea, eatsSwimmer(state))) {
+      for (const path of paths(at.cell, isSea, eatsSwimmer(state), MAX_STEPS)) {
         actions.push({ type: 'playDolphin', player, explorer: id, path });
       }
     }
@@ -230,7 +194,7 @@ export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   if (holds(state, player, 'boatMove')) {
     for (const boat of state.boats) {
       const free = (cell: CellKey) => isSea(cell) && !otherBoat(state, boat.id)(cell);
-      for (const path of paths(boat.cell, free, wrecksBoat(state))) {
+      for (const path of paths(boat.cell, free, wrecksBoat(state), MAX_STEPS)) {
         const action: PlayBoatMove = { type: 'playBoatMove', player, boat: boat.id, path };
         if (boatMoveProblem(state, action) === null) actions.push(action);
       }

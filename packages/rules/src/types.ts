@@ -20,8 +20,17 @@ export type TurnPhase = {
   readonly spent: readonly number[];
 } & (
   | {
-      /** 擲生物骰還沒實作，現在停在 creature */
-      readonly step: 'play' | 'move' | 'sink' | 'creature';
+      readonly step: 'play' | 'move' | 'sink' | 'roll';
+    }
+  /** 擲完骰，可以移動一隻擲到的生物 */
+  | { readonly step: 'creature'; readonly die: Creature }
+  /** DEF-3：生物停在目標格，依序問能防禦的人；ask[0] 是現在要回答的人 */
+  | {
+      readonly step: 'defend';
+      readonly die: Creature;
+      readonly creature: number;
+      readonly cell: CellKey;
+      readonly ask: readonly PlayerId[];
     }
   /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
   | { readonly step: 'board'; readonly boat: number }
@@ -129,6 +138,17 @@ export type Action =
       readonly cell: CellKey;
     }
   | { readonly type: 'endMove'; readonly player: PlayerId }
+  | { readonly type: 'rollDie'; readonly player: PlayerId }
+  | {
+      readonly type: 'moveCreature';
+      readonly player: PlayerId;
+      readonly creature: number;
+      readonly path: readonly CellKey[];
+    }
+  | { readonly type: 'skipCreature'; readonly player: PlayerId }
+  /** player 是回應的人，不是當回合玩家 */
+  | { readonly type: 'defend'; readonly player: PlayerId }
+  | { readonly type: 'declineDefense'; readonly player: PlayerId }
   | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
   /** 沉島自然模式：由引擎挑（ROOM-6） */
   | { readonly type: 'sinkRandom'; readonly player: PlayerId }
@@ -181,7 +201,10 @@ export type Cause =
   | 'whale'
   | 'sink'
   | 'whirlpool'
-  | 'volcano';
+  | 'volcano'
+  | 'die'
+  | 'defense'
+  | 'turn';
 
 /** 事件會給所有人看，不可放隱藏資訊 */
 export type GameEvent =
@@ -263,7 +286,7 @@ export type GameEvent =
     }
   | {
       readonly type: 'creatureRemoved';
-      readonly cause: 'whirlpool';
+      readonly cause: Extract<Cause, 'whirlpool' | 'defense'>;
       readonly creature: Creature;
       readonly id: number;
       readonly cell: CellKey;
@@ -284,8 +307,17 @@ export type GameEvent =
       readonly tile: HandKind;
     }
   | {
+      readonly type: 'dieRolled';
+      readonly cause: 'die';
+      readonly player: PlayerId;
+      readonly die: Creature;
+    }
+  | { readonly type: 'creatureSkipped'; readonly cause: 'player'; readonly player: PlayerId }
+  | { readonly type: 'defenseDeclined'; readonly cause: 'player'; readonly player: PlayerId }
+  | { readonly type: 'turnStarted'; readonly cause: 'turn'; readonly player: PlayerId }
+  | {
       readonly type: 'creatureMoved';
-      readonly cause: 'tile';
+      readonly cause: Extract<Cause, 'tile' | 'die'>;
       readonly creature: Creature;
       readonly id: number;
       readonly from: CellKey;

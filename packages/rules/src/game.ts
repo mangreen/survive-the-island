@@ -1,4 +1,14 @@
 /** 引擎入口：套用動作、列出合法動作、重播。 */
+import {
+  creatureActions,
+  declineDefense,
+  defend,
+  defendActions,
+  moveCreature,
+  rollDie,
+  skipCreature,
+  type DefendPhase,
+} from './creatures';
 import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './hand';
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
@@ -26,7 +36,23 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       : notYours;
   };
 
+  /** DEF-3：防禦由被問到的人回答 */
+  const asked = (run: (turn: DefendPhase) => ActionResult): ActionResult => {
+    if (phase.kind !== 'turn' || phase.step !== 'defend') return wrongPhase;
+    return phase.ask[0] === action.player ? run(phase) : notYours;
+  };
+
   switch (action.type) {
+    case 'rollDie':
+      return inStep('roll', (turn) => rollDie(state, turn));
+    case 'moveCreature':
+      return inStep('creature', (turn) => moveCreature(state, turn, action));
+    case 'skipCreature':
+      return inStep('creature', (turn) => skipCreature(state, turn));
+    case 'defend':
+      return asked((turn) => defend(state, turn));
+    case 'declineDefense':
+      return asked((turn) => declineDefense(state, turn));
     case 'placeExplorer':
       if (phase.kind !== 'placeExplorers') return wrongPhase;
       return phase.player === action.player ? placeExplorer(state, action) : notYours;
@@ -58,7 +84,7 @@ export function applyAction(state: GameState, action: Action): ActionResult {
   }
 }
 
-/** 目前所有合法動作；機器人和隨機對局測試用。擲生物骰之後的步驟還沒實作。 */
+/** 目前所有合法動作；機器人和隨機對局測試用 */
 export function legalActions(state: GameState): Action[] {
   const { phase } = state;
   if (phase.kind === 'over') return [];
@@ -72,8 +98,12 @@ export function legalActions(state: GameState): Action[] {
       return sinkActions(state, phase);
     case 'board':
       return boarderActions(state, phase);
-    default:
-      return [];
+    case 'roll':
+      return [{ type: 'rollDie', player: phase.player }];
+    case 'creature':
+      return creatureActions(state, phase);
+    case 'defend':
+      return defendActions(state, phase);
   }
 }
 

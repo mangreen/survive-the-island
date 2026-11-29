@@ -1,0 +1,128 @@
+/** 整局隨機對局：從布置一路玩到火山。 */
+import { describe, expect, it } from 'vitest';
+import { applyAction, legalActions, replay } from './game';
+import { createRandom } from './random';
+import { PLAYER_COUNTS, act, newGame, settings } from './testing';
+import type { Action, GameState } from './types';
+import { viewFor } from './view';
+
+/** 任何時候都該成立的條件 */
+function checkInvariants(state: GameState) {
+  const cells = state.boats.map((boat) => boat.cell);
+  expect(new Set(cells).size).toBe(cells.length);
+  expect(state.boats.length).toBeLessThanOrEqual(12);
+  expect(state.sharks.length).toBeLessThanOrEqual(6);
+  expect(state.whales.length).toBeLessThanOrEqual(5);
+  expect(state.serpents.length).toBeLessThanOrEqual(5);
+  for (const piece of [...state.boats, ...state.serpents, ...state.sharks, ...state.whales]) {
+    expect(Object.hasOwn(state.tiles, piece.cell)).toBe(false);
+  }
+  // 等人防禦時，生物和目標暫時同格
+  const pending = state.phase.kind === 'turn' && state.phase.step === 'defend';
+  const has = (pieces: GameState['sharks'], cell: string) => pieces.some((p) => p.cell === cell);
+  for (const { at } of state.explorers) {
+    if (at.kind === 'tile') expect(Object.hasOwn(state.tiles, at.cell)).toBe(true);
+    if (at.kind === 'sea') {
+      expect(Object.hasOwn(state.tiles, at.cell)).toBe(false);
+      if (!pending) {
+        expect(has(state.serpents, at.cell) || has(state.sharks, at.cell)).toBe(false);
+      }
+    }
+    if (at.kind === 'boat') {
+      const boat = state.boats.find((b) => b.id === at.boat)!;
+      expect(boat).toBeDefined();
+      if (!pending) {
+        expect(has(state.serpents, boat.cell) || has(state.whales, boat.cell)).toBe(false);
+      }
+    }
+  }
+  for (const boat of state.boats) {
+    const crew = state.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === boat.id);
+    expect(crew.length).toBeLessThanOrEqual(3);
+  }
+}
+
+/**
+ * 隨機走完一局。先挑動作種類再挑動作，免得路徑很多的種類佔掉大部分機會；
+ * 能打牌、能防禦時一定做得到各種分支。
+ */
+function playGame(players: number, seed: number) {
+  const gameSeed = [seed, players, 6, 1] as const;
+  const random = createRandom([seed, players, 8, 3]);
+  const actions: Action[] = [];
+  const seen = new Set<Action['type']>();
+  let state = newGame(players, gameSeed);
+  while (state.phase.kind !== 'over') {
+    expect(actions.length).toBeLessThan(2000);
+    const options = legalActions(state);
+    const types = [...new Set(options.map((o) => o.type))];
+    expect(types.length).toBeGreaterThan(0);
+    const type = types[random.int(types.length)]!;
+    const ofType = options.filter((o) => o.type === type);
+    const action = ofType[random.int(ofType.length)]!;
+    state = act(state, action);
+    actions.push(action);
+    seen.add(action.type);
+    checkInvariants(state);
+  }
+  return { state, actions, seen, gameSeed };
+}
+
+describe('整局隨機對局', () => {
+  const seen = new Set<Action['type']>();
+
+  it.each(PLAYER_COUNTS)(
+    '%i 人：每一局都玩得到火山，全程不變條件成立',
+    (players) => {
+      for (let seed = 0; seed < 8; seed++) {
+        for (const type of playGame(players, seed).seen) seen.add(type);
+      }
+    },
+    60_000,
+  );
+
+  // 擠船選人要四個人擠在同一片會翻出船的板塊，隨機走很少遇到，在 sinking.test.ts 測
+  it('隨機對局有走到其他每一種動作（沉島自然模式另外測）', () => {
+    seen.delete('chooseBoarders');
+    expect([...seen].sort()).toEqual(
+      [
+        'declineDefense',
+        'defend',
+        'endMove',
+        'moveBoat',
+        'moveCreature',
+        'moveExplorer',
+        'placeBoat',
+        'placeExplorer',
+        'playBoatMove',
+        'playDive',
+        'playDolphin',
+        'rollDie',
+        'sinkTile',
+        'skipCreature',
+        'skipPlay',
+      ].sort(),
+    );
+  });
+
+  it('ENG-2：設定＋種子＋動作日誌能重建整局', () => {
+    const { state, actions, gameSeed } = playGame(4, 11);
+    expect(replay(settings(4), gameSeed, actions)).toEqual(state);
+  }, 30_000);
+
+  it('ENG-3、ENG-5：中途存檔讀回來接得下去；每一步列出的動作都合法', () => {
+    const { actions, gameSeed } = playGame(3, 5);
+    let state = newGame(3, gameSeed);
+    for (const [i, action] of actions.entries()) {
+      if (i % 25 === 0) {
+        for (const option of legalActions(state)) {
+          expect(applyAction(state, option).ok).toBe(true);
+        }
+        state = JSON.parse(JSON.stringify(state)) as GameState;
+      }
+      state = act(state, action);
+      expect(() => viewFor(state, i % 3)).not.toThrow();
+    }
+    expect(state.phase.kind).toBe('over');
+  }, 60_000);
+});
