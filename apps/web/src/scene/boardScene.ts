@@ -1,7 +1,7 @@
-/** M0 效能原型的 three.js 場景。React 只透過 BoardScene 介面控制它。 */
+/** 棋盤的 three.js 場景。React 只透過 BoardScene 介面控制它。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CELLS, HEX_RADIUS, hexKey, toWorld, type Hex, type Terrain } from '../board/atlantis';
+import { CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
 import { textured } from '../paper/cut';
 import {
   createGrainTexture,
@@ -12,7 +12,6 @@ import {
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
 import {
-  EXPLORER_ON_TILE,
   TILE_TOP,
   TILE_YAW,
   boat,
@@ -21,7 +20,6 @@ import {
   shark,
   tile,
   whale,
-  type Habitat,
 } from '../paper/pieces';
 import { createRng } from '../paper/random';
 import { createStrengthData } from '../paper/strengthMap';
@@ -29,7 +27,8 @@ import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
-import { safeIsles } from './isles';
+import { ISLE_TOP, safeIsles } from './isles';
+import { arrange, jitter, type BoardLayout, type Spot } from './layout';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -58,7 +57,9 @@ export interface RenderInfo {
 
 export interface BoardScene {
   setQuality(quality: Quality): void;
+  /** 效能原型的示範擺法 */
   setLoad(load: Load): void;
+  showLayout(layout: BoardLayout): void;
   setGrid(visible: boolean): void;
   setMotion(enabled: boolean): void;
   resetView(): void;
@@ -71,7 +72,11 @@ export interface BoardScene {
 interface Floating {
   readonly mesh: THREE.InstancedMesh;
   readonly bases: THREE.Matrix4[];
+  /** 起伏的相位；undefined 的那幾個不動（站在陸上） */
+  readonly phases: readonly (number | undefined)[];
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 const BOARD_POINTS = CELLS.flatMap((hex) => {
   const { x, z } = toWorld(hex);
@@ -82,9 +87,6 @@ const BOARD_POINTS = CELLS.flatMap((hex) => {
     new THREE.Vector3(x, 0.6, z + HEX_RADIUS),
   ];
 });
-
-/** 漂在海上的棋子離海面的高度 */
-const SEA_PIECE_Y = 0.1;
 
 export function createBoardScene(
   canvas: HTMLCanvasElement,
@@ -150,37 +152,36 @@ export function createBoardScene(
     TERRAINS.map((terrain) => [terrain, Array.from({ length: 4 }, () => tile(terrain, rng))]),
   );
   const explorerShapes = PLAYER_COLORS.map((color) => explorerForms(color));
-  const boatShape = boat();
-  const serpentShape = serpent();
-  const sharkShape = shark();
-  const whaleShape = whale();
+  const seaShapes = { boat: boat(), serpent: serpent(), shark: shark(), whale: whale() };
 
   const pieces = new THREE.Group();
   scene.add(pieces);
   let floating: Floating[] = [];
 
-  function instances(geometry: THREE.BufferGeometry, matrices: THREE.Matrix4[], floats = false) {
-    if (matrices.length === 0) return;
+  const matrixOf = ({ x, y, z, yaw, scale }: Spot) =>
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+      new THREE.Vector3(scale, scale, scale),
+    );
+
+  function instances(geometry: THREE.BufferGeometry, spots: readonly (Spot & { bob?: number })[]) {
+    const matrices = spots.map(matrixOf);
     const mesh = new THREE.InstancedMesh(geometry, paper, matrices.length);
     matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     pieces.add(mesh);
-    if (floats) floating.push({ mesh, bases: matrices });
+    const phases = spots.map((spot) => spot.bob);
+    if (phases.some((phase) => phase !== undefined)) {
+      floating.push({ mesh, bases: matrices, phases });
+    }
   }
 
-  const at = (x: number, y: number, z: number, yaw = 0, size = 1) =>
-    new THREE.Matrix4().compose(
-      new THREE.Vector3(x, y, z),
-      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw),
-      new THREE.Vector3(size, size, size),
-    );
-
-  function buildPieces(load: Load) {
+  function showLayout(layout: BoardLayout) {
     for (const child of pieces.children) (child as THREE.InstancedMesh).dispose();
     pieces.clear();
     floating = [];
-    const layout = demoLayout(load, 2026);
     const occupied = new Set(
       [
         ...layout.explorers.map(({ hex }) => hex),
@@ -192,60 +193,28 @@ export function createBoardScene(
     );
     strengthData.set(createStrengthData(CELLS, occupied));
     strengthTexture.needsUpdate = true;
-    const placeRng = createRng(99);
 
-    const tileMatrices = new Map<THREE.BufferGeometry, THREE.Matrix4[]>();
-    const heights = new Map<string, number>();
+    const batches = new Map<THREE.BufferGeometry, (Spot & { bob?: number })[]>();
+    const add = (geometry: THREE.BufferGeometry, spot: Spot & { bob?: number }) => {
+      const list = batches.get(geometry);
+      if (list) list.push(spot);
+      else batches.set(geometry, [spot]);
+    };
     for (const { hex, terrain } of layout.tiles) {
       const variants = tileVariants.get(terrain)!;
-      const geometry = variants[Math.floor(placeRng() * variants.length)]!;
+      // 版本由格子決定，別的板塊沉掉時這片不會換樣子
+      const geometry = variants[Math.floor(jitter(`tile ${hexKey(hex)}`) * variants.length)]!;
       const { x, z } = toWorld(hex);
-      const list = tileMatrices.get(geometry) ?? [];
-      list.push(at(x, 0, z, TILE_YAW));
-      tileMatrices.set(geometry, list);
-      heights.set(`${hex.c},${hex.r}`, TILE_TOP[terrain]);
+      add(geometry, { x, y: 0, z, yaw: TILE_YAW, scale: 1 });
     }
-    for (const [geometry, matrices] of tileMatrices) instances(geometry, matrices);
-
-    const byPlayer = PLAYER_COLORS.map((): Record<Habitat, THREE.Matrix4[]> => ({
-      land: [],
-      sea: [],
-    }));
-    for (const { hex, player, onTile } of layout.explorers) {
-      const { x, z } = toWorld(hex);
-      const { offsetZ, scale, yawRange } = EXPLORER_ON_TILE;
-      const yaw = (placeRng() - 0.5) * 2 * yawRange;
-      if (onTile) {
-        // 站在板塊前半部，避免被樹和山擋住
-        const y = heights.get(`${hex.c},${hex.r}`) ?? 0;
-        byPlayer[player]!.land.push(at(x, y, z + offsetZ, yaw, scale));
-      } else {
-        byPlayer[player]!.sea.push(at(x, SEA_PIECE_Y, z, yaw, scale));
-      }
+    for (const piece of arrange(layout, { tileTop: TILE_TOP, isleTop: ISLE_TOP })) {
+      const geometry =
+        piece.kind === 'explorer'
+          ? explorerShapes[piece.player]![piece.habitat]
+          : seaShapes[piece.kind];
+      add(geometry, piece);
     }
-    byPlayer.forEach(({ land, sea }, i) => {
-      instances(explorerShapes[i]!.land, land);
-      instances(explorerShapes[i]!.sea, sea, true);
-    });
-
-    const seaPieces = (
-      geometry: THREE.BufferGeometry,
-      hexes: readonly Hex[],
-      spin: number,
-      size: number,
-    ) =>
-      instances(
-        geometry,
-        hexes.map((hex) => {
-          const { x, z } = toWorld(hex);
-          return at(x, SEA_PIECE_Y, z, (placeRng() - 0.5) * spin, size);
-        }),
-        true,
-      );
-    seaPieces(boatShape, layout.boats, Math.PI * 2, 1);
-    seaPieces(serpentShape, layout.serpents, 0.7, 1.3);
-    seaPieces(sharkShape, layout.sharks, 0.7, 1.15);
-    seaPieces(whaleShape, layout.whales, 0.7, 1.05);
+    for (const [geometry, spots] of batches) instances(geometry, spots);
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -304,9 +273,11 @@ export function createBoardScene(
   const moved = new THREE.Matrix4();
 
   function animate(seconds: number) {
-    for (const { mesh, bases } of floating) {
+    for (const { mesh, bases, phases } of floating) {
       bases.forEach((base, i) => {
-        const offset = motion ? Math.sin(seconds * 1.6 + i * 1.7) * 0.035 : 0;
+        const phase = phases[i];
+        if (phase === undefined) return;
+        const offset = motion ? Math.sin(seconds * 1.6 + phase) * 0.035 : 0;
         bob.makeTranslation(0, offset, 0);
         mesh.setMatrixAt(i, moved.multiplyMatrices(bob, base));
       });
@@ -344,7 +315,6 @@ export function createBoardScene(
   }
 
   applySurfaceDetail();
-  buildPieces('start');
   frame = requestAnimationFrame(render);
 
   let abortMeasure: (() => void) | null = null;
@@ -362,7 +332,8 @@ export function createBoardScene(
       }
       applySize();
     },
-    setLoad: buildPieces,
+    setLoad: (load) => showLayout(demoLayout(load, 2026)),
+    showLayout,
     setGrid(visible) {
       if (visible && !gridMesh) {
         gridMesh = new THREE.Mesh(
@@ -440,10 +411,7 @@ export function createBoardScene(
       const geometries = [
         ...[...tileVariants.values()].flat(),
         ...explorerShapes.flatMap(({ land, sea }) => [land, sea]),
-        boatShape,
-        serpentShape,
-        sharkShape,
-        whaleShape,
+        ...Object.values(seaShapes),
         sea.geometry,
         isles.geometry,
       ];

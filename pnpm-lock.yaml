@@ -32,6 +32,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@sti/room':
+        specifier: workspace:*
+        version: link:../../packages/room
       '@sti/rules':
         specifier: workspace:*
         version: link:../../packages/rules

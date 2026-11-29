@@ -14,19 +14,10 @@ import {
   type Terrain,
 } from '../board/atlantis';
 import { createRng, type Rng } from '../paper/random';
+import type { BoardLayout } from './layout';
 
 /** start：接近開局的數量；full：所有棋子都上場的壓力情境（不是合法盤面） */
 export type Load = 'start' | 'full';
-
-export interface DemoLayout {
-  readonly tiles: readonly { hex: Hex; terrain: Terrain }[];
-  /** player 為 0 起算的玩家編號；onTile 表示站在板塊上，否則漂在海面 */
-  readonly explorers: readonly { hex: Hex; player: number; onTile: boolean }[];
-  readonly boats: readonly Hex[];
-  readonly serpents: readonly Hex[];
-  readonly sharks: readonly Hex[];
-  readonly whales: readonly Hex[];
-}
 
 function shuffle<T>(items: readonly T[], rng: Rng): T[] {
   const result = [...items];
@@ -37,7 +28,7 @@ function shuffle<T>(items: readonly T[], rng: Rng): T[] {
   return result;
 }
 
-export function demoLayout(load: Load, seed: number): DemoLayout {
+export function demoLayout(load: Load, seed: number): BoardLayout {
   const rng = createRng(seed);
   const terrains = shuffle(
     (Object.entries(TERRAIN_COUNTS) as [Terrain, number][]).flatMap(([terrain, count]) =>

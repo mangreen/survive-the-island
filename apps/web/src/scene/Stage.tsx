@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { t } from '../i18n';
-import { createBoardScene, type BoardScene, type RenderStats } from '../scene/boardScene';
+import { createBoardScene, type BoardScene, type RenderStats } from './boardScene';
 
 interface StageProps {
   /** 場景建立與銷毀時通知外層 */

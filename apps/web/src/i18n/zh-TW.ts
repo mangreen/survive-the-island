@@ -13,6 +13,8 @@ type RoomSettingText = {
   };
 };
 
+const creatureNames = { serpent: '海蛇', shark: '鯊魚', whale: '鯨魚' } as const;
+
 const roomSettings: RoomSettingText = {
   tileBacks: {
     title: '板塊背面內容',
@@ -35,12 +37,20 @@ const roomSettings: RoomSettingText = {
       nature: { label: '自然模式', effect: '電腦隨機挑，減少針對玩家。' },
     },
   },
+  colors: {
+    title: '2 人配色',
+    options: {
+      one: { label: '各一色', effect: '每人 10 個人物，比較快上手。' },
+      two: { label: '各兩色', effect: '每人 20 個人物，場面更熱鬧。' },
+    },
+  },
 };
 
 export const zhTW = {
   appTitle: '絕命島求生',
   prototype: {
-    subtitle: 'M0 技術原型：量效能、看美術風格。還不能玩。',
+    subtitle: '效能原型：量效能、看美術風格。棋子是示範擺法。',
+    back: '回開局畫面',
     stageLabel: '3D 棋盤，拖曳平移、滾輪或雙指縮放',
     quality: '畫質',
     qualities: { high: '高', medium: '中', low: '低' },
@@ -50,7 +60,6 @@ export const zhTW = {
     motion: '動畫',
     resetView: '重設視角',
     measure: '量測效能',
-    roomSettings: '房間設定說明',
     close: '關閉',
     liveFps: 'FPS',
     liveLow: '最慢 1%',
@@ -70,6 +79,46 @@ export const zhTW = {
       copied: '已複製',
       copyFailed: '無法自動複製，請手動選取文字。',
     },
+  },
+  setup: {
+    subtitle: '地圖正在下沉，把你的人送上四角的安全島。',
+    opponents: '電腦對手',
+    opponentsHelp: '含你共 2 到 6 人；人越多，船和地越搶手。',
+    opponentCount: (count: number) => `${count} 個`,
+    start: '開始觀戰',
+    startHelp: '目前是開發中版本：全部由電腦操作，你只能看。',
+    prototype: '效能量測',
+  },
+  game: {
+    pause: '暫停',
+    resume: '繼續',
+    fast: '加快',
+    resetView: '重設視角',
+    leave: '離開',
+    players: '玩家',
+    computer: (n: number) => `電腦 ${n}`,
+    you: '你',
+    rescued: (n: number) => `上岸 ${n}`,
+    hand: (n: number) => `手牌 ${n}`,
+    waiting: (n: number) => `未放 ${n}`,
+    tilesLeft: (beach: number, forest: number, mountain: number) =>
+      `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
+    creatures: creatureNames,
+    status: {
+      placeExplorers: (name: string) => `${name}：放置人物`,
+      placeBoats: (name: string) => `${name}：放置船`,
+      play: (name: string) => `${name}：可以先打出手牌`,
+      move: (name: string, moves: number) => `${name}：移動，剩 ${moves} 步`,
+      sink: (name: string) => `${name}：沉掉一塊地形`,
+      roll: (name: string) => `${name}：擲生物骰`,
+      creature: (name: string, die: string) => `${name}：擲到${die}，可以移動一隻`,
+      defend: (name: string, die: string) => `${name}：決定要不要防禦${die}`,
+      board: (name: string) => `${name}：決定誰上船`,
+      over: '火山爆發，遊戲結束',
+    },
+    winners: (names: string) => `勝利：${names}`,
+    standing: (name: string, score: number, rescued: number) =>
+      `${name}：${score} 分（上岸 ${rescued} 人）`,
   },
   roomSettings: {
     heading: '房間設定',
