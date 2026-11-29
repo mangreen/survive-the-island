@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { startWatching } from './game/newGame';
+import { startSolo } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
 import type { Session } from './game/session';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
@@ -22,7 +22,7 @@ export function App() {
       onStart={() =>
         setScreen({
           kind: 'game',
-          session: startWatching(gameSettings(choice.room, choice.opponents + 1)),
+          session: startSolo(gameSettings(choice.room, choice.opponents + 1)),
         })
       }
       onPrototype={() => setScreen({ kind: 'prototype' })}

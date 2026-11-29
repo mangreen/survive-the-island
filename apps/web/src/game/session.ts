@@ -10,6 +10,8 @@ export interface Snapshot {
   /** 輪到這個座位時可做的動作，其他時候是空的 */
   readonly actions: readonly Action[];
   readonly actor: PlayerId | null;
+  /** 走過幾步；盤面有變化才加，畫面用它清掉過期的選擇 */
+  readonly step: number;
   readonly paused: boolean;
   readonly fast: boolean;
 }
@@ -45,11 +47,13 @@ export function createLocalSession(
   let paused = false;
   let fast = false;
   let pending: unknown = null;
+  let step = 0;
 
   const take = (): Snapshot => ({
     view: room.view(viewer),
     actions: room.actions(viewer),
     actor: room.actor(),
+    step,
     paused,
     fast,
   });
@@ -70,6 +74,7 @@ export function createLocalSession(
         pending = null;
         const result = room.stepBot();
         if (result && !result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
+        step++;
         publish();
       },
       fast ? BOT_DELAY.fast : slow,
@@ -94,7 +99,9 @@ export function createLocalSession(
     getSnapshot: () => snapshot,
     submit(action) {
       // 被拒絕時房間沒有任何改變，不用通知
-      if (room.submit(viewer, action).ok) publish();
+      if (!room.submit(viewer, action).ok) return;
+      step++;
+      publish();
     },
     setPaused(next) {
       paused = next;

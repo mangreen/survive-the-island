@@ -1,0 +1,103 @@
+/** 操作面板上每個選項的文字。 */
+import type { Action, PlayerView } from '@sti/rules';
+import { t } from '../i18n';
+import type { Subject, Target } from './choices';
+import type { NameOf } from './describe';
+
+/** 棋子在清單裡的名字；同類的依清單順序編號 */
+export function subjectLabel(view: PlayerView, subject: Subject, all: readonly Subject[]): string {
+  const text = t.game.subjects;
+  const number =
+    all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
+  switch (subject.kind) {
+    case 'value':
+      return text.value(subject.value);
+    case 'explorer': {
+      const { at } = view.explorers.find((e) => e.id === subject.id)!;
+      const places = t.game.places;
+      const place =
+        at.kind === 'tile'
+          ? places[view.tiles.find((tile) => tile.cell === at.cell)!.terrain]
+          : at.kind === 'boat'
+            ? places.boat
+            : places.sea;
+      return text.explorer(number, place);
+    }
+    case 'boat': {
+      const crew = view.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === subject.id);
+      return text.boat(number, crew.length);
+    }
+    case 'creature':
+      return text.creature(t.game.creatures[subject.creature], number);
+    case 'cell':
+      return '';
+  }
+}
+
+/** 棋子的紙色；船和生物沒有 */
+export function subjectColor(view: PlayerView, subject: Subject): number | null {
+  if (subject.kind === 'value') return subject.color;
+  if (subject.kind !== 'explorer') return null;
+  return view.explorers.find((e) => e.id === subject.id)!.color;
+}
+
+export function confirmLabel(action: Action, target: Target): string {
+  const text = t.game.confirm;
+  switch (action.type) {
+    case 'moveExplorer':
+      if (target === 'safe') return text.rescue;
+      return action.to.kind === 'boat'
+        ? text.board
+        : action.to.kind === 'sea'
+          ? text.swim
+          : text.walk;
+    case 'playDolphin':
+      return text.swim;
+    case 'moveBoat':
+    case 'playBoatMove':
+      return text.sail;
+    case 'sinkTile':
+      return text.sink;
+    case 'moveCreature':
+    case 'playDive':
+      return text.creature;
+    default:
+      return text.place;
+  }
+}
+
+export function buttonLabel(
+  view: PlayerView,
+  action: Action,
+  name: NameOf,
+  canDefend: boolean,
+): string {
+  if (action.type === 'chooseBoarders') {
+    const owners = action.explorers.map((id) =>
+      name(view.explorers.find((e) => e.id === id)!.owner),
+    );
+    return t.game.boarders(owners.join('、'));
+  }
+  if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
+  return t.game.buttons[action.type as keyof typeof t.game.buttons];
+}
+
+export function promptText(view: PlayerView, actions: readonly Action[]): string {
+  const text = t.game.prompts;
+  const { phase } = view;
+  if (phase.kind === 'over') return '';
+  if (phase.kind !== 'turn') return text[phase.kind];
+  const has = (type: Action['type']) => actions.some((a) => a.type === type);
+  switch (phase.step) {
+    case 'creature':
+      return has('creatureRandom')
+        ? text.creatureNature
+        : text.creature(t.game.creatures[phase.die]);
+    case 'defend':
+      return (has('defend') ? text.defend : text.defendNoTile)(t.game.creatures[phase.die]);
+    case 'sink':
+      return has('sinkRandom') ? text.sinkNature : text.sink;
+    default:
+      return text[phase.step];
+  }
+}

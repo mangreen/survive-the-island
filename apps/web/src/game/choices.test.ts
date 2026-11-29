@@ -117,8 +117,6 @@ describe('畫面操作', () => {
     });
     expect(seen).toEqual([...board.targets]);
     expect(nextTarget(board, selection, 1).target).toBe(board.targets[0]);
-    expect(nextTarget(board, { ...selection, target: null }, -1).target).toBe(
-      board.targets.at(-1),
-    );
+    expect(nextTarget(board, { ...selection, target: null }, -1).target).toBe(board.targets.at(-1));
   });
 });

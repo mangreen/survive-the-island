@@ -88,7 +88,9 @@ describe('本機對局', () => {
     const [action] = session.getSnapshot().actions;
     session.submit({ ...action!, player: 1 });
     expect(listener).not.toHaveBeenCalled();
+    expect(session.getSnapshot().step).toBe(0);
     session.submit(action!);
+    expect(session.getSnapshot().step).toBe(1);
     expect(session.getSnapshot().actions).toEqual([]);
     expect(clock.delays()).toHaveLength(1);
   });

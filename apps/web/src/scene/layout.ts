@@ -2,7 +2,15 @@
  * 盤面內容換成每個棋子在 3D 裡的位置。純計算，不碰畫面。
  * 位置和轉向只由「格子＋種類＋同格第幾個」決定，別格有變動時這格不會跳動。
  */
-import { SAFE_ISLES, hexKey, toWorld, type Hex, type Terrain } from '../board/atlantis';
+import {
+  CELLS,
+  HEX_RADIUS,
+  SAFE_ISLES,
+  hexKey,
+  toWorld,
+  type Hex,
+  type Terrain,
+} from '../board/atlantis';
 import { EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
@@ -57,6 +65,22 @@ const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
 const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
 const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+
+/** 地面上一點落在哪一格；棋盤外回傳 null */
+export function cellAtPoint(x: number, z: number): string | null {
+  let nearest: string | null = null;
+  // 六角格內任一點離自己中心最多一個外接圓半徑
+  let best = HEX_RADIUS;
+  for (const hex of CELLS) {
+    const center = toWorld(hex);
+    const distance = Math.hypot(center.x - x, center.z - z);
+    if (distance < best) {
+      best = distance;
+      nearest = hexKey(hex);
+    }
+  }
+  return nearest;
+}
 
 /** 0 到 1 之間、由文字決定的固定值 */
 export function jitter(text: string): number {

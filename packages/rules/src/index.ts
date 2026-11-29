@@ -4,6 +4,7 @@ export { createRandom, type Random, type RandomState, type Seed } from './random
 export {
   CLASSIC_BACKS,
   DIVE_CREATURE,
+  type DiveKind,
   IMMEDIATE_KINDS,
   TILE_KINDS,
   type HandKind,

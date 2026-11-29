@@ -28,7 +28,9 @@ import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
 import { ISLE_TOP, safeIsles } from './isles';
-import { arrange, jitter, type BoardLayout, type Spot } from './layout';
+import { arrange, cellAtPoint, jitter, type BoardLayout, type Spot } from './layout';
+import { createMarkLayer, type Marks } from './marks';
+import { createTapTracker } from './tap';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -60,6 +62,9 @@ export interface BoardScene {
   /** 效能原型的示範擺法 */
   setLoad(load: Load): void;
   showLayout(layout: BoardLayout): void;
+  showMarks(marks: Marks): void;
+  /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
+  onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
   setMotion(enabled: boolean): void;
   resetView(): void;
@@ -77,6 +82,9 @@ interface Floating {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const SEA_MARK_Y = 0.06;
+/** 點擊位置換算成格子時用的高度，約是板塊表面 */
+const TAP_PLANE = new THREE.Plane(UP, -0.2);
 
 const BOARD_POINTS = CELLS.flatMap((hex) => {
   const { x, z } = toWorld(hex);
@@ -178,7 +186,15 @@ export function createBoardScene(
     }
   }
 
+  const tileHeights = new Map<string, number>();
+  const markLayer = createMarkLayer((cell) => tileHeights.get(cell) ?? SEA_MARK_Y);
+  scene.add(markLayer.group);
+
   function showLayout(layout: BoardLayout) {
+    tileHeights.clear();
+    for (const { hex, terrain } of layout.tiles) {
+      tileHeights.set(hexKey(hex), TILE_TOP[terrain] + 0.02);
+    }
     for (const child of pieces.children) (child as THREE.InstancedMesh).dispose();
     pieces.clear();
     floating = [];
@@ -268,6 +284,30 @@ export function createBoardScene(
   });
   observer.observe(canvas.parentElement ?? canvas);
 
+  let tapHandler: ((cell: string) => void) | null = null;
+  const raycaster = new THREE.Raycaster();
+  const hit = new THREE.Vector3();
+  const tracker = createTapTracker((clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(TAP_PLANE, hit)) return;
+    const cell = cellAtPoint(hit.x, hit.z);
+    if (cell) tapHandler?.(cell);
+  });
+  const listeners: readonly [string, (event: PointerEvent) => void][] = [
+    ['pointerdown', tracker.down],
+    ['pointermove', tracker.move],
+    ['pointerup', tracker.up],
+    ['pointercancel', tracker.cancel],
+  ];
+  for (const [type, listener] of listeners) {
+    canvas.addEventListener(type, listener as (event: Event) => void);
+  }
+
   let motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const bob = new THREE.Matrix4();
   const moved = new THREE.Matrix4();
@@ -334,6 +374,10 @@ export function createBoardScene(
     },
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,
+    showMarks: markLayer.show,
+    onCellTap(handler) {
+      tapHandler = handler;
+    },
     setGrid(visible) {
       if (visible && !gridMesh) {
         gridMesh = new THREE.Mesh(
@@ -408,6 +452,10 @@ export function createBoardScene(
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
+      for (const [type, listener] of listeners) {
+        canvas.removeEventListener(type, listener as (event: Event) => void);
+      }
+      markLayer.dispose();
       const geometries = [
         ...[...tileVariants.values()].flat(),
         ...explorerShapes.flatMap(({ land, sea }) => [land, sea]),
