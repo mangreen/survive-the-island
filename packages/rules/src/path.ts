@@ -1,0 +1,42 @@
+/** 逐格走的路徑：手牌的海豚、船移動，和生物移動共用。 */
+import { neighbors, type CellKey } from './board';
+import { seaProblem } from './movement';
+import type { GameState, RejectReason } from './types';
+
+/** 一步步檢查路徑。stops：進去就停下的格子，後面不能再走 */
+export function pathProblem(
+  state: GameState,
+  start: CellKey,
+  path: readonly CellKey[],
+  blocked: (cell: CellKey) => boolean,
+  stops: (cell: CellKey) => boolean,
+  maxSteps: number,
+): RejectReason | null {
+  if (!Array.isArray(path) || path.length < 1 || path.length > maxSteps) return 'bad-path';
+  let here = start;
+  for (const [i, cell] of path.entries()) {
+    const problem = seaProblem(state, cell);
+    if (problem) return problem;
+    if (!neighbors(here).includes(cell)) return 'not-adjacent';
+    if (blocked(cell)) return 'space-blocked';
+    if (stops(cell) && i < path.length - 1) return 'bad-path';
+    here = cell;
+  }
+  return null;
+}
+
+/** 從 start 出發的所有合法路徑 */
+export function paths(
+  start: CellKey,
+  allowed: (cell: CellKey) => boolean,
+  stops: (cell: CellKey) => boolean,
+  steps: number,
+): CellKey[][] {
+  if (steps === 0) return [];
+  return neighbors(start)
+    .filter(allowed)
+    .flatMap((cell) => [
+      [cell],
+      ...(stops(cell) ? [] : paths(cell, allowed, stops, steps - 1).map((rest) => [cell, ...rest])),
+    ]);
+}

@@ -59,7 +59,7 @@ describe('拆哪一片', () => {
     rejects(state, sink(LAND), 'wrong-terrain');
     const after = act(state, sink(LAND2));
     expect(Object.keys(after.tiles)).toEqual([LAND]);
-    expect(step(after)).toBe('creature');
+    expect(step(after)).toBe('roll');
   });
 
   it('SINK-2：只能拆鄰海的板塊', () => {
@@ -169,7 +169,7 @@ describe('板塊效果', () => {
       explorerId: 1,
       boatId: 0,
     });
-    expect(step(state)).toBe('creature');
+    expect(step(state)).toBe('roll');
   });
 
   const crowd = () =>
@@ -198,7 +198,7 @@ describe('板塊效果', () => {
       aboard(0),
       onTile(LAND2),
     ]);
-    expect(step(after)).toBe('creature');
+    expect(step(after)).toBe('roll');
   });
 
   it.each([

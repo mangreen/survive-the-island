@@ -34,7 +34,7 @@ function sinkProblem(state: GameState, cell: CellKey): RejectReason | null {
 const afterSink = ({ player, movesLeft, spent }: TurnPhase): Phase => ({
   kind: 'turn',
   player,
-  step: 'creature',
+  step: 'roll',
   movesLeft,
   spent,
 });

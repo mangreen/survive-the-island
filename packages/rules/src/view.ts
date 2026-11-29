@@ -29,16 +29,20 @@ export interface PlayerView {
 const copyPieces = (pieces: readonly Piece[]): Piece[] =>
   pieces.map(({ id, cell }) => ({ id, cell }));
 
+/** 階段裡都是公開資訊；陣列另外複製，改畫面資料才不會改到遊戲狀態 */
+function copyPhase(phase: Phase): Phase {
+  if (phase.kind !== 'turn') return { ...phase };
+  if (phase.step !== 'defend') return { ...phase, spent: [...phase.spent] };
+  return { ...phase, spent: [...phase.spent], ask: [...phase.ask] };
+}
+
 export function viewFor(state: GameState, player: PlayerId): PlayerView {
   const hand = state.hands[player];
   if (!hand) throw new Error(`沒有這位玩家：${player}`);
   return {
     you: player,
     settings: { ...state.settings },
-    phase:
-      state.phase.kind === 'turn'
-        ? { ...state.phase, spent: [...state.phase.spent] }
-        : { ...state.phase },
+    phase: copyPhase(state.phase),
     tiles: Object.entries(state.tiles).map(([cell, { terrain }]) => ({ cell, terrain })),
     explorers: state.explorers.map(({ id, owner, at }) => ({ id, owner, at: { ...at } })),
     unplacedValues: [...state.supply[player]!],
