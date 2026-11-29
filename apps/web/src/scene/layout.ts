@@ -1,0 +1,237 @@
+/**
+ * 盤面內容換成每個棋子在 3D 裡的位置。純計算，不碰畫面。
+ * 位置和轉向只由「格子＋種類＋同格第幾個」決定，別格有變動時這格不會跳動。
+ */
+import { SAFE_ISLES, hexKey, toWorld, type Hex, type Terrain } from '../board/atlantis';
+import { EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
+
+export type Creature = 'serpent' | 'shark' | 'whale';
+
+export interface LayoutExplorer {
+  readonly hex: Hex;
+  /** 紙色編號 */
+  readonly player: number;
+  /** 站在板塊上；否則在海裡或船上 */
+  readonly onTile: boolean;
+  /** 坐在第幾艘船（boats 的索引） */
+  readonly boat?: number;
+}
+
+export interface BoardLayout {
+  readonly tiles: readonly { hex: Hex; terrain: Terrain }[];
+  readonly explorers: readonly LayoutExplorer[];
+  readonly boats: readonly Hex[];
+  readonly serpents: readonly Hex[];
+  readonly sharks: readonly Hex[];
+  readonly whales: readonly Hex[];
+  /** 獲救者的紙色編號，排在安全島上 */
+  readonly rescued?: readonly number[];
+}
+
+export interface Spot {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly scale: number;
+}
+
+export type PlacedPiece = Spot &
+  (
+    | { readonly kind: 'explorer'; readonly player: number; readonly habitat: 'land' | 'sea' }
+    | { readonly kind: 'boat' | Creature }
+  ) & {
+    /** 有值表示漂在海上；同一個值的棋子一起起伏 */
+    readonly bob?: number;
+  };
+
+export interface Heights {
+  readonly tileTop: Readonly<Record<Terrain, number>>;
+  readonly isleTop: number;
+}
+
+/** 漂在海上的棋子離海面的高度 */
+export const SEA_PIECE_Y = 0.1;
+const BOAT_SEATS = [-0.42, 0.02, 0.46];
+const BOAT_DECK = 0.12;
+const BOAT_YAW_RANGE = 0.3;
+const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
+const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+
+/** 0 到 1 之間、由文字決定的固定值 */
+export function jitter(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  }
+  hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+  return ((hash ^ (hash >>> 13)) >>> 0) / 4294967296;
+}
+
+const swing = (seed: string, range: number): number => (jitter(seed) - 0.5) * range;
+
+interface Offset {
+  readonly dx: number;
+  readonly dz: number;
+  readonly size: number;
+}
+
+/** 同一格有 count 個東西時，第 index 個放哪裡。一個就放正中間 */
+export function shareCell(index: number, count: number): Offset {
+  if (count <= 1) return { dx: 0, dz: 0, size: 1 };
+  if (count === 2)
+    return { dx: index === 0 ? -0.4 : 0.4, dz: index === 0 ? -0.18 : 0.22, size: 0.74 };
+  const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
+  const size = count === 3 ? 0.64 : Math.max(0.4, 0.62 - (count - 3) * 0.07);
+  return { dx: Math.cos(angle) * 0.52, dz: Math.sin(angle) * 0.46, size };
+}
+
+/** 板塊上的人：橫向排開，超過三個分前後兩排 */
+export function shareTile(index: number, count: number): Offset {
+  const perRow = count <= 3 ? count : Math.ceil(count / 2);
+  const row = Math.floor(index / perRow);
+  const inRow = row === 0 ? perRow : count - perRow;
+  const gap = Math.min(0.56, 1.3 / Math.max(1, inRow - 1));
+  return {
+    dx: ((index % perRow) - (inRow - 1) / 2) * gap,
+    dz: count <= 3 ? 0 : row * 0.34 - 0.2,
+    size: count <= 2 ? 1 : count === 3 ? 0.85 : 0.68,
+  };
+}
+
+function group<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const name = key(item);
+    const list = groups.get(name);
+    if (list) list.push(item);
+    else groups.set(name, [item]);
+  }
+  return groups;
+}
+
+export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
+  const placed: PlacedPiece[] = [];
+  const terrain = new Map(layout.tiles.map((tile) => [hexKey(tile.hex), tile.terrain]));
+
+  const standing = group(
+    layout.explorers.filter((e) => e.onTile),
+    (e) => hexKey(e.hex),
+  );
+  for (const [cell, people] of standing) {
+    const y = heights.tileTop[terrain.get(cell) ?? 'beach'];
+    people.forEach((person, i) => {
+      const { x, z } = toWorld(person.hex);
+      const { dx, dz, size } = shareTile(i, people.length);
+      placed.push({
+        kind: 'explorer',
+        player: person.player,
+        habitat: 'land',
+        x: x + dx,
+        y,
+        z: z + ON_TILE.offsetZ + dz,
+        yaw: swing(`land ${cell} ${i}`, ON_TILE.yawRange * 2),
+        scale: ON_TILE.scale * size,
+      });
+    });
+  }
+
+  // 海上：船、生物、泳者共用一格的空間
+  type Afloat =
+    | { type: 'boat'; hex: Hex; index: number }
+    | { type: Creature; hex: Hex }
+    | { type: 'swimmer'; hex: Hex; player: number };
+  const afloat: Afloat[] = [
+    ...layout.boats.map((hex, index): Afloat => ({ type: 'boat', hex, index })),
+    ...(['serpent', 'whale', 'shark'] as const).flatMap((type) =>
+      layout[`${type}s`].map((hex): Afloat => ({ type, hex })),
+    ),
+    ...layout.explorers
+      .filter((e) => !e.onTile && e.boat === undefined)
+      .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player })),
+  ];
+  const boatSpots = new Map<number, Spot & { bob: number }>();
+  for (const [cell, items] of group(afloat, (item) => hexKey(item.hex))) {
+    items.forEach((item, i) => {
+      const { x, z } = toWorld(item.hex);
+      const { dx, dz, size } = shareCell(i, items.length);
+      const seed = `${item.type} ${cell} ${i}`;
+      const spot = {
+        x: x + dx,
+        y: SEA_PIECE_Y,
+        z: z + dz,
+        bob: jitter(seed) * Math.PI * 2,
+      };
+      if (item.type === 'boat') {
+        // 船身大致橫向，船上的人才不會前後擋住
+        const boat = { ...spot, yaw: swing(seed, BOAT_YAW_RANGE * 2), scale: size };
+        boatSpots.set(item.index, boat);
+        placed.push({ kind: 'boat', ...boat });
+      } else if (item.type === 'swimmer') {
+        placed.push({
+          kind: 'explorer',
+          player: item.player,
+          habitat: 'sea',
+          ...spot,
+          yaw: swing(seed, ON_TILE.yawRange * 2),
+          scale: ON_TILE.scale * size,
+        });
+      } else {
+        placed.push({
+          kind: item.type,
+          ...spot,
+          yaw: swing(seed, SEA_SPIN[item.type]),
+          scale: SEA_SIZE[item.type] * size,
+        });
+      }
+    });
+  }
+
+  const seated = new Map<number, number>();
+  for (const { player, boat } of layout.explorers) {
+    if (boat === undefined) continue;
+    const spot = boatSpots.get(boat);
+    if (!spot) throw new Error(`沒有這艘船：${boat}`);
+    const seat = seated.get(boat) ?? 0;
+    seated.set(boat, seat + 1);
+    const along = BOAT_SEATS[seat % BOAT_SEATS.length]! * spot.scale;
+    placed.push({
+      kind: 'explorer',
+      player,
+      habitat: 'land',
+      x: spot.x + Math.cos(spot.yaw) * along,
+      y: spot.y + BOAT_DECK * spot.scale,
+      z: spot.z - Math.sin(spot.yaw) * along,
+      yaw: spot.yaw,
+      scale: 0.9 * spot.scale,
+      bob: spot.bob,
+    });
+  }
+
+  // 獲救者按紙色分到四座安全島，每座排成兩排
+  const home = group([...(layout.rescued ?? [])].sort(), (player) =>
+    String(player % SAFE_ISLES.length),
+  );
+  for (const [isle, people] of home) {
+    const docks = SAFE_ISLES[Number(isle)]!.map(toWorld);
+    const center = {
+      x: (docks[0]!.x + docks[1]!.x) / 2,
+      z: (docks[0]!.z + docks[1]!.z) / 2,
+    };
+    people.forEach((player, i) => {
+      const { dx, dz } = shareTile(i % 12, Math.min(12, people.length));
+      placed.push({
+        kind: 'explorer',
+        player,
+        habitat: 'land',
+        x: center.x + dx * 1.4,
+        y: heights.isleTop,
+        z: center.z + dz,
+        yaw: swing(`home ${isle} ${i}`, ON_TILE.yawRange * 2),
+        scale: 0.8,
+      });
+    });
+  }
+
+  return placed;
+}
