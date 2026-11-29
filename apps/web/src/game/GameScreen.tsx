@@ -1,14 +1,45 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { PlayerId, PlayerView, Terrain } from '@sti/rules';
+import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
 import { PLAYER_COLORS } from '../paper/palette';
 import { Stage } from '../scene/Stage';
 import type { BoardScene } from '../scene/boardScene';
+import { NO_MARKS, type Marks } from '../scene/marks';
 import { viewLayout } from '../scene/viewLayout';
+import { ActionPanel, SubjectButton } from './ActionPanel';
+import {
+  NOTHING,
+  boardChoices,
+  tapCell,
+  type Board,
+  type Selection,
+  type Subject,
+} from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
 import type { Session } from './session';
 
 const ignoreStats = () => {};
+
+/** 棋盤上要亮起來的格子 */
+function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
+  const cells = (list: readonly (CellKey | null | 'safe')[]) => [
+    ...new Set(list.filter((cell): cell is CellKey => cell !== null && cell !== 'safe')),
+  ];
+  const { phase } = view;
+  // 防禦和上船的詢問要指出是哪一格
+  let asking: CellKey | null = null;
+  if (phase.kind === 'turn' && phase.step === 'defend') asking = phase.cell;
+  if (phase.kind === 'turn' && phase.step === 'board') {
+    asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
+  }
+  const picked = selection.target !== 'safe' && board.pending.length > 0 ? selection.target : null;
+  return {
+    subjects: board.selected ? [] : cells(board.subjects.map((s) => s.cell)),
+    targets: cells(board.targets),
+    selected: board.selected?.cell ?? null,
+    focus: picked ?? asking,
+  };
+}
 
 function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
   const text = t.game;
@@ -44,11 +75,51 @@ function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
 
 export function GameScreen({ session, onLeave }: { session: Session; onLeave: () => void }) {
   const text = t.game;
-  const { view, paused, fast } = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const { view, actions, step, paused, fast } = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+  );
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
-  const name: NameOf = (player) => text.computer(player + 1);
+  const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
+
+  // 選擇只對當下這一步有效，盤面一變就作廢
+  const [held, setHeld] = useState<{ step: number; selection: Selection }>({
+    step,
+    selection: NOTHING,
+  });
+  const selection = held.step === step ? held.selection : NOTHING;
+  const [asked, setAsked] = useState<{ step: number; subjects: readonly Subject[] } | null>(null);
+  const chooser = asked?.step === step ? asked.subjects : null;
+  const board = boardChoices(view, actions, selection);
+  const select = (next: Selection) => {
+    setAsked(null);
+    setHeld({ step, selection: next });
+  };
+  const submit = (action: Action) => {
+    setAsked(null);
+    session.submit(action);
+  };
+
+  // 場景只註冊一次點擊處理，裡面永遠呼叫最新的版本
+  const tap = useRef<(cell: CellKey) => void>(() => {});
+  useEffect(() => {
+    tap.current = (cell) => {
+      if (actions.length === 0) return;
+      const result = tapCell(board, selection, cell);
+      if (result.kind === 'submit') submit(result.action);
+      else if (result.kind === 'select') select(result.selection);
+      else setAsked({ step, subjects: result.subjects });
+    };
+  });
+  useEffect(() => {
+    scene?.onCellTap((cell) => tap.current(cell));
+    return () => scene?.onCellTap(null);
+  }, [scene]);
+
+  const marks = actions.length > 0 ? marksFor(view, board, selection) : NO_MARKS;
+  const marksKey = JSON.stringify(marks);
 
   // 只有盤面改變才重排棋子；暫停之類的操作不重建
   const layout = JSON.stringify(viewLayout(view));
@@ -58,6 +129,20 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
     scene.showLayout(viewLayout(view));
     shown.current = { scene, layout };
   }, [scene, layout, view]);
+  // 提示框的高度跟著板塊走，所以盤面重排後也要重畫
+  useEffect(() => {
+    scene?.showMarks(JSON.parse(marksKey) as Marks);
+  }, [scene, marksKey, layout]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAsked(null);
+      setHeld((current) => ({ ...current, selection: NOTHING }));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' ? view.phase.result : null;
@@ -72,6 +157,24 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
       <section className="stage">
         <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
+        {chooser && (
+          <div className="chooser" role="dialog" aria-label={text.chooser}>
+            <p>{text.chooser}</p>
+            {chooser.map((subject) => (
+              <SubjectButton
+                key={subject.key}
+                view={view}
+                subject={subject}
+                all={board.subjects}
+                pressed={false}
+                onClick={() => select({ tool: selection.tool, subject: subject.key, target: null })}
+              />
+            ))}
+            <button type="button" onClick={() => setAsked(null)}>
+              {text.cancel}
+            </button>
+          </div>
+        )}
         {over && (
           <div className="result">
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
@@ -83,6 +186,24 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
           </div>
         )}
       </section>
+
+      {actions.length > 0 ? (
+        <ActionPanel
+          view={view}
+          actions={actions}
+          board={board}
+          selection={selection}
+          onSelect={select}
+          onSubmit={submit}
+          name={name}
+        />
+      ) : (
+        <section className="actions" aria-label={text.actions}>
+          <p className="prompt">
+            {over ? text.status.over : text.waitingFor(name(playerToAct(view)!))}
+          </p>
+        </section>
+      )}
 
       <PlayerList view={view} name={name} />
 

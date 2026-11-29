@@ -385,6 +385,21 @@ button:disabled {
   color: var(--ink-soft);
 }
 
+/* 棋盤區大小一變就會重新取景，玩家的縮放和點的位置都會跑掉，
+   所以標題列和操作面板的高度不隨內容改變 */
+.game .top-bar {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+.game .top-bar h1,
+.game .top-bar p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .game .top-bar h1 {
   font-size: 1rem;
 }
@@ -401,6 +416,8 @@ button:disabled {
 .players li {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  white-space: nowrap;
   padding: 4px 8px;
   border: 2px solid var(--paper-shade);
   border-radius: 8px;
@@ -417,6 +434,81 @@ button:disabled {
   align-items: center;
   gap: 4px;
   font-size: 0.8125rem;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: clamp(168px, 24vh, 240px);
+  height: clamp(168px, 24dvh, 240px);
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 6px 8px 0;
+}
+
+.actions p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.actions .hint {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.chips {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.chips button,
+.chooser button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.chips .count {
+  align-self: center;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* 確認和其他決定用換行，不能藏在橫向捲動裡 */
+.chips.decide {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.chips.decide button {
+  white-space: normal;
+}
+
+.chooser {
+  position: absolute;
+  inset: auto 8px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+}
+
+.chooser p {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 700;
 }
 
 .swatch {
@@ -444,12 +536,26 @@ button:disabled {
   font-size: 1.0625rem;
 }
 
-/* 寬螢幕和手機橫向：玩家與控制項放右側，高度留給棋盤 */
+/* 寬螢幕和手機橫向：操作、玩家與控制項放右側，高度留給棋盤 */
 @media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {
   .game {
     display: grid;
-    grid-template-columns: 1fr 220px;
-    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 1fr 280px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  .game .actions {
+    height: auto;
+    min-height: 0;
+  }
+
+  .game .actions .chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .game .actions .chips button {
+    white-space: normal;
   }
 
   .game .top-bar {
@@ -460,8 +566,13 @@ button:disabled {
     grid-row: 2 / -1;
   }
 
+  /* 側欄高度不影響棋盤，文字可以換行，不要截掉數字 */
+  .game .players li {
+    white-space: normal;
+  }
+
   .game .players {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
     align-content: start;
     min-height: 0;
     overflow-y: auto;
