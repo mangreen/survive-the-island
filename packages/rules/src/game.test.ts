@@ -1,8 +1,8 @@
 /** 整局隨機對局：從布置一路玩到火山。 */
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, legalActions, replay } from './game';
-import { createRandom } from './random';
-import { PLAYER_COUNTS, act, newGame, settings } from './testing';
+import { createRandom, type Random } from './random';
+import { PLAYER_COUNTS, act, escapingAction, newGame, settings } from './testing';
 import type { Action, GameSettings, GameState } from './types';
 import { viewFor } from './view';
 
@@ -42,11 +42,23 @@ function checkInvariants(state: GameState) {
   }
 }
 
-/**
- * 隨機走完一局。先挑動作種類再挑動作，免得路徑很多的種類佔掉大部分機會；
- * 能打牌、能防禦時一定做得到各種分支。
- */
-function playGame(players: number, seed: number, overrides: Partial<GameSettings> = {}) {
+/** 先挑動作種類再挑動作，免得路徑很多的種類佔掉大部分機會；各種分支才走得到 */
+function anyAction(state: GameState, random: Random): Action {
+  const options = legalActions(state);
+  const types = [...new Set(options.map((o) => o.type))];
+  expect(types.length).toBeGreaterThan(0);
+  const type = types[random.int(types.length)]!;
+  const ofType = options.filter((o) => o.type === type);
+  return ofType[random.int(ofType.length)]!;
+}
+
+/** 走完一局。policy 預設亂走；escapingAction 會往安全島逃，才走得到獲救和計分 */
+function playGame(
+  players: number,
+  seed: number,
+  overrides: Partial<GameSettings> = {},
+  policy = anyAction,
+) {
   const gameSeed = [seed, players, 6, 1] as const;
   const random = createRandom([seed, players, 8, 3]);
   const actions: Action[] = [];
@@ -54,12 +66,7 @@ function playGame(players: number, seed: number, overrides: Partial<GameSettings
   let state = createGame({ ...settings(players), ...overrides }, gameSeed);
   while (state.phase.kind !== 'over') {
     expect(actions.length).toBeLessThan(2000);
-    const options = legalActions(state);
-    const types = [...new Set(options.map((o) => o.type))];
-    expect(types.length).toBeGreaterThan(0);
-    const type = types[random.int(types.length)]!;
-    const ofType = options.filter((o) => o.type === type);
-    const action = ofType[random.int(ofType.length)]!;
+    const action = policy(state, random);
     state = act(state, action);
     actions.push(action);
     seen.add(action.type);
@@ -95,6 +102,30 @@ describe('整局隨機對局', () => {
         const { seen: used } = playGame(players, seed, { creatures: 'nature', sinking: 'nature' });
         expect(used).toContain('creatureRandom');
         expect(used).toContain('sinkRandom');
+      }
+    },
+    60_000,
+  );
+
+  // 亂走的玩家幾乎到不了安全島，上岸和計分要靠會逃的玩家
+  it.each(PLAYER_COUNTS)(
+    'END-2、END-4：%i 人往安全島逃的整局，有人獲救且重播一致',
+    (players) => {
+      const modes: Partial<GameSettings>[] = [
+        {},
+        { creatures: 'nature', sinking: 'nature' },
+        { tileBacks: 'classic' },
+      ];
+      for (const mode of modes) {
+        let rescued = 0;
+        for (let seed = 0; seed < 3; seed++) {
+          const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+          rescued += state.explorers.filter((e) => e.at.kind === 'safe').length;
+          if (seed === 0) {
+            expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+          }
+        }
+        expect(rescued).toBeGreaterThan(0);
       }
     },
     60_000,
