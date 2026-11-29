@@ -1,0 +1,200 @@
+/**
+ * 把引擎列出的合法動作整理成畫面上的操作：選手牌 → 選棋子 → 選目標 → 確認。
+ * 這裡不重寫任何規則，能做什麼完全以合法動作清單為準。
+ */
+import {
+  DIVE_CREATURE,
+  type Action,
+  type CellKey,
+  type Creature,
+  type DiveKind,
+  type HandKind,
+  type PlayerView,
+} from '@sti/rules';
+
+export type Tool = Extract<HandKind, 'dolphin' | 'boatMove' | DiveKind>;
+
+export type Subject = { readonly key: string; readonly cell: CellKey | null } & (
+  | { readonly kind: 'value'; readonly color: number; readonly value: number }
+  | { readonly kind: 'explorer'; readonly id: number }
+  | { readonly kind: 'boat'; readonly id: number }
+  | { readonly kind: 'creature'; readonly creature: Creature; readonly id: number }
+  /** 不用選棋子、直接點格子的步驟（放船、沉地形） */
+  | { readonly kind: 'cell' }
+);
+
+export type Target = CellKey | 'safe';
+
+export interface Choice {
+  readonly action: Action;
+  readonly tool: Tool | null;
+  readonly subject: Subject;
+  readonly target: Target;
+}
+
+export interface Selection {
+  readonly tool: Tool | null;
+  readonly subject: string | null;
+  readonly target: Target | null;
+}
+
+export const NOTHING: Selection = { tool: null, subject: null, target: null };
+
+const CELL_SUBJECT: Subject = { key: 'cell', kind: 'cell', cell: null };
+
+/** 需要指到棋子或格子的動作拆成「用哪張牌、選誰、到哪裡」；其他動作回傳 null，直接當按鈕 */
+export function choiceOf(view: PlayerView, action: Action): Choice | null {
+  const explorerSubject = (id: number): Subject => {
+    const { at } = view.explorers.find((e) => e.id === id)!;
+    const cell =
+      at.kind === 'tile' || at.kind === 'sea'
+        ? at.cell
+        : at.kind === 'boat'
+          ? view.boats.find((b) => b.id === at.boat)!.cell
+          : null;
+    return { key: `explorer:${id}`, kind: 'explorer', id, cell };
+  };
+  const boatSubject = (id: number): Subject => ({
+    key: `boat:${id}`,
+    kind: 'boat',
+    id,
+    cell: view.boats.find((b) => b.id === id)!.cell,
+  });
+  const creatureSubject = (creature: Creature, id: number): Subject => ({
+    key: `creature:${creature}:${id}`,
+    kind: 'creature',
+    creature,
+    id,
+    cell: view[`${creature}s`].find((p) => p.id === id)!.cell,
+  });
+  const make = (subject: Subject, target: Target, tool: Tool | null = null): Choice => ({
+    action,
+    tool,
+    subject,
+    target,
+  });
+
+  switch (action.type) {
+    case 'placeExplorer': {
+      const { color, value } = action;
+      const key = `value:${color}:${value}`;
+      return make({ key, kind: 'value', color, value, cell: null }, action.cell);
+    }
+    case 'placeBoat':
+    case 'sinkTile':
+      return make(CELL_SUBJECT, action.cell);
+    case 'moveExplorer': {
+      const { to } = action;
+      const target =
+        to.kind === 'safe'
+          ? 'safe'
+          : to.kind === 'boat'
+            ? view.boats.find((b) => b.id === to.boat)!.cell
+            : to.cell;
+      return make(explorerSubject(action.explorer), target);
+    }
+    case 'moveBoat':
+      return make(boatSubject(action.boat), action.cell);
+    case 'moveCreature': {
+      const die = (view.phase as { die: Creature }).die;
+      return make(creatureSubject(die, action.creature), action.path.at(-1)!);
+    }
+    case 'playDolphin':
+      return make(explorerSubject(action.explorer), action.path.at(-1)!, 'dolphin');
+    case 'playBoatMove':
+      return make(boatSubject(action.boat), action.path.at(-1)!, 'boatMove');
+    case 'playDive':
+      return make(
+        creatureSubject(DIVE_CREATURE[action.tile], action.creature),
+        action.cell,
+        action.tile,
+      );
+    default:
+      return null;
+  }
+}
+
+export interface Board {
+  /** 能打出的手牌 */
+  readonly tools: readonly Tool[];
+  /** 目前手牌選擇下，可以選的棋子 */
+  readonly subjects: readonly Subject[];
+  readonly selected: Subject | null;
+  /** 選中棋子可以去的地方 */
+  readonly targets: readonly Target[];
+  /** 按下確認會送出的動作；同一個目標可能有兩種做法（下水或上船） */
+  readonly pending: readonly Action[];
+  /** 不用指棋子的動作 */
+  readonly buttons: readonly Action[];
+}
+
+/** 同樣起終點的路徑效果相同（Q11），只留最短的一條 */
+function distinct(choices: readonly Choice[]): Choice[] {
+  const kept = new Map<string, Choice>();
+  const length = ({ action }: Choice) => ('path' in action ? action.path.length : 0);
+  for (const choice of choices) {
+    const kind = 'to' in choice.action ? choice.action.to.kind : '';
+    const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind}`;
+    const old = kept.get(key);
+    if (!old || length(choice) < length(old)) kept.set(key, choice);
+  }
+  return [...kept.values()];
+}
+
+export function boardChoices(
+  view: PlayerView,
+  actions: readonly Action[],
+  selection: Selection,
+): Board {
+  const buttons: Action[] = [];
+  const parsed: Choice[] = [];
+  for (const action of actions) {
+    const choice = choiceOf(view, action);
+    if (choice) parsed.push(choice);
+    else buttons.push(action);
+  }
+  const tools = [...new Set(parsed.flatMap((c) => (c.tool ? [c.tool] : [])))];
+  const tool = selection.tool && tools.includes(selection.tool) ? selection.tool : null;
+  const usable = distinct(parsed.filter((c) => c.tool === tool));
+  const subjects = [...new Map(usable.map((c) => [c.subject.key, c.subject])).values()];
+  const selected =
+    subjects.find((s) => s.key === selection.subject) ??
+    (subjects.length === 1 ? subjects[0]! : null);
+  const mine = usable.filter((c) => c.subject.key === selected?.key);
+  const targets = [...new Set(mine.map((c) => c.target))];
+  const pending = mine.filter((c) => c.target === selection.target).map((c) => c.action);
+  return { tools, subjects, selected, targets, pending, buttons };
+}
+
+export type TapResult =
+  | { readonly kind: 'select'; readonly selection: Selection }
+  | { readonly kind: 'submit'; readonly action: Action }
+  /** 這格有好幾個能選的東西，跳出放大選單 */
+  | { readonly kind: 'ask'; readonly subjects: readonly Subject[] };
+
+/** 點了棋盤上的一格。目標優先於棋子；同一個目標點第二次等於確認 */
+export function tapCell(board: Board, selection: Selection, cell: CellKey): TapResult {
+  const { selected } = board;
+  if (selected && board.targets.includes(cell)) {
+    if (selection.target === cell && board.pending.length === 1) {
+      return { kind: 'submit', action: board.pending[0]! };
+    }
+    return { kind: 'select', selection: { ...selection, subject: selected.key, target: cell } };
+  }
+  const here = board.subjects.filter((s) => s.cell === cell);
+  if (here.length > 1) return { kind: 'ask', subjects: here };
+  return {
+    kind: 'select',
+    selection: { tool: selection.tool, subject: here[0]?.key ?? null, target: null },
+  };
+}
+
+/** 鍵盤和小螢幕用：依序切換目標 */
+export function nextTarget(board: Board, selection: Selection, step: 1 | -1): Selection {
+  const { targets, selected } = board;
+  if (!selected || targets.length === 0) return selection;
+  const at = selection.target === null ? -1 : targets.indexOf(selection.target);
+  const from = at < 0 && step < 0 ? 0 : at;
+  const target = targets[(from + step + targets.length) % targets.length]!;
+  return { tool: selection.tool, subject: selected.key, target };
+}

@@ -1,0 +1,124 @@
+import {
+  applyAction,
+  createGame,
+  createRandom,
+  legalActions,
+  viewFor,
+  type Action,
+  type GameSettings,
+  type PlayerView,
+} from '@sti/rules';
+import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
+import { describe, expect, it } from 'vitest';
+import {
+  NOTHING,
+  boardChoices,
+  choiceOf,
+  nextTarget,
+  tapCell,
+  type Board,
+  type Selection,
+} from './choices';
+
+/** 動作的實際效果：路徑只看起終點 */
+const effect = (action: Action) =>
+  JSON.stringify('path' in action ? { ...action, path: action.path.at(-1) } : action);
+
+/** 走過畫面上每一條「手牌 → 棋子 → 目標」，收集按得到的動作 */
+function reachable(view: PlayerView, actions: readonly Action[]): Set<string> {
+  const found = new Set<string>();
+  const start = boardChoices(view, actions, NOTHING);
+  for (const action of start.buttons) found.add(effect(action));
+  for (const tool of [null, ...start.tools]) {
+    const { subjects } = boardChoices(view, actions, { ...NOTHING, tool });
+    for (const subject of subjects) {
+      const selection: Selection = { tool, subject: subject.key, target: null };
+      for (const target of boardChoices(view, actions, selection).targets) {
+        for (const action of boardChoices(view, actions, { ...selection, target }).pending) {
+          found.add(effect(action));
+        }
+      }
+    }
+  }
+  return found;
+}
+
+describe('畫面操作', () => {
+  const modes: Partial<GameSettings>[] = [{}, { creatures: 'nature', sinking: 'nature' }];
+
+  it.each(PLAYER_COUNTS)(
+    '%i 人整局：每個合法動作都點得到，也不會多出不合法的',
+    (players) => {
+      for (const mode of modes) {
+        let state = createGame({ ...settings(players), ...mode }, [players, 2, 8, 6]);
+        const random = createRandom([players, 5, 5, 5]);
+        while (state.phase.kind !== 'over') {
+          const actions = legalActions(state);
+          const view = viewFor(state, actions[0]!.player);
+          expect(reachable(view, actions)).toEqual(new Set(actions.map(effect)));
+          const result = applyAction(state, escapingAction(state, random));
+          if (!result.ok) throw new Error(result.reason);
+          state = result.state;
+        }
+      }
+    },
+    120_000,
+  );
+
+  /** 放第一個人物的畫面 */
+  function opening() {
+    const state = createGame(settings(2), [1, 2, 3, 4]);
+    return { view: viewFor(state, 0), actions: legalActions(state) };
+  }
+
+  it('點兩次同一個目標才送出', () => {
+    const { view, actions } = opening();
+    const choice = choiceOf(view, actions[0]!)!;
+    let selection: Selection = { tool: null, subject: choice.subject.key, target: null };
+    const board = (): Board => boardChoices(view, actions, selection);
+
+    const first = tapCell(board(), selection, choice.target);
+    expect(first.kind).toBe('select');
+    if (first.kind !== 'select') return;
+    selection = first.selection;
+    expect(board().pending).toHaveLength(1);
+    expect(tapCell(board(), selection, choice.target)).toEqual({
+      kind: 'submit',
+      action: board().pending[0],
+    });
+  });
+
+  it('點不是目標的地方只取消選擇，不送出', () => {
+    const { view, actions } = opening();
+    const choice = choiceOf(view, actions[0]!)!;
+    const selection: Selection = { tool: null, subject: choice.subject.key, target: choice.target };
+    const result = tapCell(boardChoices(view, actions, selection), selection, '999,999');
+    expect(result).toEqual({ kind: 'select', selection: NOTHING });
+  });
+
+  it('同一格有好幾個能選的棋子時跳出選單', () => {
+    const subject = (id: number) => ({ key: `explorer:${id}`, kind: 'explorer', id, cell: '1,1' });
+    const board = {
+      selected: null,
+      subjects: [subject(1), subject(2)],
+      targets: [],
+    } as unknown as Board;
+    expect(tapCell(board, NOTHING, '1,1')).toMatchObject({ kind: 'ask' });
+  });
+
+  it('「下一個目標」依序繞一圈', () => {
+    const { view, actions } = opening();
+    const key = choiceOf(view, actions[0]!)!.subject.key;
+    let selection: Selection = { tool: null, subject: key, target: null };
+    const board = boardChoices(view, actions, selection);
+    const seen = board.targets.map(() => {
+      selection = nextTarget(board, selection, 1);
+      return selection.target;
+    });
+    expect(seen).toEqual([...board.targets]);
+    expect(nextTarget(board, selection, 1).target).toBe(board.targets[0]);
+    expect(nextTarget(board, { ...selection, target: null }, -1).target).toBe(
+      board.targets.at(-1),
+    );
+  });
+});
