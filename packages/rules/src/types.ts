@@ -28,13 +28,15 @@ export type TurnPhase = {
     }
   /** 擲完骰，可以移動一隻擲到的生物 */
   | { readonly step: 'creature'; readonly die: Creature }
-  /** DEF-3：生物停在目標格，依序問能防禦的人；ask[0] 是現在要回答的人 */
+  /** DEF-3：生物正要攻擊，依序問能防禦的人；ask[0] 是現在要回答的人 */
   | {
       readonly step: 'defend';
       readonly die: Creature;
       readonly creature: number;
       readonly cell: CellKey;
       readonly ask: readonly PlayerId[];
+      /** 防禦處理完接哪裡：拆地形放出的鯊魚接著擲骰，生物移動則換下一位 */
+      readonly resume: 'roll' | 'nextTurn';
     }
   /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
   | { readonly step: 'board'; readonly boat: number }

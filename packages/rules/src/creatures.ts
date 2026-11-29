@@ -95,8 +95,10 @@ function attack(effects: Effects, creature: Creature, cell: CellKey) {
     return;
   }
   const boat = state.boats.find((b) => b.cell === cell);
-  // CREA-3、CREA-6：空船留下
-  if (boat && crewOf(state, boat.id).length > 0) effects.wreck(boat, creature);
+  // CREA-3、CREA-6：空船留下。鯨魚撞出來的泳者還能對同格的鯊魚防禦（Q15）
+  if (boat && crewOf(state, boat.id).length > 0) {
+    effects.wreck(boat, creature, creature === 'whale');
+  }
   if (creature === 'serpent') {
     for (const { id } of swimmersAt(effects.state(), cell)) effects.lose(id, 'serpent', cell);
   }
@@ -115,6 +117,58 @@ function defenders(
   return Array.from({ length: count }, (_, i) => (current + i) % count).filter((p) =>
     owners.has(p),
   );
+}
+
+type TurnInfo = Pick<TurnPhase, 'player' | 'movesLeft' | 'spent'>;
+
+/** DEF-3：有人要被攻擊就回傳等待回應的階段，沒有人能回應時回傳 null */
+export function defensePhase(
+  state: GameState,
+  { player, movesLeft, spent }: TurnInfo,
+  die: Creature,
+  creature: number,
+  cell: CellKey,
+  resume: DefendPhase['resume'],
+): DefendPhase | null {
+  const ask = defenders(state, player, die, cell);
+  if (ask.length === 0) return null;
+  return {
+    kind: 'turn',
+    player,
+    step: 'defend',
+    die,
+    creature,
+    cell,
+    ask,
+    resume,
+    movesLeft,
+    spent,
+  };
+}
+
+/**
+ * 一次攻擊生效或被擋下之後：同格還有鯊魚威脅泳者（撞船落水、或鯊魚不只一隻）
+ * 就再問一輪，否則回到原本的流程。
+ */
+function settle(
+  effects: Effects,
+  turn: TurnInfo,
+  cell: CellKey,
+  resume: DefendPhase['resume'],
+): ActionResult {
+  const state = effects.state();
+  const shark = state.sharks.find((piece) => piece.cell === cell);
+  const asking = shark && defensePhase(state, turn, 'shark', shark.id, cell, resume);
+  if (!asking && resume === 'nextTurn') return endTurn(effects, turn.player);
+  const { player, movesLeft, spent } = turn;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      phase: asking ?? { kind: 'turn', player, step: 'roll', movesLeft, spent },
+    },
+    events: effects.events,
+  };
 }
 
 /** 自然模式有得攻擊時，攻擊的百分比 */
@@ -150,10 +204,11 @@ function natureChoice(state: GameState, die: Creature, random: Random) {
 /** 照路徑移動生物；停在有目標的格子時，先問能防禦的人 */
 function advance(
   effects: Effects,
-  { die, player, movesLeft, spent }: CreaturePhase,
+  phase: CreaturePhase,
   id: number,
   path: readonly CellKey[],
 ): ActionResult {
+  const { die } = phase;
   for (const cell of path) {
     const key = `${die}s` as const;
     const pieces = effects.state()[key];
@@ -170,29 +225,12 @@ function advance(
   }
 
   const cell = path.at(-1)!;
-  const ask = defenders(effects.state(), player, die, cell);
-  if (ask.length > 0) {
-    return {
-      ok: true,
-      state: {
-        ...effects.state(),
-        phase: {
-          kind: 'turn',
-          player,
-          step: 'defend',
-          die,
-          creature: id,
-          cell,
-          ask,
-          movesLeft,
-          spent,
-        },
-      },
-      events: effects.events,
-    };
+  const asking = defensePhase(effects.state(), phase, die, id, cell, 'nextTurn');
+  if (asking) {
+    return { ok: true, state: { ...effects.state(), phase: asking }, events: effects.events };
   }
   if (stopsAt(effects.state(), die)(cell)) attack(effects, die, cell);
-  return endTurn(effects, player);
+  return settle(effects, phase, cell, 'nextTurn');
 }
 
 const wrongMode: ActionResult = { ok: false, reason: 'wrong-creature-mode' };
@@ -230,7 +268,7 @@ const defenseTile = ({ die }: DefendPhase) => (die === 'serpent' ? undefined : D
 
 /** DEF-1、DEF-2：生物離場，被攻擊的人和船都留下；第一個使用的人生效 */
 export function defend(state: GameState, phase: DefendPhase): ActionResult {
-  const { die, creature: id, cell, player: current, spent } = phase;
+  const { die, creature: id, cell, spent } = phase;
   const responder = phase.ask[0]!;
   const tile = defenseTile(phase);
   const index = tile ? state.hands[responder]!.indexOf(tile) : -1;
@@ -248,7 +286,7 @@ export function defend(state: GameState, phase: DefendPhase): ActionResult {
     { type: 'tilePlayed', cause: 'tile', player: responder, tile },
     { type: 'creatureRemoved', cause: 'defense', creature: die, id, cell },
   );
-  return endTurn(effects, current);
+  return settle(effects, phase, cell, phase.resume);
 }
 
 export function declineDefense(state: GameState, phase: DefendPhase): ActionResult {
@@ -263,7 +301,7 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
     };
   }
   attack(effects, phase.die, phase.cell);
-  return endTurn(effects, phase.player);
+  return settle(effects, phase, phase.cell, phase.resume);
 }
 
 /** 擲到的生物所有合法的走法 */

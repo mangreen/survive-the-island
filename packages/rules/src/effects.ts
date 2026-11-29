@@ -26,20 +26,20 @@ export function createEffects(start: GameState, spentAtStart: readonly number[])
     put(id, { kind: 'lost' });
     events.push({ type: 'explorerLost', cause, explorerId: id, cell });
   };
-  /** MOVE-10：人物進到海裡時，海蛇和鯊魚立刻生效 */
-  const swim = (id: number, cell: CellKey) => {
+  /** MOVE-10：人物進到海裡時，海蛇和鯊魚立刻生效；sharkWaits 表示鯊魚要先等防禦（Q15） */
+  const swim = (id: number, cell: CellKey, sharkWaits = false) => {
     put(id, { kind: 'sea', cell });
     if (isAt(state.serpents, cell)) lose(id, 'serpent', cell);
-    else if (isAt(state.sharks, cell)) lose(id, 'shark', cell);
+    else if (!sharkWaits && isAt(state.sharks, cell)) lose(id, 'shark', cell);
   };
   /** 船被撞毀：船上的人落水；海蛇同時吃掉該格所有泳者 */
-  const wreck = (boat: Piece, cause: 'serpent' | 'whale'): number[] => {
+  const wreck = (boat: Piece, cause: 'serpent' | 'whale', sharkWaits = false): number[] => {
     const crew = crewOf(state, boat.id).map((e) => e.id);
     state = { ...state, boats: state.boats.filter((b) => b.id !== boat.id) };
     events.push({ type: 'boatDestroyed', cause, boatId: boat.id, cell: boat.cell });
     for (const id of crew) {
       events.push({ type: 'explorerFellIn', cause, explorerId: id, cell: boat.cell });
-      swim(id, boat.cell);
+      swim(id, boat.cell, sharkWaits);
     }
     if (cause === 'serpent') {
       for (const { id, at } of state.explorers) {
