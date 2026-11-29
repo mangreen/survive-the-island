@@ -7,11 +7,14 @@ export interface PlayerView {
   readonly you: PlayerId;
   readonly settings: GameSettings;
   readonly phase: Phase;
+  readonly turnCount: number;
   readonly tiles: readonly { readonly cell: CellKey; readonly terrain: Terrain }[];
   readonly explorers: readonly {
     readonly id: number;
     readonly owner: PlayerId;
     readonly at: ExplorerAt;
+    /** 只有終局的獲救者才有（HID-3） */
+    readonly value?: number;
   }[];
   /** 自己還沒放上場的分值 */
   readonly unplacedValues: readonly number[];
@@ -31,6 +34,13 @@ const copyPieces = (pieces: readonly Piece[]): Piece[] =>
 
 /** 階段裡都是公開資訊；陣列另外複製，改畫面資料才不會改到遊戲狀態 */
 function copyPhase(phase: Phase): Phase {
+  if (phase.kind === 'over') {
+    const { standings, winners } = phase.result;
+    return {
+      ...phase,
+      result: { standings: standings.map((s) => ({ ...s })), winners: [...winners] },
+    };
+  }
   if (phase.kind !== 'turn') return { ...phase };
   if (phase.step !== 'defend') return { ...phase, spent: [...phase.spent] };
   return { ...phase, spent: [...phase.spent], ask: [...phase.ask] };
@@ -43,8 +53,14 @@ export function viewFor(state: GameState, player: PlayerId): PlayerView {
     you: player,
     settings: { ...state.settings },
     phase: copyPhase(state.phase),
+    turnCount: state.turnCount,
     tiles: Object.entries(state.tiles).map(([cell, { terrain }]) => ({ cell, terrain })),
-    explorers: state.explorers.map(({ id, owner, at }) => ({ id, owner, at: { ...at } })),
+    explorers: state.explorers.map(({ id, owner, at, value }) => ({
+      id,
+      owner,
+      at: { ...at },
+      ...(state.phase.kind === 'over' && at.kind === 'safe' ? { value } : {}),
+    })),
     unplacedValues: [...state.supply[player]!],
     unplacedCounts: state.supply.map((values) => values.length),
     boatsToPlace: [...state.boatsToPlace],

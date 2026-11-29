@@ -278,7 +278,7 @@ describe('板塊效果', () => {
       tiles: { [LAND]: tile('mountain', 'volcano'), [LAND2]: tile('mountain', 'whirlpool') },
     });
     const { state: over, events } = sinkWith(state, LAND);
-    expect(over.phase).toEqual({ kind: 'over', cause: 'volcano' });
+    expect(over.phase).toMatchObject({ kind: 'over', cause: 'volcano' });
     expect(events.at(-1)).toEqual({ type: 'gameEnded', cause: 'volcano' });
     expect(legalActions(over)).toEqual([]);
     rejects(over, { type: 'endMove', player: 0 }, 'wrong-phase');
@@ -380,7 +380,7 @@ describe('整座島沉到火山', () => {
           if (at.kind === 'boat') expect(state.boats.some((b) => b.id === at.boat)).toBe(true);
         }
       }
-      expect(state.phase).toEqual({ kind: 'over', cause: 'volcano' });
+      expect(state.phase).toMatchObject({ kind: 'over', cause: 'volcano' });
       const order = terrains.map((t) => TERRAINS.indexOf(t));
       expect(order).toEqual([...order].sort((a, b) => a - b));
       expect(terrains.filter((t) => t === 'beach')).toHaveLength(16);
