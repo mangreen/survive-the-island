@@ -1,30 +1,9 @@
 /** 隱藏資訊：只改看不到的內容，viewFor 的輸出必須完全一樣。 */
 import { describe, expect, it } from 'vitest';
 import { applyAction, legalActions } from './game';
-import { PLAYER_COUNTS, newGame, playSetup } from './testing';
+import { PLAYER_COUNTS, newGame, playSetup, scrambleHidden } from './testing';
 import type { GameState } from './types';
 import { viewFor } from './view';
-
-/** 把 viewer 看不到的內容全部換掉 */
-function scrambleHidden(state: GameState, viewer: number): GameState {
-  const next = JSON.parse(JSON.stringify(state)) as {
-    rng: number[];
-    tiles: Record<string, { back: string }>;
-    supply: number[][];
-    explorers: { value: number }[];
-    hands: string[][];
-  };
-  next.rng = [9, 9, 9, 9];
-  for (const tile of Object.values(next.tiles)) tile.back = 'volcano';
-  for (const explorer of next.explorers) explorer.value = 99;
-  next.supply = next.supply.map((values, player) =>
-    player === viewer ? values : values.map(() => 99),
-  );
-  next.hands = next.hands.map((hand, player) =>
-    player === viewer ? hand : hand.map(() => 'volcano'),
-  );
-  return next as unknown as GameState;
-}
 
 /** 布置途中與布置完的各個時間點，另外塞入手牌 */
 function snapshots(players: number): GameState[] {
@@ -70,6 +49,16 @@ describe('viewFor', () => {
       expect(Object.keys(explorer).sort()).toEqual(['at', 'color', 'id', 'owner']);
     }
     expect(viewFor(newGame(4), 2).unplaced[0]!.values).toHaveLength(10);
+  });
+
+  it('SET-10：放上場之後，連本人也看不到分值', () => {
+    const { state } = playSetup(newGame(4), 'explorers');
+    for (let viewer = 0; viewer < 4; viewer++) {
+      const view = viewFor(state, viewer);
+      expect(view.explorers).toHaveLength(40);
+      expect(view.explorers.filter((e) => 'value' in e)).toEqual([]);
+      expect(view.unplaced.flatMap((u) => u.values)).toEqual([]);
+    }
   });
 
   it('HID-5：地形種類與棋子位置公開', () => {

@@ -1,7 +1,9 @@
 /** 測試共用：快速開局、隨機走完布置。 */
 import { applyAction, createGame, legalActions } from './game';
+import { CELLS, SAFE_ISLES, hexKey, neighbors, type CellKey } from './board';
+import { colorsOf } from './setup';
 import { turnStart } from './turn';
-import { createRandom, type Seed } from './random';
+import { createRandom, type Random, type Seed } from './random';
 import type { Action, ExplorerAt, GameSettings, GameState, Piece, PlayerId } from './types';
 
 export const PLAYER_COUNTS = [2, 3, 4, 5, 6] as const;
@@ -86,4 +88,84 @@ export function playSetup(
     actions.push(action);
   }
   return { state, actions };
+}
+
+/** 把 viewer 看不到的內容全部換掉 */
+export function scrambleHidden(state: GameState, viewer: PlayerId): GameState {
+  const next = JSON.parse(JSON.stringify(state)) as {
+    rng: number[];
+    tiles: Record<string, { back: string }>;
+    supply: number[][];
+    explorers: { value: number }[];
+    hands: string[][];
+  };
+  next.rng = [9, 9, 9, 9];
+  for (const tile of Object.values(next.tiles)) tile.back = 'volcano';
+  for (const explorer of next.explorers) explorer.value = 99;
+  const own = colorsOf(state.settings, viewer);
+  next.supply = next.supply.map((values, color) =>
+    own.includes(color) ? values : values.map(() => 99),
+  );
+  next.hands = next.hands.map((hand, player) =>
+    player === viewer ? hand : hand.map(() => 'volcano'),
+  );
+  return next as unknown as GameState;
+}
+
+/** 每一格到最近上岸格的步數（不管地形） */
+const DISTANCE: ReadonlyMap<CellKey, number> = (() => {
+  const distance = new Map(SAFE_ISLES.flat().map((hex) => [hexKey(hex), 0]));
+  let frontier = [...distance.keys()];
+  for (let steps = 1; distance.size < CELLS.length && frontier.length > 0; steps++) {
+    frontier = frontier.flatMap((cell) => neighbors(cell)).filter((cell) => !distance.has(cell));
+    frontier = [...new Set(frontier)];
+    for (const cell of frontier) distance.set(cell, steps);
+  }
+  return distance;
+})();
+
+/** 移動之後離上岸還差幾步；上船沒有目的地格子，另外處理 */
+const remaining = (action: Action): number | undefined => {
+  if (action.type === 'moveBoat') return DISTANCE.get(action.cell);
+  if (action.type !== 'moveExplorer') return undefined;
+  if (action.to.kind === 'safe') return -1;
+  if (action.to.kind === 'boat') return CELLS.length;
+  return DISTANCE.get(action.to.cell);
+};
+
+/**
+ * 想逃命的隨機玩家。完全隨機亂走幾乎到不了安全島，獲救和計分就測不到；
+ * 這個玩家多半往最近的上岸格走，其他時候照樣亂走。
+ */
+export function escapingAction(state: GameState, random: Random): Action {
+  const options = legalActions(state);
+  const pick = <T>(pool: readonly T[]): T => pool[random.int(pool.length)]!;
+  // 不往海蛇、鯊魚、鯨魚身上走（開局的海蛇就守在上岸格）
+  const danger = new Set(
+    [...state.serpents, ...state.sharks, ...state.whales].map((piece) => piece.cell),
+  );
+  const dangerous = (o: Action) =>
+    (o.type === 'moveBoat' && danger.has(o.cell)) ||
+    (o.type === 'moveExplorer' && o.to.kind === 'sea' && danger.has(o.to.cell));
+  // 只算真的更靠近的移動，免得在上岸格附近來回走；空船不開
+  const closer = (o: Action) => {
+    const after = remaining(o);
+    if (after === undefined || dangerous(o)) return false;
+    if (o.type === 'moveBoat') {
+      const crewed = state.explorers.some((e) => e.at.kind === 'boat' && e.at.boat === o.boat);
+      return crewed && after < DISTANCE.get(state.boats.find((b) => b.id === o.boat)!.cell)!;
+    }
+    if (o.type !== 'moveExplorer') return false;
+    const { at } = state.explorers[o.explorer]!;
+    const here = at.kind === 'boat' ? state.boats.find((b) => b.id === at.boat)!.cell : undefined;
+    const from = at.kind === 'tile' || at.kind === 'sea' ? at.cell : here;
+    return o.to.kind === 'boat' ? at.kind !== 'boat' : after < DISTANCE.get(from!)!;
+  };
+  const moves = options.filter(closer);
+  if (moves.length > 0 && random.int(10) < 8) {
+    const best = Math.min(...moves.map((o) => remaining(o)!));
+    return pick(moves.filter((o) => remaining(o) === best));
+  }
+  const type = pick([...new Set(options.map((o) => o.type))]);
+  return pick(options.filter((o) => o.type === type));
 }
