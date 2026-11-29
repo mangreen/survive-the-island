@@ -1,6 +1,7 @@
 /** 引擎入口：套用動作、列出合法動作、重播。 */
 import {
   creatureActions,
+  creatureRandom,
   declineDefense,
   defend,
   defendActions,
@@ -49,6 +50,8 @@ export function applyAction(state: GameState, action: Action): ActionResult {
       return inStep('creature', (turn) => moveCreature(state, turn, action));
     case 'skipCreature':
       return inStep('creature', (turn) => skipCreature(state, turn));
+    case 'creatureRandom':
+      return inStep('creature', (turn) => creatureRandom(state, turn));
     case 'defend':
       return asked((turn) => defend(state, turn));
     case 'declineDefense':

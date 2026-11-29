@@ -170,6 +170,8 @@ export type Action =
       readonly path: readonly CellKey[];
     }
   | { readonly type: 'skipCreature'; readonly player: PlayerId }
+  /** 生物自然模式：由引擎移動（ROOM-4） */
+  | { readonly type: 'creatureRandom'; readonly player: PlayerId }
   /** player 是回應的人，不是當回合玩家 */
   | { readonly type: 'defend'; readonly player: PlayerId }
   | { readonly type: 'declineDefense'; readonly player: PlayerId }
@@ -206,6 +208,7 @@ export type RejectReason =
   | 'not-controller'
   | 'wrong-terrain'
   | 'wrong-sinking-mode'
+  | 'wrong-creature-mode'
   | 'bad-boarders'
   | 'tile-not-in-hand'
   | 'not-swimmer'
@@ -338,7 +341,12 @@ export type GameEvent =
       readonly player: PlayerId;
       readonly die: Creature;
     }
-  | { readonly type: 'creatureSkipped'; readonly cause: 'player'; readonly player: PlayerId }
+  /** cause：die 是自然模式選擇不動 */
+  | {
+      readonly type: 'creatureSkipped';
+      readonly cause: Extract<Cause, 'player' | 'die'>;
+      readonly player: PlayerId;
+    }
   | { readonly type: 'defenseDeclined'; readonly cause: 'player'; readonly player: PlayerId }
   | { readonly type: 'turnStarted'; readonly cause: 'turn'; readonly player: PlayerId }
   | {

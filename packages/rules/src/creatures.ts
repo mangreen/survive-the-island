@@ -2,8 +2,9 @@
 import type { CellKey } from './board';
 import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
+import { leaders } from './nature';
 import { pathProblem, paths } from './path';
-import { createRandom } from './random';
+import { createRandom, type Random } from './random';
 import { turnStart } from './turn';
 import type {
   Action,
@@ -116,17 +117,43 @@ function defenders(
   );
 }
 
-export function moveCreature(
-  state: GameState,
-  phase: CreaturePhase,
-  action: MoveCreature,
-): ActionResult {
-  const problem = creatureProblem(state, phase, action);
-  if (problem) return { ok: false, reason: problem };
+/** 自然模式有得攻擊時，攻擊的百分比 */
+const ATTACK_PERCENT = 60;
 
-  const { die, player, movesLeft, spent } = phase;
-  const { creature: id, path } = action;
-  const effects = createEffects(state, spent);
+/**
+ * ROOM-4：回傳電腦要走的路，null 表示不動。一種走法是「哪一隻、停在哪一格」
+ * （Q11），路取最短的一條；只用公開資訊決定。
+ */
+function natureChoice(state: GameState, die: Creature, random: Random) {
+  const outcomes = new Map<string, ReturnType<typeof creatureMoves>[number]>();
+  for (const move of creatureMoves(state, die)) {
+    const end = move.path.at(-1)!;
+    // 繞回原地等於不動
+    if (end === move.start) continue;
+    const key = `${move.creature}:${end}`;
+    const known = outcomes.get(key);
+    if (!known || move.path.length < known.path.length) outcomes.set(key, move);
+  }
+  const all = [...outcomes.values()];
+  const prey = (move: (typeof all)[number]) => targets(state, die, move.path.at(-1)!);
+  const attacks = all.filter((move) => prey(move).length > 0);
+  const pick = <T>(pool: readonly T[]): T => pool[random.int(pool.length)]!;
+
+  if (attacks.length > 0 && random.int(100) < ATTACK_PERCENT) {
+    const ahead = new Set(leaders(state));
+    const onLeaders = attacks.filter((move) => prey(move).some((e) => ahead.has(e.owner)));
+    return pick(onLeaders.length > 0 ? onLeaders : attacks);
+  }
+  return pick([null, ...all.filter((move) => prey(move).length === 0)]);
+}
+
+/** 照路徑移動生物；停在有目標的格子時，先問能防禦的人 */
+function advance(
+  effects: Effects,
+  { die, player, movesLeft, spent }: CreaturePhase,
+  id: number,
+  path: readonly CellKey[],
+): ActionResult {
   for (const cell of path) {
     const key = `${die}s` as const;
     const pieces = effects.state()[key];
@@ -168,10 +195,35 @@ export function moveCreature(
   return endTurn(effects, player);
 }
 
+const wrongMode: ActionResult = { ok: false, reason: 'wrong-creature-mode' };
+
+export function moveCreature(
+  state: GameState,
+  phase: CreaturePhase,
+  action: MoveCreature,
+): ActionResult {
+  if (state.settings.creatures !== 'player') return wrongMode;
+  const problem = creatureProblem(state, phase, action);
+  if (problem) return { ok: false, reason: problem };
+  return advance(createEffects(state, phase.spent), phase, action.creature, action.path);
+}
+
 export function skipCreature(state: GameState, { player, spent }: TurnPhase): ActionResult {
+  if (state.settings.creatures !== 'player') return wrongMode;
   const effects = createEffects(state, spent);
   effects.events.push({ type: 'creatureSkipped', cause: 'player', player });
   return endTurn(effects, player);
+}
+
+export function creatureRandom(state: GameState, phase: CreaturePhase): ActionResult {
+  if (state.settings.creatures !== 'nature') return wrongMode;
+  const random = createRandom.resume(state.rng);
+  const choice = natureChoice(state, phase.die, random);
+  const effects = createEffects(state, phase.spent);
+  effects.patch({ rng: random.state() });
+  if (choice) return advance(effects, phase, choice.creature, choice.path);
+  effects.events.push({ type: 'creatureSkipped', cause: 'die', player: phase.player });
+  return endTurn(effects, phase.player);
 }
 
 const defenseTile = ({ die }: DefendPhase) => (die === 'serpent' ? undefined : DEFENSE[die]);
@@ -214,16 +266,26 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
   return endTurn(effects, phase.player);
 }
 
-export function creatureActions(state: GameState, { player, die }: CreaturePhase): Action[] {
+/** 擲到的生物所有合法的走法 */
+function creatureMoves(state: GameState, die: Creature) {
   const isSea = (cell: CellKey) => seaProblem(state, cell) === null;
-  const moves = state[`${die}s`].flatMap(({ id, cell }) =>
-    paths(cell, isSea, stopsAt(state, die), MAX_STEPS[die]).map((path): Action => ({
-      type: 'moveCreature',
-      player,
+  return state[`${die}s`].flatMap(({ id, cell }) =>
+    paths(cell, isSea, stopsAt(state, die), MAX_STEPS[die]).map((path) => ({
       creature: id,
+      start: cell,
       path,
     })),
   );
+}
+
+export function creatureActions(state: GameState, { player, die }: CreaturePhase): Action[] {
+  if (state.settings.creatures === 'nature') return [{ type: 'creatureRandom', player }];
+  const moves = creatureMoves(state, die).map(({ creature, path }): Action => ({
+    type: 'moveCreature',
+    player,
+    creature,
+    path,
+  }));
   return [{ type: 'skipCreature', player }, ...moves];
 }
 
