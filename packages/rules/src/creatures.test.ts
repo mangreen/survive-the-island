@@ -196,7 +196,7 @@ describe('生物移動', () => {
       sharks: [A],
     });
     rejects(state, move(0, B, C), 'bad-path');
-    const after = act(state, move(0, B));
+    const after = act(act(state, move(0, B)), decline(0));
     expect(where(after, 0)).toEqual({ kind: 'lost' });
     expect(where(after, 1)).toEqual(aboard(0));
     expect(turn(after).player).toBe(1);
@@ -205,7 +205,7 @@ describe('生物移動', () => {
   it('CREA-5：鯨魚遇到載人的船就停下並撞毀，乘客落水', () => {
     const state = moving('whale', { explorers: [[0, aboard(0)]], boats: [B], whales: [A] });
     rejects(state, move(0, B, C), 'bad-path');
-    const after = act(state, move(0, B));
+    const after = act(act(state, move(0, B)), decline(0));
     expect(after.boats).toEqual([]);
     expect(where(after, 0)).toEqual(inSea(B));
   });
@@ -217,7 +217,10 @@ describe('生物移動', () => {
       whales: [A],
       [key]: [B],
     });
-    expect(where(act(state, move(0, B)), 0)).toEqual({ kind: 'lost' });
+    let after = act(act(state, move(0, B)), decline(0));
+    // Q15：落進鯊魚格會再問一次鯊魚防禦
+    if (key === 'sharks') after = act(after, decline(0));
+    expect(where(after, 0)).toEqual({ kind: 'lost' });
   });
 
   it('CREA-6：鯨魚不影響泳者和空船，可以穿過', () => {
@@ -244,37 +247,37 @@ describe('防禦', () => {
       move(0, B),
     );
 
-  it('DEF-3：先停下來，依回合順序問其他有人受威脅的玩家，不管有沒有牌', () => {
+  it('DEF-3：先停下來，從當回合玩家起依回合順序問有人受威脅的玩家，不管有沒有牌', () => {
     const state = sharkAttack();
-    expect(turn(state)).toMatchObject({ player: 0, step: 'defend', cell: B, ask: [1, 2] });
+    expect(turn(state)).toMatchObject({ player: 0, step: 'defend', cell: B, ask: [0, 1, 2] });
     expect(state.explorers.map((e) => e.at.kind)).toEqual(['sea', 'sea', 'sea']);
-    expect(legalActions(state)).toEqual([decline(1)]);
-    rejects(state, defend(1), 'tile-not-in-hand');
+    expect(legalActions(state)).toEqual([decline(0)]);
+    rejects(state, defend(0), 'tile-not-in-hand');
+    rejects(state, decline(1), 'not-your-turn');
     rejects(state, decline(2), 'not-your-turn');
-    rejects(state, decline(0), 'not-your-turn');
     rejects(state, roll, 'wrong-phase');
   });
 
-  it('DEF-3：從當回合玩家的下一位開始問，繞回 0 號', () => {
+  it('DEF-3：當回合玩家不是 0 號時，從他開始問，繞回 0 號', () => {
     const base = moving('shark', {
       explorers: [0, 1, 2, 3].map((owner) => [owner, inSea(B)] as const),
       sharks: [A],
     });
     const onSeat2: GameState = { ...base, phase: { ...turn(base), player: 2 } };
     const waiting = act(onSeat2, { type: 'moveCreature', player: 2, creature: 0, path: [B] });
-    expect(turn(waiting)).toMatchObject({ step: 'defend', ask: [3, 0, 1] });
+    expect(turn(waiting)).toMatchObject({ step: 'defend', ask: [2, 3, 0, 1] });
   });
 
   it('DEF-3：全部都不擋，攻擊才生效', () => {
-    const state = act(act(sharkAttack(), decline(1)), decline(2));
+    const state = act(act(act(sharkAttack(), decline(0)), decline(1)), decline(2));
     expect(state.explorers.map((e) => e.at.kind)).toEqual(['lost', 'lost', 'lost']);
     expect(turn(state).player).toBe(1);
   });
 
   it('DEF-1：消滅鯊魚，泳者全部留下（包含當回合玩家的）', () => {
     const asked = sharkAttack([[], [], ['sharkDefense']]);
-    // 玩家 1 手上沒牌，照樣先問他
-    const waiting = act(asked, decline(1));
+    // 玩家 0、1 手上沒牌，照樣先問他們
+    const waiting = act(act(asked, decline(0)), decline(1));
     expect(legalActions(waiting)).toEqual([defend(2), decline(2)]);
     const { state, events } = run(waiting, defend(2));
     expect(state.sharks).toEqual([]);
@@ -288,7 +291,7 @@ describe('防禦', () => {
 
   it('DEF-2：多人能擋時第一個使用的人生效，後面不再問', () => {
     const state = sharkAttack([[], ['sharkDefense'], ['sharkDefense']]);
-    const after = act(state, defend(1));
+    const after = act(act(state, decline(0)), defend(1));
     expect(after.hands.map((h) => h.length)).toEqual([0, 0, 1, 0]);
     expect(turn(after).player).toBe(1);
   });
@@ -305,20 +308,125 @@ describe('防禦', () => {
       hands: [[], [], [], ['whaleDefense']],
     });
     const waiting = act(state, move(0, B));
-    expect(turn(waiting)).toMatchObject({ step: 'defend', ask: [3] });
-    const after = act(waiting, defend(3));
+    expect(turn(waiting)).toMatchObject({ step: 'defend', ask: [0, 3] });
+    const after = act(act(waiting, decline(0)), defend(3));
     expect(after.whales).toEqual([]);
     expect(after.boats).toEqual([{ id: 0, cell: B }]);
     expect(after.explorers.map((e) => e.at)).toEqual([aboard(0), aboard(0), aboard(0)]);
   });
 
-  it('防禦板塊要對得上生物', () => {
-    rejects(sharkAttack([[], ['whaleDefense']]), defend(1), 'tile-not-in-hand');
+  /** 鯨魚到 B 撞船，B 本來有鯊魚；船上是玩家 0 和 2 */
+  const wreckOntoSharks = (sharks: string[], hands: HandKind[][] = [], serpents: string[] = []) => {
+    const state = moving('whale', {
+      explorers: [
+        [0, aboard(0)],
+        [2, aboard(0)],
+      ],
+      boats: [B],
+      whales: [A],
+      sharks,
+      serpents,
+      hands,
+    });
+    const asked = act(state, move(0, B));
+    return act(act(asked, decline(0)), decline(2));
+  };
+
+  it('DEF-4、CREA-5：撞船後落進鯊魚格，先停下來問鯊魚防禦', () => {
+    const waiting = wreckOntoSharks([B], [[], [], ['sharkDefense']]);
+    expect(turn(waiting)).toMatchObject({ step: 'defend', die: 'shark', cell: B, ask: [0, 2] });
+    expect(waiting.boats).toEqual([]);
+    expect(waiting.explorers.map((e) => e.at)).toEqual([inSea(B), inSea(B)]);
+    const after = act(act(waiting, decline(0)), defend(2));
+    expect(after.sharks).toEqual([]);
+    expect(after.whales).toEqual([{ id: 0, cell: B }]);
+    expect(after.explorers.map((e) => e.at)).toEqual([inSea(B), inSea(B)]);
+    expect(turn(after).player).toBe(1);
   });
 
-  it('只有當回合玩家的人受威脅時不會停', () => {
-    const state = moving('shark', { explorers: [[0, inSea(B)]], sharks: [A] });
-    expect(turn(act(state, move(0, B))).step).not.toBe('defend');
+  it('DEF-4：撞船落水後沒人防禦，才被鯊魚吃掉', () => {
+    const waiting = wreckOntoSharks([B]);
+    const after = act(act(waiting, decline(0)), decline(2));
+    expect(after.explorers.map((e) => e.at.kind)).toEqual(['lost', 'lost']);
+    expect(after.sharks).toHaveLength(1);
+    expect(turn(after).player).toBe(1);
+  });
+
+  it('DEF-5：同格有兩隻鯊魚時，一片防禦只消滅一隻，再問下一輪', () => {
+    const waiting = wreckOntoSharks([B, B], [['sharkDefense'], [], ['sharkDefense']]);
+    const second = act(waiting, defend(0));
+    expect(second.sharks).toHaveLength(1);
+    expect(turn(second)).toMatchObject({ step: 'defend', die: 'shark', ask: [0, 2] });
+    const eaten = act(act(second, decline(0)), decline(2));
+    expect(eaten.explorers.map((e) => e.at.kind)).toEqual(['lost', 'lost']);
+    const saved = act(act(second, decline(0)), defend(2));
+    expect(saved.sharks).toEqual([]);
+    expect(saved.explorers.map((e) => e.at.kind)).toEqual(['sea', 'sea']);
+    expect(turn(saved).player).toBe(1);
+  });
+
+  it('DEF-4：撞毀處同時有海蛇時，人被海蛇帶走，不問鯊魚防禦', () => {
+    const after = wreckOntoSharks([B], [['sharkDefense']], [B]);
+    expect(after.explorers.map((e) => e.at.kind)).toEqual(['lost', 'lost']);
+    expect(turn(after)).toMatchObject({ player: 1 });
+    expect(turn(after).step).not.toBe('defend');
+  });
+
+  const own: readonly (readonly [string, Scenario, Action])[] = [
+    [
+      '游進鯊魚格（MOVE-10）',
+      { explorers: [[0, inSea(A)]], sharks: [B] },
+      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'sea', cell: B } },
+    ],
+    [
+      '開船進鯨魚格、落水遇鯊魚（MOVE-13）',
+      { explorers: [[0, aboard(0)]], boats: [A], whales: [B], sharks: [B] },
+      { type: 'moveBoat', player: 0, boat: 0, cell: B },
+    ],
+    [
+      '登上和鯨魚同格的空船（MOVE-18）',
+      { explorers: [[0, inSea(B)]], boats: [B], whales: [B] },
+      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
+    ],
+    [
+      '海豚游進鯊魚格（HAND-1）',
+      { explorers: [[0, inSea(A)]], sharks: [B] },
+      { type: 'playDolphin', player: 0, explorer: 0, path: [B] },
+    ],
+    [
+      '船移動板塊開進鯨魚格（HAND-2）',
+      { explorers: [[0, aboard(0)]], boats: [A], whales: [B], sharks: [B] },
+      { type: 'playBoatMove', player: 0, boat: 0, path: [B] },
+    ],
+  ];
+
+  it.each(own)('DEF-4：自己行動撞上生物不能防禦：%s', (_, setup, action) => {
+    const cards: HandKind[] = ['sharkDefense', 'whaleDefense', 'dolphin', 'boatMove'];
+    let state = scenario({ tiles, ...setup, hands: [cards] });
+    if (!action.type.startsWith('play')) state = act(state, { type: 'skipPlay', player: 0 });
+    const after = act(state, action);
+    expect(turn(after).step).not.toBe('defend');
+    expect(after.hands[0]).toEqual(expect.arrayContaining(['sharkDefense', 'whaleDefense']));
+    if (setup.sharks) expect(where(after, 0)).toEqual({ kind: 'lost' });
+    else expect(where(after, 0)).toEqual(inSea(B));
+  });
+
+  it('防禦板塊要對得上生物', () => {
+    rejects(sharkAttack([['whaleDefense']]), defend(0), 'tile-not-in-hand');
+  });
+
+  it('Q13：自己移動生物攻擊到自己的人，自己的回合也能防禦', () => {
+    const state = moving('shark', {
+      explorers: [[0, inSea(B)]],
+      sharks: [A],
+      hands: [['sharkDefense']],
+    });
+    const waiting = act(state, move(0, B));
+    expect(turn(waiting)).toMatchObject({ player: 0, step: 'defend', ask: [0] });
+    const after = act(waiting, defend(0));
+    expect(after.sharks).toEqual([]);
+    expect(where(after, 0)).toEqual(inSea(B));
+    expect(turn(after).player).toBe(1);
   });
 
   it('不能防禦海蛇', () => {
@@ -329,7 +437,7 @@ describe('防禦', () => {
   it('ENG-3：等待中的防禦存在狀態裡，存檔讀回來能接著做', () => {
     const waiting = sharkAttack();
     const restored = JSON.parse(JSON.stringify(waiting)) as GameState;
-    expect(act(restored, decline(1))).toEqual(act(waiting, decline(1)));
+    expect(act(restored, decline(0))).toEqual(act(waiting, decline(0)));
   });
 });
 

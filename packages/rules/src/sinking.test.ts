@@ -133,8 +133,13 @@ describe('板塊效果', () => {
     expect(viewFor(other.state, 0).hand).toEqual(['whaleDefense']);
   });
 
+  const decline = (player: number): Action => ({ type: 'declineDefense', player });
+
   it('SINK-5：鯊魚放到該格，泳者離場', () => {
-    const { state, events } = sinkWith(board('shark'), LAND);
+    const sunk = sinkWith(board('shark'), LAND);
+    const state = act(act(sunk.state, decline(0)), decline(1));
+    const { events } = sunk;
+    expect(step(state)).toBe('roll');
     expect(state.sharks).toEqual([{ id: 0, cell: LAND }]);
     expect(state.explorers.map((e) => e.at.kind)).toEqual(['lost', 'lost']);
     expect(events).toContainEqual({
@@ -151,6 +156,29 @@ describe('板塊效果', () => {
       cell: LAND,
     });
     expect(state.hands.flat()).toEqual([]);
+  });
+
+  it('DEF-4、DEF-3：放出鯊魚時先停下來，從翻板的人起問，不管有沒有牌', () => {
+    const { state } = sinkWith(board('shark'), LAND);
+    expect(state.phase).toMatchObject({ step: 'defend', die: 'shark', cell: LAND, ask: [0, 1] });
+    expect(state.explorers.map((e) => e.at)).toEqual([inSea(LAND), inSea(LAND)]);
+    expect(legalActions(state)).toEqual([decline(0)]);
+    expect(viewFor(state, 2).phase).toEqual(state.phase);
+  });
+
+  it('DEF-4：用鯊魚防禦後泳者留下，接著擲骰（沒有跳到下一位）', () => {
+    const { state } = sinkWith(board('shark', { hands: [[], ['sharkDefense']] }), LAND);
+    // 開局手上沒有可打的牌，先結束移動就到拆地形
+    const after = act(act(state, decline(0)), { type: 'defend', player: 1 });
+    expect(after.sharks).toEqual([]);
+    expect(after.explorers.map((e) => e.at)).toEqual([inSea(LAND), inSea(LAND)]);
+    expect(after.phase).toMatchObject({ kind: 'turn', player: 0, step: 'roll' });
+    expect(legalActions(after)).toEqual([{ type: 'rollDie', player: 0 }]);
+  });
+
+  it('SINK-5：放鯊魚的格子沒有人時，不停下來', () => {
+    const empty = sinking({ explorers: [], tiles: { [LAND]: tile('beach', 'shark') } });
+    expect(step(sinkWith(empty, LAND).state)).toBe('roll');
   });
 
   it('SINK-6：鯨魚放到該格，泳者不受影響', () => {

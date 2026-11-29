@@ -28,13 +28,15 @@ export type TurnPhase = {
     }
   /** 擲完骰，可以移動一隻擲到的生物 */
   | { readonly step: 'creature'; readonly die: Creature }
-  /** DEF-3：生物停在目標格，依序問能防禦的人；ask[0] 是現在要回答的人 */
+  /** DEF-3：生物正要攻擊，依序問能防禦的人；ask[0] 是現在要回答的人 */
   | {
       readonly step: 'defend';
       readonly die: Creature;
       readonly creature: number;
       readonly cell: CellKey;
       readonly ask: readonly PlayerId[];
+      /** 防禦處理完接哪裡：拆地形放出的鯊魚接著擲骰，生物移動則換下一位 */
+      readonly resume: 'roll' | 'nextTurn';
     }
   /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
   | { readonly step: 'board'; readonly boat: number }
@@ -170,6 +172,8 @@ export type Action =
       readonly path: readonly CellKey[];
     }
   | { readonly type: 'skipCreature'; readonly player: PlayerId }
+  /** 生物自然模式：由引擎移動（ROOM-4） */
+  | { readonly type: 'creatureRandom'; readonly player: PlayerId }
   /** player 是回應的人，不是當回合玩家 */
   | { readonly type: 'defend'; readonly player: PlayerId }
   | { readonly type: 'declineDefense'; readonly player: PlayerId }
@@ -206,6 +210,7 @@ export type RejectReason =
   | 'not-controller'
   | 'wrong-terrain'
   | 'wrong-sinking-mode'
+  | 'wrong-creature-mode'
   | 'bad-boarders'
   | 'tile-not-in-hand'
   | 'not-swimmer'
@@ -338,7 +343,12 @@ export type GameEvent =
       readonly player: PlayerId;
       readonly die: Creature;
     }
-  | { readonly type: 'creatureSkipped'; readonly cause: 'player'; readonly player: PlayerId }
+  /** cause：die 是自然模式選擇不動 */
+  | {
+      readonly type: 'creatureSkipped';
+      readonly cause: Extract<Cause, 'player' | 'die'>;
+      readonly player: PlayerId;
+    }
   | { readonly type: 'defenseDeclined'; readonly cause: 'player'; readonly player: PlayerId }
   | { readonly type: 'turnStarted'; readonly cause: 'turn'; readonly player: PlayerId }
   | {

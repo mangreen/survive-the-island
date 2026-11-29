@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, legalActions, replay } from './game';
 import { createRandom } from './random';
 import { PLAYER_COUNTS, act, newGame, settings } from './testing';
-import type { Action, GameState } from './types';
+import type { Action, GameSettings, GameState } from './types';
 import { viewFor } from './view';
 
 /** 任何時候都該成立的條件 */
@@ -46,12 +46,12 @@ function checkInvariants(state: GameState) {
  * 隨機走完一局。先挑動作種類再挑動作，免得路徑很多的種類佔掉大部分機會；
  * 能打牌、能防禦時一定做得到各種分支。
  */
-function playGame(players: number, seed: number, twoColors = false) {
+function playGame(players: number, seed: number, overrides: Partial<GameSettings> = {}) {
   const gameSeed = [seed, players, 6, 1] as const;
   const random = createRandom([seed, players, 8, 3]);
   const actions: Action[] = [];
   const seen = new Set<Action['type']>();
-  let state = createGame({ ...settings(players), twoColors }, gameSeed);
+  let state = createGame({ ...settings(players), ...overrides }, gameSeed);
   while (state.phase.kind !== 'over') {
     expect(actions.length).toBeLessThan(2000);
     const options = legalActions(state);
@@ -83,10 +83,22 @@ describe('整局隨機對局', () => {
 
   it('SET-9：2 人兩色也玩得到火山', () => {
     for (let seed = 0; seed < 6; seed++) {
-      const { state } = playGame(2, seed, true);
+      const { state } = playGame(2, seed, { twoColors: true });
       expect(state.explorers).toHaveLength(40);
     }
   }, 60_000);
+
+  it.each(PLAYER_COUNTS)(
+    'ROOM-4、ROOM-6：%i 人兩個自然模式也玩得到火山',
+    (players) => {
+      for (let seed = 0; seed < 4; seed++) {
+        const { seen: used } = playGame(players, seed, { creatures: 'nature', sinking: 'nature' });
+        expect(used).toContain('creatureRandom');
+        expect(used).toContain('sinkRandom');
+      }
+    },
+    60_000,
+  );
 
   // 擠船選人要四個人擠在同一片會翻出船的板塊，隨機走很少遇到，在 sinking.test.ts 測
   it('隨機對局有走到其他每一種動作（沉島自然模式另外測）', () => {

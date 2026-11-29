@@ -14,6 +14,7 @@ function checkGame(options: GameSettings, seed: number) {
   let state: GameState = createGame(options, [seed, options.playerCount, 7, 2]);
   let checkedEvents = 0;
   let rescued = 0;
+  let natureMoves = 0;
   for (let step = 0; state.phase.kind !== 'over'; step++) {
     expect(step).toBeLessThan(2000);
     const action = escapingAction(state, random);
@@ -25,7 +26,11 @@ function checkGame(options: GameSettings, seed: number) {
     if (!REVEALING.has(action.type)) {
       const real = applyAction(state, action);
       if (real.ok) rescued += real.events.filter((e) => e.type === 'explorerRescued').length;
-      const other = applyAction(scrambleHidden(state, action.player), action);
+      const scrambled = scrambleHidden(state, action.player);
+      // 電腦移動生物要用亂數：亂數照舊，其他看不到的內容換掉，結果也要一樣（ROOM-4）
+      const natureMove = action.type === 'creatureRandom';
+      if (natureMove) natureMoves++;
+      const other = applyAction(natureMove ? { ...scrambled, rng: state.rng } : scrambled, action);
       if (!real.ok || !other.ok) throw new Error(`${action.type} 套用失敗`);
       expect(other.events).toEqual(real.events);
       checkedEvents++;
@@ -39,7 +44,7 @@ function checkGame(options: GameSettings, seed: number) {
   expect(standings.reduce((sum, s) => sum + s.score, 0)).toBe(
     safe.reduce((sum, e) => sum + e.value, 0),
   );
-  return { checkedEvents, rescued };
+  return { checkedEvents, rescued, natureMoves };
 }
 
 describe('整局隱藏資訊', () => {
@@ -57,6 +62,18 @@ describe('整局隱藏資訊', () => {
     },
     60_000,
   );
+
+  it('HID-1～5：生物和沉島都用自然模式也一樣', () => {
+    let natureMoves = 0;
+    let rescued = 0;
+    for (const players of PLAYER_COUNTS) {
+      const game = checkGame({ ...settings(players), creatures: 'nature', sinking: 'nature' }, 2);
+      natureMoves += game.natureMoves;
+      rescued += game.rescued;
+    }
+    expect(natureMoves).toBeGreaterThan(20);
+    expect(rescued).toBeGreaterThan(0);
+  }, 60_000);
 
   it('HID-1～5：2 人各執兩色也一樣', () => {
     const game = checkGame({ ...settings(2), twoColors: true }, 1);

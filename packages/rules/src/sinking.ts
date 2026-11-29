@@ -1,5 +1,6 @@
 /** 拆地形和翻開的板塊效果（SINK-1～9、ROOM-6）。 */
 import { TERRAINS, neighbors, type CellKey } from './board';
+import { defensePhase } from './creatures';
 import { createEffects, crewOf, type Effects } from './effects';
 import { createRandom } from './random';
 import { finalResult } from './scoring';
@@ -94,11 +95,14 @@ function board(effects: Effects, explorers: readonly number[], boatId: number) {
 /** 立即類板塊的效果，回傳接下來的階段 */
 function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: ImmediateKind): Phase {
   switch (back) {
-    case 'shark':
+    case 'shark': {
+      const id = effects.state().nextIds.shark;
       placeCreature(effects, 'shark', cell);
-      // SINK-5
-      for (const id of swimmersAt(effects.state(), cell)) effects.lose(id, 'shark', cell);
+      // SINK-5：格子上有泳者就先問鯊魚防禦（Q15），沒人擋才離場
+      const asking = defensePhase(effects.state(), phase, 'shark', id, cell, 'roll');
+      if (asking) return asking;
       break;
+    }
     case 'whale':
       placeCreature(effects, 'whale', cell);
       break;
