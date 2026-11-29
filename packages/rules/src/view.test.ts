@@ -65,11 +65,11 @@ describe('viewFor', () => {
   it('HID-3：自己只看得到還沒放的分值', () => {
     const { state } = playSetup(newGame(4), 'all');
     const view = viewFor(state, 0);
-    expect(view.unplacedValues).toEqual([]);
+    expect(view.unplaced).toEqual([{ color: 0, values: [] }]);
     for (const explorer of view.explorers) {
-      expect(Object.keys(explorer).sort()).toEqual(['at', 'id', 'owner']);
+      expect(Object.keys(explorer).sort()).toEqual(['at', 'color', 'id', 'owner']);
     }
-    expect(viewFor(newGame(4), 2).unplacedValues).toHaveLength(10);
+    expect(viewFor(newGame(4), 2).unplaced[0]!.values).toHaveLength(10);
   });
 
   it('HID-5：地形種類與棋子位置公開', () => {

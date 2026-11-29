@@ -1,7 +1,8 @@
 /** 隱藏資訊的唯一出口：只挑看得到的欄位組出畫面資料，新增狀態欄位時預設不外流。 */
 import type { CellKey, Terrain } from './board';
+import { colorsOf } from './setup';
 import type { HandKind } from './tiles';
-import type { ExplorerAt, GameSettings, GameState, Phase, Piece, PlayerId } from './types';
+import type { ColorId, ExplorerAt, GameSettings, GameState, Phase, Piece, PlayerId } from './types';
 
 export interface PlayerView {
   readonly you: PlayerId;
@@ -12,12 +13,13 @@ export interface PlayerView {
   readonly explorers: readonly {
     readonly id: number;
     readonly owner: PlayerId;
+    readonly color: ColorId;
     readonly at: ExplorerAt;
     /** 只有終局的獲救者才有（HID-3） */
     readonly value?: number;
   }[];
-  /** 自己還沒放上場的分值 */
-  readonly unplacedValues: readonly number[];
+  /** 自己每個顏色還沒放上場的分值 */
+  readonly unplaced: readonly { readonly color: ColorId; readonly values: readonly number[] }[];
   readonly unplacedCounts: readonly number[];
   readonly boatsToPlace: readonly number[];
   readonly boats: readonly Piece[];
@@ -55,13 +57,17 @@ export function viewFor(state: GameState, player: PlayerId): PlayerView {
     phase: copyPhase(state.phase),
     turnCount: state.turnCount,
     tiles: Object.entries(state.tiles).map(([cell, { terrain }]) => ({ cell, terrain })),
-    explorers: state.explorers.map(({ id, owner, at, value }) => ({
+    explorers: state.explorers.map(({ id, owner, color, at, value }) => ({
       id,
       owner,
+      color,
       at: { ...at },
       ...(state.phase.kind === 'over' && at.kind === 'safe' ? { value } : {}),
     })),
-    unplacedValues: [...state.supply[player]!],
+    unplaced: colorsOf(state.settings, player).map((color) => ({
+      color,
+      values: [...state.supply[color]!],
+    })),
     unplacedCounts: state.supply.map((values) => values.length),
     boatsToPlace: [...state.boatsToPlace],
     boats: copyPieces(state.boats),

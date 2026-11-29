@@ -5,11 +5,15 @@ import type { DiveKind, HandKind, ImmediateKind, TileBacksMode, TileKind } from 
 /** 座位編號，0 是起始玩家，依順時針遞增 */
 export type PlayerId = number;
 
+export type ColorId = number;
+
 export interface GameSettings {
   readonly playerCount: number;
   readonly tileBacks: TileBacksMode;
   readonly creatures: 'player' | 'nature';
   readonly sinking: 'player' | 'nature';
+  /** SET-9：2 人各執兩色 */
+  readonly twoColors: boolean;
 }
 
 export type TurnPhase = {
@@ -80,6 +84,8 @@ export type Destination = Exclude<ExplorerAt, { readonly kind: 'lost' }>;
 export interface Explorer {
   readonly id: number;
   readonly owner: PlayerId;
+  /** 顏色編號；單色時等於座位號，兩色時玩家 p 拿 2p 和 2p+1 */
+  readonly color: ColorId;
   /** 隱藏：放下後沒有人看得到 */
   readonly value: number;
   readonly at: ExplorerAt;
@@ -101,7 +107,7 @@ export interface GameState {
   /** 還沒沉的地形板塊 */
   readonly tiles: Readonly<Record<CellKey, Tile>>;
   readonly explorers: readonly Explorer[];
-  /** 每位玩家還沒放上場的分值 */
+  /** 每個顏色還沒放上場的分值 */
   readonly supply: readonly (readonly number[])[];
   readonly boatsToPlace: readonly number[];
   readonly boats: readonly Piece[];
@@ -117,6 +123,7 @@ export type Action =
   | {
       readonly type: 'placeExplorer';
       readonly player: PlayerId;
+      readonly color: ColorId;
       readonly cell: CellKey;
       readonly value: number;
     }
@@ -183,6 +190,7 @@ export type RejectReason =
   | 'tile-occupied'
   | 'own-color-on-tile'
   | 'value-unavailable'
+  | 'not-your-color'
   | 'not-sea'
   | 'space-blocked'
   | 'not-coast'
@@ -229,6 +237,7 @@ export type GameEvent =
       readonly type: 'explorerPlaced';
       readonly cause: 'setup';
       readonly player: PlayerId;
+      readonly color: ColorId;
       readonly explorerId: number;
       readonly cell: CellKey;
     }
