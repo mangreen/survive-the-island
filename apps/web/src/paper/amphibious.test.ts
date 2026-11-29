@@ -86,7 +86,9 @@ describe('人物的陸上與海中外形', () => {
       .filter((p) => Math.abs(p.z) < 0.03 && p.y < 0.2 && Math.abs(p.x) < 0.2)
       .map(onScreen);
     expect(crest).toBeGreaterThan(Math.min(...chest) + 0.02);
-    expect(crest).toBeLessThan(Math.max(...chest) - 0.03);
+    // 浪是矮的：最多蓋到胸口露出部分的三分之一
+    const [low, high] = [Math.min(...chest), Math.max(...chest)];
+    expect(crest).toBeLessThan(low + (high - low) / 3);
   });
 
   it('身體歪向一邊漂著', () => {
