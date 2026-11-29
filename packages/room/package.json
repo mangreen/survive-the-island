@@ -1,0 +1,20 @@
+{
+  "name": "@sti/room",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "房間：保管完整遊戲狀態、驗證座位、驅動電腦對手",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sti/rules": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

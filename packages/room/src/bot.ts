@@ -1,0 +1,231 @@
+/**
+ * 一級「合理」的規則型電腦。輸入只有它座位的畫面資料和合法動作，
+ * 看不到板塊背面、別人的手牌和任何人場上的分值。
+ * 做法：幫每個合法動作打分數，挑最高的，同分隨機。只看一步，不往後推演。
+ */
+import {
+  DIVE_CREATURE,
+  SAFE_ISLES,
+  hexKey,
+  neighbors,
+  type Action,
+  type CellKey,
+  type Creature,
+  type ExplorerAt,
+  type PlayerView,
+  type Random,
+  type Terrain,
+} from '@sti/rules';
+
+/** 每一格到最近上岸格的步數（不管地形） */
+const TO_SHORE: ReadonlyMap<CellKey, number> = (() => {
+  const distance = new Map(SAFE_ISLES.flat().map((hex) => [hexKey(hex), 0]));
+  let frontier = [...distance.keys()];
+  for (let steps = 1; frontier.length > 0; steps++) {
+    frontier = [...new Set(frontier.flatMap((cell) => neighbors(cell)))].filter(
+      (cell) => !distance.has(cell),
+    );
+    for (const cell of frontier) distance.set(cell, steps);
+  }
+  return distance;
+})();
+
+/** 兩格之間的格數（估威脅用，不管中間能不能通過） */
+function gap(a: CellKey, b: CellKey): number {
+  const [ac, ar] = a.split(',').map(Number) as [number, number];
+  const [bc, br] = b.split(',').map(Number) as [number, number];
+  const rows = Math.abs(ar - br);
+  return rows + Math.max(0, (Math.abs(ac - bc) - rows) / 2);
+}
+
+const REACH: Readonly<Record<Creature, number>> = { serpent: 1, shark: 2, whale: 3 };
+const TERRAIN_SAFETY: Readonly<Record<Terrain, number>> = { beach: 0, forest: 1, mountain: 2 };
+
+type Explorer = PlayerView['explorers'][number];
+/** 泳者怕海蛇和鯊魚，坐船的怕海蛇和鯨魚 */
+type Exposure = 'swim' | 'sail';
+const HUNTERS: Readonly<Record<Exposure, readonly Creature[]>> = {
+  swim: ['serpent', 'shark'],
+  sail: ['serpent', 'whale'],
+};
+
+function reader(view: PlayerView) {
+  const creatures = { serpent: view.serpents, shark: view.sharks, whale: view.whales };
+  const terrain = new Map(view.tiles.map((tile) => [tile.cell, tile.terrain]));
+  const boats = new Map(view.boats.map((boat) => [boat.id, boat.cell]));
+  const crew = (boat: number) =>
+    view.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === boat);
+  const cellOf = (at: ExplorerAt): CellKey | undefined => {
+    if (at.kind === 'tile' || at.kind === 'sea') return at.cell;
+    return at.kind === 'boat' ? boats.get(at.boat) : undefined;
+  };
+  const has = (kind: Creature, cell: CellKey) => creatures[kind].some((p) => p.cell === cell);
+  /** 附近搆得到這裡的生物數 */
+  const danger = (cell: CellKey, exposure: Exposure) =>
+    HUNTERS[exposure].reduce(
+      (sum, kind) => sum + creatures[kind].filter((p) => gap(p.cell, cell) <= REACH[kind]).length,
+      0,
+    );
+  const openBoatNearby = (cell: CellKey) =>
+    view.boats.some((b) => neighbors(cell).includes(b.cell) && crew(b.id).length < 3);
+
+  /** 人物待在這個位置有多好 */
+  const worth = (at: ExplorerAt, boatCell?: CellKey): number => {
+    if (at.kind === 'safe') return 100;
+    if (at.kind === 'lost') return 0;
+    const cell = boatCell ?? cellOf(at)!;
+    const shore = TO_SHORE.get(cell)!;
+    // 越靠近安全島加得越快：讓電腦先把快到的人送上岸，不要每個人各走一步
+    const near = 24 / (1 + shore);
+    if (at.kind === 'tile') {
+      const safety = TERRAIN_SAFETY[terrain.get(cell) ?? 'beach'];
+      return near + 24 + safety * 1.5 - shore * 1.5 + (openBoatNearby(cell) ? 4 : 0);
+    }
+    if (at.kind === 'boat') return near + 56 - shore * 4 - Math.min(danger(cell, 'sail'), 3) * 4;
+    return near + 22 - shore * 3 - Math.min(danger(cell, 'swim'), 3) * 6;
+  };
+
+  return { creatures, terrain, boats, crew, cellOf, has, danger, worth };
+}
+
+type Reader = ReturnType<typeof reader>;
+
+function score(view: PlayerView, read: Reader, action: Action): number {
+  const mine = (e: Explorer) => e.owner === view.you;
+  const weight = (e: Explorer) => (mine(e) ? 1 : -0.3);
+
+  /** 一個人走到泳者位置：踩到海蛇或鯊魚就沒了 */
+  const swimTo = (cell: CellKey): number =>
+    read.has('serpent', cell) || read.has('shark', cell) ? 0 : read.worth({ kind: 'sea', cell });
+
+  /** 開船到某格，船上所有人的得失；撞上海蛇或鯨魚就沒有船了 */
+  const sailTo = (boat: number, cell: CellKey): number => {
+    const crew = read.crew(boat);
+    // 空船只有開向自己人才有意義，這裡不主動開
+    if (crew.length === 0) return -1;
+    return crew.reduce((sum, e) => {
+      const before = read.worth(e.at);
+      let after = read.worth(e.at, cell);
+      if (read.has('serpent', cell)) after = 0;
+      else if (read.has('whale', cell)) after = swimTo(cell);
+      return sum + weight(e) * (after - before);
+    }, 0);
+  };
+
+  switch (action.type) {
+    case 'placeExplorer': {
+      // 值錢的放安全、靠岸的地方；不值錢的拿去佔差的位置
+      const safety =
+        TERRAIN_SAFETY[read.terrain.get(action.cell)!] * 4 - TO_SHORE.get(action.cell)!;
+      return (action.value - 3.5) * safety;
+    }
+    case 'placeBoat': {
+      const nearby = view.explorers.filter(
+        (e) => e.at.kind === 'tile' && neighbors(action.cell).includes(e.at.cell),
+      );
+      const friends = nearby.reduce((sum, e) => sum + (mine(e) ? 3 : -1), 0);
+      return friends - TO_SHORE.get(action.cell)! - read.danger(action.cell, 'sail');
+    }
+    case 'moveExplorer': {
+      const explorer = view.explorers.find((e) => e.id === action.explorer)!;
+      const before = read.worth(explorer.at);
+      const { to } = action;
+      if (to.kind === 'sea') return swimTo(to.cell) - before;
+      if (to.kind === 'boat') {
+        const cell = read.boats.get(to.boat)!;
+        // MOVE-18：登上和海蛇、鯨魚同格的空船會立刻受攻擊
+        if (read.has('serpent', cell)) return -before;
+        if (read.has('whale', cell) && read.crew(to.boat).length === 0)
+          return swimTo(cell) - before;
+      }
+      return read.worth(to) - before;
+    }
+    case 'moveBoat':
+      return sailTo(action.boat, action.cell);
+    case 'endMove':
+    case 'skipPlay':
+    case 'skipCreature':
+    case 'declineDefense':
+      return 0.01;
+    case 'defend':
+      return 10;
+    case 'playDolphin': {
+      const explorer = view.explorers.find((e) => e.id === action.explorer)!;
+      return swimTo(action.path.at(-1)!) - read.worth(explorer.at);
+    }
+    case 'playBoatMove':
+      return sailTo(action.boat, action.path.at(-1)!);
+    case 'playDive': {
+      const kind = DIVE_CREATURE[action.tile];
+      const from = read.creatures[kind].find((p) => p.id === action.creature)!.cell;
+      return threatShift(view, read, kind, from, action.cell) - 0.5;
+    }
+    case 'moveCreature': {
+      const kind = (view.phase as { die: Creature }).die;
+      const from = read.creatures[kind].find((p) => p.id === action.creature)!.cell;
+      const to = action.path.at(-1)!;
+      return victims(view, read, kind, to) + 0.2 * threatShift(view, read, kind, from, to);
+    }
+    case 'sinkTile': {
+      // 拆掉站著對手的地，避開自己人站的地
+      const standing = view.explorers.filter(
+        (e) => e.at.kind === 'tile' && e.at.cell === action.cell,
+      );
+      return standing.reduce((sum, e) => sum + (mine(e) ? -3 : 2), 0);
+    }
+    case 'chooseBoarders':
+      return action.explorers.reduce(
+        (sum, id) => sum + (mine(view.explorers.find((e) => e.id === id)!) ? 10 : 1),
+        0,
+      );
+    case 'rollDie':
+    case 'sinkRandom':
+    case 'creatureRandom':
+      return 0;
+  }
+}
+
+/** 生物停在這格會害到誰：對手算好處，自己人算加倍的壞處 */
+function victims(view: PlayerView, read: Reader, kind: Creature, cell: CellKey): number {
+  return view.explorers.reduce((sum, e) => {
+    if (read.cellOf(e.at) !== cell) return sum;
+    const swimming = e.at.kind === 'sea';
+    const crewed = e.at.kind === 'boat';
+    const hit = kind === 'serpent' ? swimming || crewed : kind === 'shark' ? swimming : crewed;
+    return hit ? sum + (e.owner === view.you ? -20 : 10) : sum;
+  }, 0);
+}
+
+/** 生物換位置之後，威脅從誰身上移到誰身上 */
+function threatShift(
+  view: PlayerView,
+  read: Reader,
+  kind: Creature,
+  from: CellKey,
+  to: CellKey,
+): number {
+  return view.explorers.reduce((sum, e) => {
+    if (e.at.kind !== 'sea' && e.at.kind !== 'boat') return sum;
+    if (!HUNTERS[e.at.kind === 'sea' ? 'swim' : 'sail'].includes(kind)) return sum;
+    const cell = read.cellOf(e.at)!;
+    const change = Number(gap(to, cell) <= REACH[kind]) - Number(gap(from, cell) <= REACH[kind]);
+    return sum + change * (e.owner === view.you ? -6 : 2);
+  }, 0);
+}
+
+export function chooseAction(view: PlayerView, actions: readonly Action[], random: Random): Action {
+  const read = reader(view);
+  let best: Action[] = [];
+  let bestScore = -Infinity;
+  for (const action of actions) {
+    const value = score(view, read, action);
+    if (value > bestScore) {
+      best = [action];
+      bestScore = value;
+    } else if (value === bestScore) {
+      best.push(action);
+    }
+  }
+  if (best.length === 0) throw new Error('沒有可以選的動作');
+  return best[random.int(best.length)]!;
+}

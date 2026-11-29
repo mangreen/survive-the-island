@@ -20,8 +20,8 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
-    // 規則引擎要能重播：不碰時間和不受控的亂數
-    files: ['packages/rules/src/**/*.ts'],
+    // 規則引擎和房間要能重播：不碰時間和不受控的亂數
+    files: ['packages/rules/src/**/*.ts', 'packages/room/src/**/*.ts'],
     rules: {
       'no-restricted-properties': ['error', { object: 'Math', property: 'random' }],
       'no-restricted-globals': ['error', 'Date', 'performance', 'crypto', 'setTimeout'],
