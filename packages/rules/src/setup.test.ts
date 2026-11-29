@@ -59,15 +59,15 @@ describe('開局', () => {
     const [first, second] = Object.keys(state.tiles) as [string, string];
     const reject = (action: Action) => applyAction(state, action);
 
-    expect(reject({ type: 'placeExplorer', player: 1, cell: first, value: 1 })).toEqual({
+    expect(reject({ type: 'placeExplorer', player: 1, color: 1, cell: first, value: 1 })).toEqual({
       ok: false,
       reason: 'not-your-turn',
     });
-    expect(reject({ type: 'placeExplorer', player: 0, cell: '0,0', value: 1 })).toEqual({
+    expect(reject({ type: 'placeExplorer', player: 0, color: 0, cell: '0,0', value: 1 })).toEqual({
       ok: false,
       reason: 'no-tile',
     });
-    expect(reject({ type: 'placeExplorer', player: 0, cell: first, value: 7 })).toEqual({
+    expect(reject({ type: 'placeExplorer', player: 0, color: 0, cell: first, value: 7 })).toEqual({
       ok: false,
       reason: 'value-unavailable',
     });
@@ -76,20 +76,22 @@ describe('開局', () => {
       reason: 'wrong-phase',
     });
 
-    state = act(state, { type: 'placeExplorer', player: 0, cell: first, value: 6 });
+    state = act(state, { type: 'placeExplorer', player: 0, color: 0, cell: first, value: 6 });
     expect(state.phase).toEqual({ kind: 'placeExplorers', player: 1 });
-    expect(reject({ type: 'placeExplorer', player: 1, cell: first, value: 1 })).toEqual({
+    expect(reject({ type: 'placeExplorer', player: 1, color: 1, cell: first, value: 1 })).toEqual({
       ok: false,
       reason: 'tile-occupied',
     });
-    state = act(state, { type: 'placeExplorer', player: 1, cell: second, value: 1 });
+    state = act(state, { type: 'placeExplorer', player: 1, color: 1, cell: second, value: 1 });
     expect(state.supply[0]).toHaveLength(9);
     expect(sorted(state.supply[0]!)).not.toContain(6);
   });
 
   // 回歸：地形用物件存，`in` 會把 toString 這類內建名稱當成板塊
   it.each(['toString', '__proto__', 'constructor'])('ENG-5：拒絕假的格子代號 %s', (cell) => {
-    expect(applyAction(newGame(4), { type: 'placeExplorer', player: 0, cell, value: 1 })).toEqual({
+    expect(
+      applyAction(newGame(4), { type: 'placeExplorer', player: 0, color: 0, cell, value: 1 }),
+    ).toEqual({
       ok: false,
       reason: 'no-tile',
     });
@@ -126,7 +128,9 @@ describe('開局', () => {
     while (state.explorers.length < 40) state = act(state, legalActions(state)[0]!);
     const own = cellOf(state.explorers.find((e) => e.owner === 4)!);
     const value = state.supply[4]![0]!;
-    expect(applyAction(state, { type: 'placeExplorer', player: 4, cell: own, value })).toEqual({
+    expect(
+      applyAction(state, { type: 'placeExplorer', player: 4, color: 4, cell: own, value }),
+    ).toEqual({
       ok: false,
       reason: 'own-color-on-tile',
     });

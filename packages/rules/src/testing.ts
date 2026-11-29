@@ -11,6 +11,7 @@ export const settings = (playerCount: number): GameSettings => ({
   tileBacks: 'bounded',
   creatures: 'player',
   sinking: 'player',
+  twoColors: false,
 });
 
 export const newGame = (playerCount: number, seed: Seed = [1, 2, 3, 4]): GameState =>
@@ -42,7 +43,13 @@ export function scenario(setup: Scenario): GameState {
   const base = newGame(4);
   const state: GameState = {
     ...base,
-    explorers: setup.explorers.map(([owner, at], id) => ({ id, owner, at, value: 1 })),
+    explorers: setup.explorers.map(([owner, at], id) => ({
+      id,
+      owner,
+      color: owner,
+      at,
+      value: 1,
+    })),
     supply: base.supply.map(() => []),
     boatsToPlace: base.boatsToPlace.map(() => 0),
     boats: pieces(setup.boats),

@@ -17,6 +17,7 @@ import { turnStart } from './turn';
 import type {
   Action,
   ActionResult,
+  ColorId,
   Explorer,
   GameSettings,
   GameState,
@@ -47,9 +48,20 @@ function startingValues(playerCount: number): number[] {
   return values;
 }
 
+const colorsPerPlayer = ({ twoColors }: GameSettings): number => (twoColors ? 2 : 1);
+
+/** 玩家能用的顏色 */
+export function colorsOf(settings: GameSettings, player: PlayerId): ColorId[] {
+  const each = colorsPerPlayer(settings);
+  return Array.from({ length: each }, (_, i) => player * each + i);
+}
+
 export function createGame(settings: GameSettings, seed: Seed): GameState {
-  const boatsToPlace = BOATS_PER_PLAYER[settings.playerCount];
-  if (!boatsToPlace) throw new Error(`不支援的人數：${settings.playerCount}`);
+  const perColor = BOATS_PER_PLAYER[settings.playerCount];
+  if (!perColor) throw new Error(`不支援的人數：${settings.playerCount}`);
+  if (settings.twoColors && settings.playerCount !== 2) throw new Error('只有 2 人能各執兩色');
+  // SET-9：每色 2 艘
+  const boatsToPlace = perColor.map((count) => count * colorsPerPlayer(settings));
   const random = createRandom(seed);
 
   const terrains = random.shuffle(
@@ -78,8 +90,10 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
     turnCount: 0,
     tiles,
     explorers: [],
-    supply: players.map(() => startingValues(settings.playerCount)),
-    boatsToPlace: [...boatsToPlace],
+    supply: players
+      .flatMap((player) => colorsOf(settings, player))
+      .map(() => startingValues(settings.playerCount)),
+    boatsToPlace,
     boats: [],
     serpents: SERPENT_STARTS.map((hex, id) => ({ id, cell: hexKey(hex) })),
     sharks: [],
@@ -126,29 +140,37 @@ export function placeExplorer(
   state: GameState,
   action: Extract<Action, { type: 'placeExplorer' }>,
 ): ActionResult {
-  const { player, cell, value } = action;
+  const { player, color, cell, value } = action;
+  if (!colorsOf(state.settings, player).includes(color)) {
+    return { ok: false, reason: 'not-your-color' };
+  }
   const problem = explorerCellProblem(state, player, cell);
   if (problem) return { ok: false, reason: problem };
-  const remaining = [...state.supply[player]!];
+  const remaining = [...state.supply[color]!];
   const index = remaining.indexOf(value);
   if (index < 0) return { ok: false, reason: 'value-unavailable' };
   remaining.splice(index, 1);
 
   const id = state.explorers.length;
-  const supply = state.supply.map((values, i) => (i === player ? remaining : values));
-  const next = nextWith(player, state.settings.playerCount, (p) => supply[p]!.length > 0);
+  const supply = state.supply.map((values, i) => (i === color ? remaining : values));
+  const next = nextWith(player, state.settings.playerCount, (p) =>
+    colorsOf(state.settings, p).some((c) => supply[c]!.length > 0),
+  );
   return {
     ok: true,
     state: {
       ...state,
       supply,
-      explorers: [...state.explorers, { id, owner: player, value, at: { kind: 'tile', cell } }],
+      explorers: [
+        ...state.explorers,
+        { id, owner: player, color, value, at: { kind: 'tile', cell } },
+      ],
       phase:
         next === undefined
           ? { kind: 'placeBoats', player: 0 }
           : { kind: 'placeExplorers', player: next },
     },
-    events: [{ type: 'explorerPlaced', cause: 'setup', player, explorerId: id, cell }],
+    events: [{ type: 'explorerPlaced', cause: 'setup', player, color, explorerId: id, cell }],
   };
 }
 
@@ -195,11 +217,13 @@ export function setupActions(state: GameState): Action[] {
   const { phase } = state;
   if (phase.kind === 'placeExplorers') {
     const { player } = phase;
-    const values = [...new Set(state.supply[player])];
+    const choices = colorsOf(state.settings, player).flatMap((color) =>
+      [...new Set(state.supply[color])].map((value) => ({ color, value })),
+    );
     return Object.keys(state.tiles)
       .filter((cell) => explorerCellProblem(state, player, cell) === null)
       .flatMap((cell) =>
-        values.map((value): Action => ({ type: 'placeExplorer', player, cell, value })),
+        choices.map((choice): Action => ({ type: 'placeExplorer', player, cell, ...choice })),
       );
   }
   if (phase.kind === 'placeBoats') {
