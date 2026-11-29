@@ -1,20 +1,17 @@
 /** 回合中的移動：人物、船，以及移動途中遇到的生物。 */
 import { SAFE_ISLES, hexKey, isCell, neighbors, type CellKey } from './board';
+import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import type {
   Action,
   ActionResult,
   Destination,
-  Explorer,
   ExplorerAt,
-  GameEvent,
   GameState,
-  Phase,
-  Piece,
   PlayerId,
   RejectReason,
+  TurnPhase,
 } from './types';
 
-type TurnPhase = Extract<Phase, { kind: 'turn' }>;
 type MoveExplorer = Extract<Action, { type: 'moveExplorer' }>;
 type MoveBoat = Extract<Action, { type: 'moveBoat' }>;
 
@@ -23,16 +20,7 @@ const BOAT_CAPACITY = 3;
 /** 安全島旁可以上岸的格子 */
 const LANDINGS: ReadonlySet<CellKey> = new Set(SAFE_ISLES.flat().map(hexKey));
 
-const isAt = (pieces: readonly Piece[], cell: CellKey): boolean =>
-  pieces.some((piece) => piece.cell === cell);
-
 const adjacent = (from: CellKey, to: CellKey): boolean => neighbors(from).includes(to);
-
-const boatOf = (state: GameState, id: number): Piece | undefined =>
-  state.boats.find((boat) => boat.id === id);
-
-const crewOf = (state: GameState, boat: number): Explorer[] =>
-  state.explorers.filter(({ at }) => at.kind === 'boat' && at.boat === boat);
 
 /** 在棋盤上的人物所在格子 */
 function cellOf(state: GameState, at: ExplorerAt): CellKey | undefined {
@@ -109,62 +97,8 @@ function boatProblem(state: GameState, { player, boat, cell }: MoveBoat): Reject
   return isAt(state.boats, cell) ? 'space-blocked' : null;
 }
 
-/** 一個動作裡的連鎖結果：邊改狀態邊記事件。只改自己這份淺複本。 */
-function createEffects(start: GameState, phase: TurnPhase) {
-  let state = start;
-  const spent = new Set(phase.spent);
-  const events: GameEvent[] = [];
-
-  const put = (id: number, at: ExplorerAt) => {
-    state = { ...state, explorers: state.explorers.map((e) => (e.id === id ? { ...e, at } : e)) };
-  };
-  const lose = (id: number, cause: 'serpent' | 'shark', cell: CellKey) => {
-    put(id, { kind: 'lost' });
-    events.push({ type: 'explorerLost', cause, explorerId: id, cell });
-  };
-  /** MOVE-10：人物進到海裡時，海蛇和鯊魚立刻生效 */
-  const swim = (id: number, cell: CellKey) => {
-    put(id, { kind: 'sea', cell });
-    if (isAt(state.serpents, cell)) lose(id, 'serpent', cell);
-    else if (isAt(state.sharks, cell)) lose(id, 'shark', cell);
-  };
-  /** 船被撞毀：船上的人落水；海蛇同時吃掉該格所有泳者 */
-  const wreck = (boat: Piece, cause: 'serpent' | 'whale'): number[] => {
-    const crew = crewOf(state, boat.id).map((e) => e.id);
-    state = { ...state, boats: state.boats.filter((b) => b.id !== boat.id) };
-    events.push({ type: 'boatDestroyed', cause, boatId: boat.id, cell: boat.cell });
-    for (const id of crew) {
-      events.push({ type: 'explorerFellIn', cause, explorerId: id, cell: boat.cell });
-      swim(id, boat.cell);
-    }
-    if (cause === 'serpent') {
-      for (const { id, at } of state.explorers) {
-        if (at.kind === 'sea' && at.cell === boat.cell) lose(id, 'serpent', boat.cell);
-      }
-    }
-    return crew;
-  };
-  const attacker = (cell: CellKey): 'serpent' | 'whale' | undefined => {
-    if (isAt(state.serpents, cell)) return 'serpent';
-    return isAt(state.whales, cell) ? 'whale' : undefined;
-  };
-
-  return {
-    events,
-    spent,
-    put,
-    swim,
-    wreck,
-    attacker,
-    state: () => state,
-    sail(id: number, cell: CellKey) {
-      state = { ...state, boats: state.boats.map((b) => (b.id === id ? { id, cell } : b)) };
-    },
-  };
-}
-
 /** 扣一點移動；用完就進到下一步 */
-function finish(effects: ReturnType<typeof createEffects>, phase: TurnPhase): ActionResult {
+function finish(effects: Effects, phase: TurnPhase): ActionResult {
   const movesLeft = phase.movesLeft - 1;
   if (movesLeft === 0) {
     effects.events.push({ type: 'moveEnded', cause: 'move', player: phase.player });
@@ -174,7 +108,8 @@ function finish(effects: ReturnType<typeof createEffects>, phase: TurnPhase): Ac
     state: {
       ...effects.state(),
       phase: {
-        ...phase,
+        kind: 'turn',
+        player: phase.player,
         step: movesLeft === 0 ? 'sink' : 'move',
         movesLeft,
         spent: [...effects.spent],
@@ -194,7 +129,7 @@ export function moveExplorer(
 
   const { player, explorer: id, to } = action;
   const from = state.explorers[id]!.at;
-  const effects = createEffects(state, phase);
+  const effects = createEffects(state, phase.spent);
   effects.events.push({ type: 'explorerMoved', cause: 'move', player, explorerId: id, from, to });
   // MOVE-6：泳者這回合的任何動作，以及下水，都算用掉那一次
   if (from.kind === 'sea' || to.kind === 'sea') effects.spent.add(id);
@@ -225,7 +160,7 @@ export function moveBoat(state: GameState, phase: TurnPhase, action: MoveBoat): 
 
   const { player, boat: id, cell } = action;
   const from = boatOf(state, id)!.cell;
-  const effects = createEffects(state, phase);
+  const effects = createEffects(state, phase.spent);
   effects.sail(id, cell);
   effects.events.push({ type: 'boatMoved', cause: 'move', player, boatId: id, from, to: cell });
   // MOVE-13：只有載人的船會被撞
@@ -239,7 +174,16 @@ export function moveBoat(state: GameState, phase: TurnPhase, action: MoveBoat): 
 export function endMove(state: GameState, phase: TurnPhase): ActionResult {
   return {
     ok: true,
-    state: { ...state, phase: { ...phase, step: 'sink' } },
+    state: {
+      ...state,
+      phase: {
+        kind: 'turn',
+        player: phase.player,
+        step: 'sink',
+        movesLeft: phase.movesLeft,
+        spent: phase.spent,
+      },
+    },
     events: [{ type: 'moveEnded', cause: 'player', player: phase.player }],
   };
 }

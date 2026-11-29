@@ -83,6 +83,7 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
     serpents: SERPENT_STARTS.map((hex, id) => ({ id, cell: hexKey(hex) })),
     sharks: [],
     whales: [],
+    nextIds: { boat: 0, shark: 0, whale: 0 },
     hands: players.map(() => []),
   };
 }
@@ -167,10 +168,15 @@ export function placeBoat(
   const problem = boatCellProblem(state, cell);
   if (problem) return { ok: false, reason: problem };
 
-  const id = state.boats.length;
+  const id = state.nextIds.boat;
   const boatsToPlace = state.boatsToPlace.map((count, i) => (i === player ? count - 1 : count));
   const next = nextWith(player, state.settings.playerCount, (p) => boatsToPlace[p]! > 0);
-  const placed = { ...state, boatsToPlace, boats: [...state.boats, { id, cell }] };
+  const placed = {
+    ...state,
+    boatsToPlace,
+    boats: [...state.boats, { id, cell }],
+    nextIds: { ...state.nextIds, boat: id + 1 },
+  };
   return {
     ok: true,
     state: {

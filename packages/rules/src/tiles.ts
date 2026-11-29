@@ -19,6 +19,15 @@ export const TILE_KINDS = [
 
 export type TileKind = (typeof TILE_KINDS)[number];
 
+/** 翻開馬上執行的內容；其他的收進手裡（SINK-4） */
+export const IMMEDIATE_KINDS = ['shark', 'whale', 'boat', 'whirlpool', 'volcano'] as const;
+
+export type ImmediateKind = (typeof IMMEDIATE_KINDS)[number];
+export type HandKind = Exclude<TileKind, ImmediateKind>;
+
+export const isImmediate = (kind: TileKind): kind is ImmediateKind =>
+  (IMMEDIATE_KINDS as readonly TileKind[]).includes(kind);
+
 export type BackCounts = Readonly<Record<Terrain, Readonly<Record<TileKind, number>>>>;
 
 export type TileBacksMode = 'bounded' | 'classic';

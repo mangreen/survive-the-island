@@ -29,6 +29,8 @@ export interface Scenario {
   readonly serpents?: readonly string[];
   readonly sharks?: readonly string[];
   readonly whales?: readonly string[];
+  /** 有給的話取代整座島 */
+  readonly tiles?: GameState['tiles'];
 }
 
 const pieces = (cells: readonly string[] = []): Piece[] => cells.map((cell, id) => ({ id, cell }));
@@ -45,6 +47,12 @@ export function scenario(setup: Scenario): GameState {
     serpents: pieces(setup.serpents),
     sharks: pieces(setup.sharks),
     whales: pieces(setup.whales),
+    nextIds: {
+      boat: setup.boats?.length ?? 0,
+      shark: setup.sharks?.length ?? 0,
+      whale: setup.whales?.length ?? 0,
+    },
+    tiles: setup.tiles ?? base.tiles,
   };
   return { ...state, phase: turnStart(state, 0) };
 }
