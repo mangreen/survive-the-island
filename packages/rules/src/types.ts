@@ -1,6 +1,6 @@
 import type { CellKey, Terrain } from './board';
 import type { RandomState } from './random';
-import type { TileBacksMode, TileKind } from './tiles';
+import type { HandKind, ImmediateKind, TileBacksMode, TileKind } from './tiles';
 
 /** 座位編號，0 是起始玩家，依順時針遞增 */
 export type PlayerId = number;
@@ -12,18 +12,27 @@ export interface GameSettings {
   readonly sinking: 'player' | 'nature';
 }
 
+export type TurnPhase = {
+  readonly kind: 'turn';
+  readonly player: PlayerId;
+  readonly movesLeft: number;
+  /** 這回合不能再自己移動的泳者（MOVE-6、MOVE-18） */
+  readonly spent: readonly number[];
+} & (
+  | {
+      /** 擲生物骰還沒實作，現在停在 creature */
+      readonly step: 'move' | 'sink' | 'creature';
+    }
+  /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
+  | { readonly step: 'board'; readonly boat: number }
+);
+
 export type Phase =
   | { readonly kind: 'placeExplorers'; readonly player: PlayerId }
   | { readonly kind: 'placeBoats'; readonly player: PlayerId }
-  | {
-      readonly kind: 'turn';
-      readonly player: PlayerId;
-      /** 拆地形與擲生物骰還沒實作 */
-      readonly step: 'move' | 'sink';
-      readonly movesLeft: number;
-      /** 這回合不能再自己移動的泳者（MOVE-6、MOVE-18） */
-      readonly spent: readonly number[];
-    };
+  | TurnPhase
+  /** 分數與勝負之後實作 */
+  | { readonly kind: 'over'; readonly cause: 'volcano' };
 
 export interface Tile {
   readonly terrain: Terrain;
@@ -73,7 +82,9 @@ export interface GameState {
   readonly serpents: readonly Piece[];
   readonly sharks: readonly Piece[];
   readonly whales: readonly Piece[];
-  readonly hands: readonly (readonly TileKind[])[];
+  /** 下一個新棋子的編號；離場的編號不重複使用 */
+  readonly nextIds: Readonly<Record<'boat' | 'shark' | 'whale', number>>;
+  readonly hands: readonly (readonly HandKind[])[];
 }
 
 export type Action =
@@ -96,7 +107,15 @@ export type Action =
       readonly boat: number;
       readonly cell: CellKey;
     }
-  | { readonly type: 'endMove'; readonly player: PlayerId };
+  | { readonly type: 'endMove'; readonly player: PlayerId }
+  | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
+  /** 沉島自然模式：由引擎挑（ROOM-6） */
+  | { readonly type: 'sinkRandom'; readonly player: PlayerId }
+  | {
+      readonly type: 'chooseBoarders';
+      readonly player: PlayerId;
+      readonly explorers: readonly number[];
+    };
 
 export type RejectReason =
   | 'wrong-phase'
@@ -118,10 +137,16 @@ export type RejectReason =
   | 'not-landing'
   | 'unknown-boat'
   | 'boat-full'
-  | 'not-controller';
+  | 'not-controller'
+  | 'wrong-terrain'
+  | 'wrong-sinking-mode'
+  | 'bad-boarders';
+
+export type Creature = 'serpent' | 'shark' | 'whale';
 
 /** 事件發生的原因，之後的提示與教學要用 */
-export type Cause = 'setup' | 'move' | 'player' | 'serpent' | 'shark' | 'whale';
+export type Cause =
+  'setup' | 'move' | 'player' | 'serpent' | 'shark' | 'whale' | 'sink' | 'whirlpool' | 'volcano';
 
 /** 事件會給所有人看，不可放隱藏資訊 */
 export type GameEvent =
@@ -134,7 +159,7 @@ export type GameEvent =
     }
   | {
       readonly type: 'boatPlaced';
-      readonly cause: 'setup';
+      readonly cause: Extract<Cause, 'setup' | 'sink'>;
       readonly player: PlayerId;
       readonly boatId: number;
       readonly cell: CellKey;
@@ -157,19 +182,19 @@ export type GameEvent =
     }
   | {
       readonly type: 'boatDestroyed';
-      readonly cause: Extract<Cause, 'serpent' | 'whale'>;
+      readonly cause: Extract<Cause, 'serpent' | 'whale' | 'whirlpool'>;
       readonly boatId: number;
       readonly cell: CellKey;
     }
   | {
       readonly type: 'explorerFellIn';
-      readonly cause: Extract<Cause, 'serpent' | 'whale'>;
+      readonly cause: Extract<Cause, 'serpent' | 'whale' | 'sink'>;
       readonly explorerId: number;
       readonly cell: CellKey;
     }
   | {
       readonly type: 'explorerLost';
-      readonly cause: Extract<Cause, 'serpent' | 'shark'>;
+      readonly cause: Extract<Cause, 'serpent' | 'shark' | 'whirlpool'>;
       readonly explorerId: number;
       readonly cell: CellKey;
     }
@@ -178,7 +203,43 @@ export type GameEvent =
       readonly type: 'moveEnded';
       readonly cause: Extract<Cause, 'player' | 'move'>;
       readonly player: PlayerId;
-    };
+    }
+  | {
+      readonly type: 'tileSunk';
+      readonly cause: 'sink';
+      readonly player: PlayerId;
+      readonly cell: CellKey;
+      readonly terrain: Terrain;
+    }
+  /** 收進手裡；是哪一種只有本人能從 viewFor 看到 */
+  | { readonly type: 'tileKept'; readonly cause: 'sink'; readonly player: PlayerId }
+  | {
+      readonly type: 'tileRevealed';
+      readonly cause: 'sink';
+      readonly cell: CellKey;
+      readonly back: ImmediateKind;
+    }
+  | {
+      readonly type: 'creaturePlaced';
+      readonly cause: 'sink';
+      readonly creature: 'shark' | 'whale';
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'creatureRemoved';
+      readonly cause: 'whirlpool';
+      readonly creature: Creature;
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'explorerBoarded';
+      readonly cause: 'sink';
+      readonly explorerId: number;
+      readonly boatId: number;
+    }
+  | { readonly type: 'gameEnded'; readonly cause: 'volcano' };
 
 export type ActionResult =
   | { readonly ok: true; readonly state: GameState; readonly events: readonly GameEvent[] }

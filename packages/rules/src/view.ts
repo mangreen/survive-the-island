@@ -1,6 +1,6 @@
 /** 隱藏資訊的唯一出口：只挑看得到的欄位組出畫面資料，新增狀態欄位時預設不外流。 */
 import type { CellKey, Terrain } from './board';
-import type { TileKind } from './tiles';
+import type { HandKind } from './tiles';
 import type { ExplorerAt, GameSettings, GameState, Phase, Piece, PlayerId } from './types';
 
 export interface PlayerView {
@@ -22,7 +22,7 @@ export interface PlayerView {
   readonly sharks: readonly Piece[];
   readonly whales: readonly Piece[];
   /** 自己的手牌 */
-  readonly hand: readonly TileKind[];
+  readonly hand: readonly HandKind[];
   readonly handCounts: readonly number[];
 }
 

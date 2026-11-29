@@ -415,7 +415,10 @@ describe('隨機走法', () => {
       for (let seed = 0; seed < 40; seed++) {
         let { state } = playSetup(newGame(players, [seed, players, 2, 2]), 'all', seed);
         const random = createRandom([seed, 6, 6, 6]);
-        for (let options = legalActions(state); options.length > 0; options = legalActions(state)) {
+        // 只走移動步驟；拆地形在 sinking.test.ts
+        while (turn(state).step === 'move') {
+          const options = legalActions(state);
+          expect(options.length).toBeGreaterThan(0);
           for (const option of options) expect(applyAction(state, option).ok).toBe(true);
           // 不選「結束移動」，把三點走完
           const moves = options.filter((o) => o.type !== 'endMove');
