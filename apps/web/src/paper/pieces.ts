@@ -163,6 +163,25 @@ export function tile(terrain: Terrain, rng: Rng): THREE.BufferGeometry {
   return merge(parts);
 }
 
+/** 頭和帽子；陸上和海中是同一個人，只差高度 */
+function headAndHat(color: string, headY: number): THREE.BufferGeometry[] {
+  const head = cross(ellipse(0, headY, 0.11, 0.11, 10), PALETTE.skin, 0.05);
+  const brim: readonly Point[] = [
+    [-0.15, 0.06],
+    [0.15, 0.06],
+    [0.07, 0.1],
+    [0.04, 0.17],
+    [-0.04, 0.17],
+    [-0.07, 0.1],
+  ];
+  const hat = cross(
+    brim.map(([x, y]): Point => [x, headY + y]),
+    color,
+    0.07,
+  );
+  return [head, hat];
+}
+
 export function explorer(color: string): THREE.BufferGeometry {
   // 奶油色外圈讓棋子在任何地形上都看得出來
   const base = merge([
@@ -187,20 +206,114 @@ export function explorer(color: string): THREE.BufferGeometry {
     0.05,
   );
   body.translate(0, 0.06, 0);
-  const head = cross(ellipse(0, 0.52, 0.11, 0.11, 10), PALETTE.skin, 0.05);
-  const hat = cross(
+  return merge([base, body, ...headAndHat(color, 0.52)]);
+}
+
+/** 水面高度，和海中人物歪向左邊的角度 */
+const WATERLINE = 0.02;
+const SWIM_TILT = 0.34;
+
+/** 直立時的座標換成歪著漂的座標（xy 平面） */
+function tilted([x, y]: Point): Point {
+  const [cos, sin] = [Math.cos(SWIM_TILT), Math.sin(SWIM_TILT)];
+  return [x * cos - y * sin + 0.03, x * sin + y * cos - 0.02];
+}
+
+/** 剪掉多邊形在水線以下的部分 */
+function cutAtWater(points: readonly Point[]): Point[] {
+  return points.flatMap((a, i): Point[] => {
+    const b = points[(i + 1) % points.length]!;
+    const kept: Point[] = a[1] >= WATERLINE ? [a] : [];
+    if (a[1] >= WATERLINE !== b[1] >= WATERLINE) {
+      const t = (WATERLINE - a[1]) / (b[1] - a[1]);
+      kept.push([a[0] + (b[0] - a[0]) * t, WATERLINE]);
+    }
+    return kept;
+  });
+}
+
+/** 浮圈：和陸上底座一樣的奶油色細圈，中間是水 */
+function floatRing(): THREE.BufferGeometry {
+  const ring = slab(ellipse(0, 0, 0.26, 0.26, 16), PALETTE.cream, 0, 0.025, PALETTE.ink);
+  const water = slab(ellipse(0, 0, 0.22, 0.22, 16), PALETTE.seaLight, 0.025, 0.012);
+  return merge([ring, textured(water, 'water')]);
+}
+
+/** 胸前的一片浪：站在身體前面並往後斜，俯視時才會蓋住胸口下緣 */
+function chestWave(): THREE.BufferGeometry {
+  const wave = card(
     [
-      [-0.15, 0.58],
-      [0.15, 0.58],
-      [0.07, 0.62],
-      [0.04, 0.69],
-      [-0.04, 0.69],
-      [-0.07, 0.62],
+      [-0.165, 0],
+      [0.165, 0],
+      [0.125, 0.079],
+      [0.06, 0.054],
+      [0, 0.108],
+      [-0.06, 0.058],
+      [-0.125, 0.087],
+    ],
+    PALETTE.seaFoam,
+    0.025,
+    PALETTE.seaFoam,
+  );
+  wave.rotateX(-0.5);
+  wave.translate(0, 0.025, 0.11);
+  return textured(wave, 'water');
+}
+
+/**
+ * 海中的人物：和陸上同一個人，手臂以下沉在水裡，胸前一片浪，歪著漂在浮圈中、舉起一隻手。
+ * y = 0 是水面。
+ */
+function swimmer(color: string): THREE.BufferGeometry {
+  // 左邊是陸上人物的短手臂；右邊那隻舉起來了。身體往下多畫一段，歪了以後再沿水線剪掉
+  const chest: readonly Point[] = [
+    [-0.18, 0.02],
+    [-0.1, 0.18],
+    [0.1, 0.18],
+    [0.13, 0.02],
+    [0.12, -0.1],
+    [-0.12, -0.1],
+  ];
+  const front = card(cutAtWater(chest.map(tilted)), color, 0.05);
+  // 前後向的紙片剪窄，從上面看才不會像一根棍子伸出水面，也不會穿過胸前的浪
+  const side = card(
+    [
+      [-0.055, 0.02],
+      [0.055, 0.02],
+      [0.035, 0.18],
+      [-0.035, 0.18],
     ],
     color,
-    0.07,
+    0.05,
+  ).rotateY(Math.PI / 2);
+  const arm = card(
+    [
+      [0.07, 0.07],
+      [0.15, 0.04],
+      [0.3, 0.3],
+      [0.22, 0.34],
+    ],
+    color,
+    0.05,
   );
-  return merge([base, body, head, hat]);
+  const hand = card(ellipse(0.27, 0.35, 0.05, 0.05, 8), PALETTE.skin, 0.06);
+  const leaning = merge([side, arm, hand, ...headAndHat(color, 0.34)]);
+  leaning.rotateZ(SWIM_TILT);
+  leaning.translate(...tilted([0, 0]), 0);
+  return merge([floatRing(), front, leaning, chestWave()]);
+}
+
+/** 棋子所在的環境 */
+export type Habitat = 'land' | 'sea';
+
+/**
+ * 能在陸上也能在海裡的棋子，兩種外形各做一個，擺放時依所在格子挑。
+ * 之後的兩棲生物也用這個型別。
+ */
+export type AmphibiousForms = Readonly<Record<Habitat, THREE.BufferGeometry>>;
+
+export function explorerForms(color: string): AmphibiousForms {
+  return { land: explorer(color), sea: swimmer(color) };
 }
 
 const HULL: readonly Point[] = [
