@@ -75,6 +75,7 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
     settings: { ...settings },
     rng: random.state(),
     phase: { kind: 'placeExplorers', player: 0 },
+    turnCount: 0,
     tiles,
     explorers: [],
     supply: players.map(() => startingValues(settings.playerCount)),
@@ -181,7 +182,9 @@ export function placeBoat(
     ok: true,
     state: {
       ...placed,
-      phase: next === undefined ? turnStart(placed, 0) : { kind: 'placeBoats', player: next },
+      ...(next === undefined
+        ? { phase: turnStart(placed, 0), turnCount: 1 }
+        : { phase: { kind: 'placeBoats', player: next } }),
     },
     events: [{ type: 'boatPlaced', cause: 'setup', player, boatId: id, cell }],
   };

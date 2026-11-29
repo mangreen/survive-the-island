@@ -52,7 +52,7 @@ function endTurn(effects: Effects, current: PlayerId): ActionResult {
   effects.events.push({ type: 'turnStarted', cause: 'turn', player });
   return {
     ok: true,
-    state: { ...state, phase: turnStart(state, player) },
+    state: { ...state, turnCount: state.turnCount + 1, phase: turnStart(state, player) },
     events: effects.events,
   };
 }

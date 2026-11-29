@@ -40,8 +40,23 @@ export type Phase =
   | { readonly kind: 'placeExplorers'; readonly player: PlayerId }
   | { readonly kind: 'placeBoats'; readonly player: PlayerId }
   | TurnPhase
-  /** 分數與勝負之後實作 */
-  | { readonly kind: 'over'; readonly cause: 'volcano' };
+  | { readonly kind: 'over'; readonly cause: 'volcano'; readonly result: GameResult };
+
+export interface PlayerScore {
+  readonly player: PlayerId;
+  /** 獲救者分值總和 */
+  readonly score: number;
+  readonly rescued: number;
+  /** 進行過的回合數，同分時少的贏 */
+  readonly turns: number;
+}
+
+export interface GameResult {
+  /** 依名次排列；並列時座位在前的先列 */
+  readonly standings: readonly PlayerScore[];
+  /** 多於一人表示共享勝利 */
+  readonly winners: readonly PlayerId[];
+}
 
 export interface Tile {
   readonly terrain: Terrain;
@@ -81,6 +96,8 @@ export interface GameState {
   readonly settings: GameSettings;
   readonly rng: RandomState;
   readonly phase: Phase;
+  /** 已經開始的回合數；布置階段是 0 */
+  readonly turnCount: number;
   /** 還沒沉的地形板塊 */
   readonly tiles: Readonly<Record<CellKey, Tile>>;
   readonly explorers: readonly Explorer[];

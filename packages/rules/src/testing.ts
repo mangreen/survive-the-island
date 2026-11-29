@@ -57,7 +57,7 @@ export function scenario(setup: Scenario): GameState {
     tiles: setup.tiles ?? base.tiles,
     hands: base.hands.map((hand, i) => setup.hands?.[i] ?? hand),
   };
-  return { ...state, phase: turnStart(state, 0) };
+  return { ...state, turnCount: 1, phase: turnStart(state, 0) };
 }
 
 /** 隨機挑合法動作，走完指定的布置階段（all 是兩個都走完） */

@@ -2,6 +2,7 @@
 import { TERRAINS, neighbors, type CellKey } from './board';
 import { createEffects, crewOf, type Effects } from './effects';
 import { createRandom } from './random';
+import { finalResult } from './scoring';
 import { isImmediate, type ImmediateKind } from './tiles';
 import type { Action, ActionResult, GameState, Phase, RejectReason, TurnPhase } from './types';
 
@@ -128,7 +129,7 @@ function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: Immedi
       break;
     case 'volcano':
       effects.events.push({ type: 'gameEnded', cause: 'volcano' });
-      return { kind: 'over', cause: 'volcano' };
+      return { kind: 'over', cause: 'volcano', result: finalResult(effects.state()) };
   }
   return afterSink(phase);
 }
