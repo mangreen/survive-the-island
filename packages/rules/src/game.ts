@@ -1,4 +1,5 @@
 /** 引擎入口：套用動作、列出合法動作、重播。 */
+import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './hand';
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
@@ -32,6 +33,14 @@ export function applyAction(state: GameState, action: Action): ActionResult {
     case 'placeBoat':
       if (phase.kind !== 'placeBoats') return wrongPhase;
       return phase.player === action.player ? placeBoat(state, action) : notYours;
+    case 'skipPlay':
+      return inStep('play', (turn) => skipPlay(state, turn));
+    case 'playDolphin':
+      return inStep('play', (turn) => playDolphin(state, turn, action));
+    case 'playBoatMove':
+      return inStep('play', (turn) => playBoatMove(state, turn, action));
+    case 'playDive':
+      return inStep('play', (turn) => playDive(state, turn, action));
     case 'moveExplorer':
       return inStep('move', (turn) => moveExplorer(state, turn, action));
     case 'moveBoat':
@@ -55,6 +64,8 @@ export function legalActions(state: GameState): Action[] {
   if (phase.kind === 'over') return [];
   if (phase.kind !== 'turn') return setupActions(state);
   switch (phase.step) {
+    case 'play':
+      return playActions(state, phase);
     case 'move':
       return moveActions(state, phase);
     case 'sink':

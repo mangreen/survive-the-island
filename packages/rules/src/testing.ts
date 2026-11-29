@@ -29,6 +29,8 @@ export interface Scenario {
   readonly serpents?: readonly string[];
   readonly sharks?: readonly string[];
   readonly whales?: readonly string[];
+  /** 依玩家編號給手牌 */
+  readonly hands?: GameState['hands'];
   /** 有給的話取代整座島 */
   readonly tiles?: GameState['tiles'];
 }
@@ -53,6 +55,7 @@ export function scenario(setup: Scenario): GameState {
       whale: setup.whales?.length ?? 0,
     },
     tiles: setup.tiles ?? base.tiles,
+    hands: base.hands.map((hand, i) => setup.hands?.[i] ?? hand),
   };
   return { ...state, phase: turnStart(state, 0) };
 }

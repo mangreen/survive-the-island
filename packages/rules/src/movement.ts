@@ -29,13 +29,13 @@ function cellOf(state: GameState, at: ExplorerAt): CellKey | undefined {
 }
 
 /** MOVE-12：人最多的玩家（含平手）控制船；空船誰都能開 */
-function controls(state: GameState, player: PlayerId, boat: number): boolean {
+export function controls(state: GameState, player: PlayerId, boat: number): boolean {
   const counts = new Map<PlayerId, number>();
   for (const { owner } of crewOf(state, boat)) counts.set(owner, (counts.get(owner) ?? 0) + 1);
   return counts.size === 0 || counts.get(player) === Math.max(...counts.values());
 }
 
-function seaProblem(state: GameState, cell: CellKey): RejectReason | null {
+export function seaProblem(state: GameState, cell: CellKey): RejectReason | null {
   if (!isCell(cell)) return 'unknown-cell';
   return Object.hasOwn(state.tiles, cell) ? 'not-sea' : null;
 }

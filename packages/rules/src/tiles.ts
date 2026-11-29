@@ -25,6 +25,15 @@ export const IMMEDIATE_KINDS = ['shark', 'whale', 'boat', 'whirlpool', 'volcano'
 export type ImmediateKind = (typeof IMMEDIATE_KINDS)[number];
 export type HandKind = Exclude<TileKind, ImmediateKind>;
 
+/** 潛行板塊和它能移動的生物 */
+export const DIVE_CREATURE = {
+  serpentDive: 'serpent',
+  sharkDive: 'shark',
+  whaleDive: 'whale',
+} as const;
+
+export type DiveKind = keyof typeof DIVE_CREATURE;
+
 export const isImmediate = (kind: TileKind): kind is ImmediateKind =>
   (IMMEDIATE_KINDS as readonly TileKind[]).includes(kind);
 
