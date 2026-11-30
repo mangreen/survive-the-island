@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dolphinPose, frameAt, sway } from './motions';
+import { dolphinPose, ejecta, frameAt, sway, swirl, volcanoPose, whirlpoolPose } from './motions';
 
 const times = { surface: 700, step: 600, dive: 700 };
 const path = [
@@ -48,5 +48,61 @@ describe('提示動作', () => {
 
   it('換片會循環', () => {
     expect([0, 0.1, 0.2, 0.3, 0.4].map((t) => frameAt(t + 0.01, 10, 4))).toEqual([0, 1, 2, 3, 0]);
+  });
+});
+
+describe('大漩渦', () => {
+  const times = { open: 700, swallow: 2000, calm: 1100 };
+
+  it('先張開、再捲走、最後恢復平靜', () => {
+    expect(whirlpoolPose(0, times)).toMatchObject({ phase: 'open', size: 0, pull: 0, ripple: 0 });
+    expect(whirlpoolPose(700, times)).toMatchObject({ phase: 'swallow', size: 1, tileDown: 1 });
+    expect(whirlpoolPose(2699, times).pull).toBeCloseTo(1, 2);
+    expect(whirlpoolPose(3000, times).phase).toBe('calm');
+    expect(whirlpoolPose(3800, times)).toMatchObject({ phase: 'done', size: 0, ripple: 1 });
+  });
+
+  it('漩渦只往同一個方向轉', () => {
+    let last = 0;
+    for (let ms = 0; ms <= 4200; ms += 100) {
+      const { spin } = whirlpoolPose(ms, times);
+      expect(spin).toBeGreaterThanOrEqual(last);
+      last = spin;
+    }
+  });
+
+  it('東西從原位出發，越轉越近，最後在中心消失', () => {
+    const start = { x: 3, y: 0.6, z: 1 };
+    const center = { x: 1, z: 1 };
+    const first = swirl(start, center, 0);
+    expect(first.x).toBeCloseTo(3);
+    expect(first.y).toBeCloseTo(0.6);
+    expect(first.scale).toBe(1);
+    const middle = swirl(start, center, 0.6);
+    expect(Math.hypot(middle.x - 1, middle.z - 1)).toBeLessThan(2);
+    const end = swirl(start, center, 1);
+    expect(end.x).toBeCloseTo(1);
+    expect(end.y).toBeLessThan(-0.5);
+    expect(end.scale).toBe(0);
+  });
+});
+
+describe('火山爆發', () => {
+  const times = { sink: 600, rise: 1700, erupt: 2800 };
+
+  it('板塊先沉下去，火山才從海裡隆起，完全露出後噴發', () => {
+    expect(volcanoPose(300, times)).toMatchObject({ phase: 'sink', risen: 0 });
+    const half = volcanoPose(1450, times);
+    expect(half.phase).toBe('rise');
+    expect(half.risen).toBeCloseTo(0.5);
+    expect(half.burst).toBeLessThan(0);
+    expect(volcanoPose(2300, times)).toMatchObject({ phase: 'erupt', risen: 1, burst: 0 });
+    expect(volcanoPose(6000, times)).toMatchObject({ phase: 'done', risen: 1, shake: 0 });
+  });
+
+  it('火山彈噴出後落回水面就消失', () => {
+    expect(ejecta(0, 0, -2)).toBeNull();
+    expect(ejecta(0, 1400, -2)?.y).toBeGreaterThan(-2);
+    expect(ejecta(0, 5000, -2)).toBeNull();
   });
 });

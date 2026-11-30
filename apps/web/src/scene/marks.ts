@@ -66,7 +66,8 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
       { geometry: ring(0, 0.81), material: flat(MARK_COLORS.choosable, 0.12) },
       ...choosable(),
     ],
-    selected: [{ geometry: ring(0.76, 0.97), material: flat(MARK_COLORS.selected, 1) }],
+    // 比目標框細，才不會蓋住被選到那隻生物的動作
+    selected: [{ geometry: ring(0.85, 0.98), material: flat(MARK_COLORS.selected, 1) }],
     focus: [
       { geometry: ring(0, 0.76), material: flat(MARK_COLORS.target, 0.2) },
       { geometry: ring(0.76, 0.98), material: flat(MARK_COLORS.target, 1) },

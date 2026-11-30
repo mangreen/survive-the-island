@@ -81,7 +81,8 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 };
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
-const DOLPHIN_SIZE = 1.5;
+const DOLPHIN_SIZE = 1.9;
+const CLOSE_UP = 1.18;
 /** 和其他海上生物一樣往後仰，俯視鏡頭才看得到側面 */
 const LEAN = -0.42;
 
@@ -162,6 +163,18 @@ export function createPerformers(
     started: number | null;
   }
   let riding: Riding | null = null;
+  /** 這些棋子不畫（被火山蓋掉的人） */
+  let concealed: ReadonlySet<string> = new Set();
+
+  function hide(extra: string | null) {
+    if (concealed.size === 0 && extra === null) return;
+    for (const actor of actors) {
+      if (actor.key === undefined) continue;
+      if (actor.key !== extra && !concealed.has(actor.key)) continue;
+      actor.mesh.setMatrixAt(actor.index, HIDDEN);
+      actor.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
   const dolphinShape = dolphin();
   const splashShape = splash();
 
@@ -197,9 +210,9 @@ export function createPerformers(
       // 坐在背鰭前面，跟著海豚的角度
       riding.rider.geometry = explorerShapes[riding.color]!.land;
       riding.dolphin.updateMatrix();
-      riding.rider.position.set(0.2, 0.34, 0).applyMatrix4(riding.dolphin.matrix);
+      riding.rider.position.set(0.16, 0.34, 0).applyMatrix4(riding.dolphin.matrix);
       riding.rider.rotation.set(0, 0, pose.tilt * pose.facing * 0.5);
-      riding.rider.scale.setScalar(1.05);
+      riding.rider.scale.setScalar(1.3);
     } else {
       riding.rider.geometry = explorerShapes[riding.color]!.sea;
       riding.rider.position.set(pose.x, 0.1, pose.z);
@@ -231,6 +244,9 @@ export function createPerformers(
       acting = next;
       cast();
     },
+    conceal(keys: readonly string[]) {
+      concealed = new Set(keys);
+    },
     ride(next: Ride) {
       endRide();
       const body = new THREE.Group();
@@ -249,6 +265,7 @@ export function createPerformers(
           actor.mesh.setMatrixAt(actor.index, actor.base);
           actor.mesh.instanceMatrix.needsUpdate = true;
         }
+        hide(null);
         return;
       }
       for (const { actor, pivot, motion: kind, stand } of roles) {
@@ -257,6 +274,9 @@ export function createPerformers(
         // 繞著中心傾斜，再抬高
         matrix.makeTranslation(pivot.x, pivot.y + lift + wave, pivot.z);
         matrix.multiply(step.makeRotationFromEuler(euler.set(pitch, 0, roll)));
+        // 被選到的生物稍微放大，嘴巴、舌頭、水柱才看得清楚
+        if (stand && actor.kind !== 'land')
+          matrix.multiply(step.makeScale(CLOSE_UP, CLOSE_UP, CLOSE_UP));
         matrix.multiply(step.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
         matrix.multiply(actor.base);
         if (stand) {
@@ -273,12 +293,7 @@ export function createPerformers(
         }
         actor.mesh.instanceMatrix.needsUpdate = true;
       }
-      const hidden = animateRide(seconds);
-      for (const actor of actors) {
-        if (actor.key !== hidden || hidden === null) continue;
-        actor.mesh.setMatrixAt(actor.index, HIDDEN);
-        actor.mesh.instanceMatrix.needsUpdate = true;
-      }
+      hide(animateRide(seconds));
     },
     dispose() {
       for (const frames of cache.values()) {

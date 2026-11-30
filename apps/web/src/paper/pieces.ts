@@ -460,7 +460,7 @@ function leanBack(figure: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** 沿折線剪出一條紙條，寬度從起點到終點漸漸收窄 */
-function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35): Point[] {
+export function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35): Point[] {
   const sides = path.map(([x, y], i) => {
     const before = path[Math.max(0, i - 1)]!;
     const after = path[Math.min(path.length - 1, i + 1)]!;
@@ -477,7 +477,7 @@ function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35):
 const stripe = (points: readonly Point[], color: string, thickness: number) =>
   card(points, color, thickness, color);
 
-function ripple(rx: number, rz: number): THREE.BufferGeometry {
+export function ripple(rx: number, rz: number): THREE.BufferGeometry {
   const water = slab(ellipse(0, 0, rx, rz, 16), PALETTE.seaLight, 0, 0.025, PALETTE.seaFoam);
   return textured(water, 'water');
 }

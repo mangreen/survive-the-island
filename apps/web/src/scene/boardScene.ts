@@ -23,7 +23,8 @@ import {
   whale,
 } from '../paper/pieces';
 import { createRng } from '../paper/random';
-import type { DolphinTimes } from './motions';
+import type { DolphinTimes, VolcanoTimes, WhirlpoolTimes } from './motions';
+import { createSpectacles, type Ghost } from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -84,6 +85,10 @@ export interface BoardScene {
     path: readonly string[];
     times: DolphinTimes;
   }): void;
+  /** 大漩渦捲走東西。要在重排盤面之前呼叫，才拍得到被捲走的棋子 */
+  playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
+  /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
+  playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -214,6 +219,20 @@ export function createBoardScene(
   const performers = createPerformers(paper, explorerShapes);
   scene.add(performers.group);
   let actors: Actor[] = [];
+  const spectacles = createSpectacles(paper);
+  scene.add(spectacles.group);
+
+  /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
+  const ghostsOf = (keys: readonly string[]): Ghost[] => {
+    const wanted = new Set(keys);
+    return actors
+      .filter((actor) => actor.key !== undefined && wanted.has(actor.key))
+      .map(({ mesh, base, kind }) => ({
+        geometry: mesh.geometry,
+        base: base.clone(),
+        isTile: kind === 'tile',
+      }));
+  };
 
   type Drawn = Spot & {
     bob?: number;
@@ -417,6 +436,7 @@ export function createBoardScene(
     last = now;
     animate(now / 1000);
     performers.update(now / 1000, motion);
+    spectacles.update(now / 1000, motion);
     controls.update();
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -459,6 +479,16 @@ export function createBoardScene(
     perform: performers.perform,
     rideDolphin({ path, ...ride }) {
       if (motion) performers.ride({ ...ride, path: path.map((cell) => toWorld(toHex(cell))) });
+    },
+    playWhirlpool({ cell, swallowed, times }) {
+      if (!motion) return;
+      const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
+      spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
+    },
+    playVolcano({ cell, caught, times }) {
+      const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
+      performers.conceal(caught);
+      spectacles.volcano(toWorld(toHex(cell)), ghosts, times);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;
@@ -563,6 +593,7 @@ export function createBoardScene(
       }
       markLayer.dispose();
       performers.dispose();
+      spectacles.dispose();
       const geometries = [
         ...[...tileVariants.values()].flat(),
         ...explorerShapes.flatMap(({ land, sea, camp }) => [land, sea, camp]),

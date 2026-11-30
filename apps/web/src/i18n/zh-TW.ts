@@ -191,6 +191,19 @@ export const zhTW = {
     tilesLeft: (beach: number, forest: number, mountain: number) =>
       `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
     creatures: creatureNames,
+    showBoard: '看棋盤',
+    showResult: '看結果',
+    show: {
+      rolling: (name: string) => `${name}擲生物骰…`,
+      rolled: (name: string, die: string) => `${name}擲出${die}！`,
+      wasted: (die: string) => `場上沒有${die}，換下一位。`,
+      dolphin: (name: string) => `${name}打出海豚牌！`,
+      whirlpool: (name: string) => `${name}沉掉的板塊翻出「大漩渦」！`,
+      volcano: (name: string) => `${name}沉掉的板塊翻出「火山爆發」！`,
+      volcanoResult: (name: string) => `${name}沉掉板塊時翻出火山爆發。`,
+      watchingDie: '擲骰中…',
+      watching: '看看發生什麼事…',
+    },
     status: {
       placeExplorers: (name: string) => `${name}：放置人物`,
       placeBoats: (name: string) => `${name}：放置船`,

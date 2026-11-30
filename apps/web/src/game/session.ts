@@ -3,7 +3,8 @@
  * 之後房間搬到 Web Worker 或改成連線時，只換這一層的實作。
  */
 import type { Room } from '@sti/room';
-import type { Action, PlayerId, PlayerView } from '@sti/rules';
+import type { Action, GameEvent, PlayerId, PlayerView } from '@sti/rules';
+import { showFor, showMillis } from './shows';
 
 export interface Snapshot {
   readonly view: PlayerView;
@@ -12,6 +13,8 @@ export interface Snapshot {
   readonly actor: PlayerId | null;
   /** 走過幾步；盤面有變化才加，畫面用它清掉過期的選擇 */
   readonly step: number;
+  /** 最近一步發生的事，畫面用來決定要演什麼 */
+  readonly events: readonly GameEvent[];
   readonly paused: boolean;
   readonly fast: boolean;
 }
@@ -48,12 +51,14 @@ export function createLocalSession(
   let fast = false;
   let pending: unknown = null;
   let step = 0;
+  let events: readonly GameEvent[] = [];
 
   const take = (): Snapshot => ({
     view: room.view(viewer),
     actions: room.actions(viewer),
     actor: room.actor(),
     step,
+    events,
     paused,
     fast,
   });
@@ -69,15 +74,18 @@ export function createLocalSession(
     const { actor, view } = snapshot;
     if (paused || listeners.size === 0 || actor === null || room.seats[actor] !== 'bot') return;
     const slow = view.phase.kind === 'turn' ? BOT_DELAY.turn : BOT_DELAY.setup;
+    // 有演出就等演完，電腦才不會蓋掉畫面
+    const watching = showMillis(showFor(snapshot.events, view), fast);
     pending = timers.set(
       () => {
         pending = null;
         const result = room.stepBot();
         if (result && !result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
+        events = result?.events ?? [];
         step++;
         publish();
       },
-      fast ? BOT_DELAY.fast : slow,
+      Math.max(fast ? BOT_DELAY.fast : slow, watching),
     );
   }
 
@@ -99,7 +107,9 @@ export function createLocalSession(
     getSnapshot: () => snapshot,
     submit(action) {
       // 被拒絕時房間沒有任何改變，不用通知
-      if (!room.submit(viewer, action).ok) return;
+      const result = room.submit(viewer, action);
+      if (!result.ok) return;
+      events = result.events;
       step++;
       publish();
     },
