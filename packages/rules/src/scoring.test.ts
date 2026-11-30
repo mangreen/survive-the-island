@@ -4,7 +4,7 @@ import type { ExplorerAt, GameResult, GameState, PlayerId, Tile } from './types'
 import { viewFor } from './view';
 
 const LAND = '-6,0';
-const safe: ExplorerAt = { kind: 'safe' };
+const safe: ExplorerAt = { kind: 'safe', isle: 0 };
 const volcano: Record<string, Tile> = { [LAND]: { terrain: 'mountain', back: 'volcano' } };
 
 /** 依序給 [擁有者, 分值, 位置]，在第 turnCount 個回合翻出火山 */

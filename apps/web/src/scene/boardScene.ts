@@ -1,7 +1,7 @@
 /** 棋盤的 three.js 場景。React 只透過 BoardScene 介面控制它。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
+import { CAMPS, CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
 import { textured } from '../paper/cut';
 import {
   createGrainTexture,
@@ -15,6 +15,7 @@ import {
   TILE_TOP,
   TILE_YAW,
   boat,
+  flame,
   explorerForms,
   serpent,
   shark,
@@ -28,9 +29,10 @@ import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
 import { ISLE_TOP, safeIsles } from './isles';
-import { arrange, cellAtPoint, jitter, type BoardLayout, type Spot } from './layout';
-import { createMarkLayer, type Marks } from './marks';
+import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
+import { createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
 import { createTapTracker } from './tap';
+import { toHex } from './viewLayout';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -57,6 +59,14 @@ export interface RenderInfo {
   readonly devicePixelRatio: number;
 }
 
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+  /** canvas 目前的大小 */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface BoardScene {
   setQuality(quality: Quality): void;
   /** 效能原型的示範擺法 */
@@ -68,6 +78,12 @@ export interface BoardScene {
   setGrid(visible: boolean): void;
   setMotion(enabled: boolean): void;
   resetView(): void;
+  /** 取景時畫面下方要空出多少 CSS px 給浮在上面的按鈕 */
+  reserveBottom(pixels: number): void;
+  /** 某一格或營地現在在畫面上的位置（相對 canvas 左上角，CSS px） */
+  screenPoint(place: string): ScreenPoint;
+  /** 鏡頭或畫面大小改變時呼叫；回傳取消訂閱 */
+  onViewChange(listener: () => void): () => void;
   /** 先暖機再取樣。分頁被隱藏會讓結果失真，此時 reject。 */
   measure(warmupMs: number, sampleMs: number): Promise<RenderStats>;
   info(): RenderInfo;
@@ -85,6 +101,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 const SEA_MARK_Y = 0.06;
 /** 點擊位置換算成格子時用的高度，約是板塊表面 */
 const TAP_PLANE = new THREE.Plane(UP, -0.2);
+
+/** 鏡頭要把整個棋盤和四個營地框進畫面，營地才點得到 */
+const CAMP_POINTS = CAMPS.map(
+  ({ x, z }) => new THREE.Vector3(x + Math.sign(x) * 0.9, 0.3, z + Math.sign(z) * 0.7),
+);
 
 const BOARD_POINTS = CELLS.flatMap((hex) => {
   const { x, z } = toWorld(hex);
@@ -160,7 +181,13 @@ export function createBoardScene(
     TERRAINS.map((terrain) => [terrain, Array.from({ length: 4 }, () => tile(terrain, rng))]),
   );
   const explorerShapes = PLAYER_COLORS.map((color) => explorerForms(color));
-  const seaShapes = { boat: boat(), serpent: serpent(), shark: shark(), whale: whale() };
+  const seaShapes = {
+    boat: boat(),
+    serpent: serpent(),
+    shark: shark(),
+    whale: whale(),
+    flame: flame(),
+  };
 
   const pieces = new THREE.Group();
   scene.add(pieces);
@@ -187,7 +214,9 @@ export function createBoardScene(
   }
 
   const tileHeights = new Map<string, number>();
-  const markLayer = createMarkLayer((cell) => tileHeights.get(cell) ?? SEA_MARK_Y);
+  const markHeight = (place: string) =>
+    tileHeights.get(place) ?? (isleOfPlace(place) === null ? SEA_MARK_Y : ISLE_TOP + 0.08);
+  const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
 
   function showLayout(layout: BoardLayout) {
@@ -246,22 +275,36 @@ export function createBoardScene(
     clamped.z = THREE.MathUtils.clamp(clamped.z, -10, 10);
     camera.position.add(clamped.clone().sub(controls.target));
     controls.target.copy(clamped);
+    viewChanged();
   });
 
   let quality: Quality = 'high';
   let width = 1;
   let height = 1;
 
+  let bottomReserve = 0;
+  const viewListeners = new Set<() => void>();
+  const viewChanged = () => {
+    for (const listener of viewListeners) listener();
+  };
+
   function resetView() {
     camera.aspect = width / height;
     // 直向畫面把鏡頭抬高，多用一點上下空間
     const elevation = camera.aspect < 1 ? 66 : 56;
     const margin = 0.01;
-    const { distance, target } = fitCamera(camera, BOARD_POINTS, elevation, margin);
+    const { distance, target } = fitCamera(
+      camera,
+      [...BOARD_POINTS, ...CAMP_POINTS],
+      elevation,
+      margin,
+      Math.min(0.3, bottomReserve / height),
+    );
     controls.target.copy(target);
     controls.minDistance = distance * 0.3;
     controls.maxDistance = distance * 1.15;
     controls.update();
+    viewChanged();
   }
 
   function applySurfaceDetail() {
@@ -296,7 +339,9 @@ export function createBoardScene(
     raycaster.setFromCamera(pointer, camera);
     if (!raycaster.ray.intersectPlane(TAP_PLANE, hit)) return;
     const cell = cellAtPoint(hit.x, hit.z);
-    if (cell) tapHandler?.(cell);
+    const isle = cell ? null : isleAtPoint(hit.x, hit.z);
+    const place = cell ?? (isle === null ? null : islePlace(isle));
+    if (place) tapHandler?.(place);
   });
   const listeners: readonly [string, (event: PointerEvent) => void][] = [
     ['pointerdown', tracker.down],
@@ -375,6 +420,27 @@ export function createBoardScene(
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,
     showMarks: markLayer.show,
+    reserveBottom(pixels) {
+      if (pixels === bottomReserve) return;
+      bottomReserve = pixels;
+      resetView();
+    },
+    screenPoint(place) {
+      const isle = isleOfPlace(place);
+      const { x, z } = isle === null ? toWorld(toHex(place)) : CAMPS[isle]!;
+      camera.updateMatrixWorld();
+      const point = new THREE.Vector3(x, markHeight(place), z).project(camera);
+      return {
+        x: ((point.x + 1) / 2) * width,
+        y: ((1 - point.y) / 2) * height,
+        width,
+        height,
+      };
+    },
+    onViewChange(listener) {
+      viewListeners.add(listener);
+      return () => void viewListeners.delete(listener);
+    },
     onCellTap(handler) {
       tapHandler = handler;
     },
@@ -458,7 +524,7 @@ export function createBoardScene(
       markLayer.dispose();
       const geometries = [
         ...[...tileVariants.values()].flat(),
-        ...explorerShapes.flatMap(({ land, sea }) => [land, sea]),
+        ...explorerShapes.flatMap(({ land, sea, camp }) => [land, sea, camp]),
         ...Object.values(seaShapes),
         sea.geometry,
         isles.geometry,

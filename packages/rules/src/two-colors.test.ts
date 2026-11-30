@@ -131,7 +131,7 @@ describe('2 人各執兩色', () => {
       ...base,
       tiles: { [cell]: { terrain: 'mountain', back: 'volcano' } },
       explorers: base.explorers.map((e) =>
-        e.id === a!.id || e.id === b!.id ? { ...e, at: { kind: 'safe' } } : e,
+        e.id === a!.id || e.id === b!.id ? { ...e, at: { kind: 'safe', isle: 0 } } : e,
       ),
       phase: { kind: 'turn', player: 0, step: 'sink', movesLeft: 0, spent: [] },
     };

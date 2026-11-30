@@ -3,9 +3,10 @@
  * 位置和轉向只由「格子＋種類＋同格第幾個」決定，別格有變動時這格不會跳動。
  */
 import {
+  CAMPS,
+  CAMP_RADIUS,
   CELLS,
   HEX_RADIUS,
-  SAFE_ISLES,
   hexKey,
   toWorld,
   type Hex,
@@ -32,8 +33,8 @@ export interface BoardLayout {
   readonly serpents: readonly Hex[];
   readonly sharks: readonly Hex[];
   readonly whales: readonly Hex[];
-  /** 獲救者的紙色編號，排在安全島上 */
-  readonly rescued?: readonly number[];
+  /** 獲救者的紙色和上的是哪座島 */
+  readonly rescued?: readonly { player: number; isle: number }[];
 }
 
 export interface Spot {
@@ -46,8 +47,12 @@ export interface Spot {
 
 export type PlacedPiece = Spot &
   (
-    | { readonly kind: 'explorer'; readonly player: number; readonly habitat: 'land' | 'sea' }
-    | { readonly kind: 'boat' | Creature }
+    | {
+        readonly kind: 'explorer';
+        readonly player: number;
+        readonly habitat: 'land' | 'sea' | 'camp';
+      }
+    | { readonly kind: 'boat' | 'flame' | Creature }
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
@@ -65,6 +70,12 @@ const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
 const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
 const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+
+/** 地面上一點落在哪座島的營地；不在任何營地回傳 null */
+export function isleAtPoint(x: number, z: number): number | null {
+  const isle = CAMPS.findIndex((camp) => Math.hypot(camp.x - x, camp.z - z) <= CAMP_RADIUS + 0.3);
+  return isle < 0 ? null : isle;
+}
 
 /** 地面上一點落在哪一格；棋盤外回傳 null */
 export function cellAtPoint(x: number, z: number): string | null {
@@ -132,6 +143,55 @@ function group<T>(items: readonly T[], key: (item: T) => string): Map<string, T[
     else groups.set(name, [item]);
   }
   return groups;
+}
+
+/** 圍著營火的座位：一圈坐滿換外圈 */
+const CAMP_RINGS = [
+  { radius: 0.78, seats: 10 },
+  { radius: 1.2, seats: 16 },
+  { radius: 1.6, seats: 22 },
+];
+const SITTER_SCALE = 0.72;
+
+function campSeat(index: number): { dx: number; dz: number } {
+  let first = 0;
+  for (const [ring, { radius, seats }] of CAMP_RINGS.entries()) {
+    if (index < first + seats || ring === CAMP_RINGS.length - 1) {
+      // 從正前方（靠鏡頭）開始，左右輪流往後排會把同色拆開，所以固定順著一個方向繞
+      const angle = ((index - first) / seats) * Math.PI * 2 + ring * 0.2;
+      return { dx: Math.sin(angle) * radius, dz: Math.cos(angle) * radius * 0.85 };
+    }
+    first += seats;
+  }
+  throw new Error('unreachable');
+}
+
+/** 獲救的人在自己上岸的那座島圍著營火坐，同色坐在一起 */
+function camp(rescued: NonNullable<BoardLayout['rescued']>, y: number): PlacedPiece[] {
+  const placed: PlacedPiece[] = [];
+  for (const [isle, center] of CAMPS.entries()) {
+    const people = rescued
+      .filter((person) => person.isle === isle)
+      .map((person) => person.player)
+      .sort((a, b) => a - b);
+    if (people.length === 0) continue;
+    placed.push({ kind: 'flame', x: center.x, y, z: center.z, yaw: 0, scale: 1 });
+    people.forEach((player, i) => {
+      const { dx, dz } = campSeat(i);
+      placed.push({
+        kind: 'explorer',
+        player,
+        habitat: 'camp',
+        x: center.x + dx,
+        y,
+        z: center.z + dz,
+        // 稍微轉向營火；紙片轉太多會只剩一條線
+        yaw: Math.max(-0.5, Math.min(0.5, -dx)),
+        scale: SITTER_SCALE,
+      });
+    });
+  }
+  return placed;
 }
 
 export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
@@ -232,30 +292,7 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
     });
   }
 
-  // 獲救者按紙色分到四座安全島，每座排成兩排
-  const home = group([...(layout.rescued ?? [])].sort(), (player) =>
-    String(player % SAFE_ISLES.length),
-  );
-  for (const [isle, people] of home) {
-    const docks = SAFE_ISLES[Number(isle)]!.map(toWorld);
-    const center = {
-      x: (docks[0]!.x + docks[1]!.x) / 2,
-      z: (docks[0]!.z + docks[1]!.z) / 2,
-    };
-    people.forEach((player, i) => {
-      const { dx, dz } = shareTile(i % 12, Math.min(12, people.length));
-      placed.push({
-        kind: 'explorer',
-        player,
-        habitat: 'land',
-        x: center.x + dx * 1.4,
-        y: heights.isleTop,
-        z: center.z + dz,
-        yaw: swing(`home ${isle} ${i}`, ON_TILE.yawRange * 2),
-        scale: 0.8,
-      });
-    });
-  }
+  placed.push(...camp(layout.rescued ?? [], heights.isleTop));
 
   return placed;
 }

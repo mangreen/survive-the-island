@@ -1,7 +1,9 @@
 import {
+  SAFE_ISLES,
   applyAction,
   createGame,
   createRandom,
+  hexKey,
   legalActions,
   viewFor,
   type Action,
@@ -104,6 +106,23 @@ describe('畫面操作', () => {
       targets: [],
     } as unknown as Board;
     expect(tapCell(board, NOTHING, '1,1')).toMatchObject({ kind: 'ask' });
+  });
+
+  it('上安全島的目標是出發格旁邊的那座島', () => {
+    for (const [isle, pair] of SAFE_ISLES.entries()) {
+      const cell = hexKey(pair[0]);
+      const view = {
+        explorers: [{ id: 0, owner: 0, color: 0, at: { kind: 'sea', cell } }],
+        boats: [],
+      } as unknown as PlayerView;
+      const choice = choiceOf(view, {
+        type: 'moveExplorer',
+        player: 0,
+        explorer: 0,
+        to: { kind: 'safe' },
+      });
+      expect(choice?.target).toBe(`isle:${isle}`);
+    }
   });
 
   it('「下一個目標」依序繞一圈', () => {

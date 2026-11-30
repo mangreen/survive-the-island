@@ -35,6 +35,14 @@ describe('fitCamera', () => {
     expect(Math.max(maxX, maxY)).toBeGreaterThan(0.9);
   });
 
+  it.each([390 / 420, 844 / 330, 1086 / 713])('下方保留的區域（比例 %f）裡沒有棋盤', (aspect) => {
+    const camera = new THREE.PerspectiveCamera(28, aspect, 0.1, 2000);
+    fitCamera(camera, points, 56, 0.01, 0.15);
+    const ys = points.map((point) => point.clone().project(camera).y);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(-1 + 0.3);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(1);
+  });
+
   // 回歸：視窗大小改變時，呼叫端只改 aspect 屬性，投影矩陣還是舊的
   it('只改了 aspect 也能得到正確的取景', () => {
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 2000);

@@ -1,5 +1,5 @@
 /** 回合中的移動：人物、船，以及移動途中遇到的生物。 */
-import { SAFE_ISLES, hexKey, isCell, neighbors, type CellKey } from './board';
+import { isCell, isleOf, neighbors, type CellKey } from './board';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import type {
   Action,
@@ -16,9 +16,6 @@ type MoveExplorer = Extract<Action, { type: 'moveExplorer' }>;
 type MoveBoat = Extract<Action, { type: 'moveBoat' }>;
 
 const BOAT_CAPACITY = 3;
-
-/** 安全島旁可以上岸的格子 */
-const LANDINGS: ReadonlySet<CellKey> = new Set(SAFE_ISLES.flat().map(hexKey));
 
 const adjacent = (from: CellKey, to: CellKey): boolean => neighbors(from).includes(to);
 
@@ -67,7 +64,7 @@ function destinationProblem(
       return crewOf(state, boat.id).length < BOAT_CAPACITY ? null : 'boat-full';
     }
     case 'safe':
-      return from.kind !== 'tile' && LANDINGS.has(here) ? null : 'not-landing';
+      return from.kind !== 'tile' && isleOf(here) !== undefined ? null : 'not-landing';
     default:
       return 'unknown-cell';
   }
@@ -136,11 +133,12 @@ export function moveExplorer(
 
   if (to.kind === 'sea') {
     effects.swim(id, to.cell);
+  } else if (to.kind === 'safe') {
+    const isle = isleOf(cellOf(state, from)!)!;
+    effects.put(id, { kind: 'safe', isle });
+    effects.events.push({ type: 'explorerRescued', cause: 'move', explorerId: id, isle });
   } else {
     effects.put(id, to);
-    if (to.kind === 'safe') {
-      effects.events.push({ type: 'explorerRescued', cause: 'move', explorerId: id });
-    }
     if (to.kind === 'boat') {
       // MOVE-17、MOVE-18：上到海蛇或鯨魚旁的空船，立刻受攻擊
       const boat = boatOf(effects.state(), to.boat)!;

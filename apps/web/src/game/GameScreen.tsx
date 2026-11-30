@@ -7,6 +7,8 @@ import type { BoardScene } from '../scene/boardScene';
 import { NO_MARKS, type Marks } from '../scene/marks';
 import { viewLayout } from '../scene/viewLayout';
 import { ActionPanel, SubjectButton } from './ActionPanel';
+import { CellMenu, Dock } from './BoardMenus';
+import { HandRow } from './HandRow';
 import {
   NOTHING,
   boardChoices,
@@ -16,14 +18,17 @@ import {
   type Subject,
 } from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
+import { buttonLabel, confirmLabel, promptText } from './labels';
 import type { Session } from './session';
 
 const ignoreStats = () => {};
+/** 棋盤下緣留給決定按鈕的高度（CSS px） */
+const DOCK_HEIGHT = 60;
 
 /** 棋盤上要亮起來的格子 */
 function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
-  const cells = (list: readonly (CellKey | null | 'safe')[]) => [
-    ...new Set(list.filter((cell): cell is CellKey => cell !== null && cell !== 'safe')),
+  const cells = (list: readonly (CellKey | null)[]) => [
+    ...new Set(list.filter((cell): cell is CellKey => cell !== null)),
   ];
   const { phase } = view;
   // 防禦和上船的詢問要指出是哪一格
@@ -32,7 +37,7 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   if (phase.kind === 'turn' && phase.step === 'board') {
     asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
   }
-  const picked = selection.target !== 'safe' && board.pending.length > 0 ? selection.target : null;
+  const picked = board.pending.length > 0 ? selection.target : null;
   return {
     subjects: board.selected ? [] : cells(board.subjects.map((s) => s.cell)),
     targets: cells(board.targets),
@@ -63,8 +68,10 @@ function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
               {name(player)}
             </strong>
             <span>
-              {text.rescued(mine.filter((e) => e.at.kind === 'safe').length)}・{text.hand(cards)}
-              {waiting > 0 && `・${text.waiting(waiting)}`}
+              {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
+              {waiting > 0
+                ? text.waiting(waiting)
+                : `${text.rescued(mine.filter((e) => e.at.kind === 'safe').length)}・${text.hand(cards)}`}
             </span>
           </li>
         );
@@ -90,8 +97,12 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
     selection: NOTHING,
   });
   const selection = held.step === step ? held.selection : NOTHING;
-  const [asked, setAsked] = useState<{ step: number; subjects: readonly Subject[] } | null>(null);
-  const chooser = asked?.step === step ? asked.subjects : null;
+  const [asked, setAsked] = useState<{
+    step: number;
+    place: CellKey;
+    subjects: readonly Subject[];
+  } | null>(null);
+  const chooser = asked?.step === step ? asked : null;
   const board = boardChoices(view, actions, selection);
   const select = (next: Selection) => {
     setAsked(null);
@@ -110,9 +121,10 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
       const result = tapCell(board, selection, cell);
       if (result.kind === 'submit') submit(result.action);
       else if (result.kind === 'select') select(result.selection);
-      else setAsked({ step, subjects: result.subjects });
+      else setAsked({ step, place: cell, subjects: result.subjects });
     };
   });
+  useEffect(() => scene?.reserveBottom(DOCK_HEIGHT), [scene]);
   useEffect(() => {
     scene?.onCellTap((cell) => tap.current(cell));
     return () => scene?.onCellTap(null);
@@ -144,6 +156,27 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const target = board.pending.length > 0 ? selection.target : null;
+  // 目標格上還有別的可選棋子時，讓玩家能改選它
+  const others = board.subjects.filter((s) => s.cell === target && s.key !== board.selected?.key);
+  const choose = (subject: Subject) =>
+    select({ tool: selection.tool, subject: subject.key, target: null });
+
+  // 看不出差別的上船組合只列一個
+  const dockButtons = new Map(
+    board.buttons.map((action) => [
+      buttonLabel(view, action, name, {
+        canDefend: actions.some((a) => a.type === 'defend'),
+        canPlay: board.tools.length > 0,
+      }),
+      action,
+    ]),
+  );
+  // 被問到的事情要在按鈕旁邊說清楚，不能只寫在側欄
+  const urgent =
+    view.phase.kind === 'turn' && (view.phase.step === 'defend' || view.phase.step === 'board');
+  const picking = board.selected !== null && board.selected.kind !== 'cell';
+
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' ? view.phase.result : null;
 
@@ -157,23 +190,59 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
       <section className="stage">
         <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
-        {chooser && (
-          <div className="chooser" role="dialog" aria-label={text.chooser}>
-            <p>{text.chooser}</p>
-            {chooser.map((subject) => (
+        {scene && chooser && (
+          <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
+            {chooser.subjects.map((subject) => (
               <SubjectButton
                 key={subject.key}
                 view={view}
                 subject={subject}
                 all={board.subjects}
                 pressed={false}
-                onClick={() => select({ tool: selection.tool, subject: subject.key, target: null })}
+                onClick={() => choose(subject)}
               />
             ))}
             <button type="button" onClick={() => setAsked(null)}>
-              {text.cancel}
+              {text.close}
             </button>
-          </div>
+          </CellMenu>
+        )}
+        {scene && !chooser && target && (
+          <CellMenu scene={scene} place={target} title={text.menuTitle}>
+            {board.pending.map((action, i) => (
+              <button key={i} type="button" className="primary" onClick={() => submit(action)}>
+                {confirmLabel(action)}
+              </button>
+            ))}
+            {others.map((subject) => (
+              <SubjectButton
+                key={subject.key}
+                view={view}
+                subject={subject}
+                all={board.subjects}
+                prefix={text.switchTo}
+                pressed={false}
+                onClick={() => choose(subject)}
+              />
+            ))}
+            <button type="button" onClick={() => select({ ...selection, target: null })}>
+              {text.close}
+            </button>
+          </CellMenu>
+        )}
+        {(dockButtons.size > 0 || (picking && !target)) && (
+          <Dock message={urgent ? promptText(view, actions) : null}>
+            {[...dockButtons].map(([label, action]) => (
+              <button key={label} type="button" className="primary" onClick={() => submit(action)}>
+                {label}
+              </button>
+            ))}
+            {picking && !target && (
+              <button type="button" onClick={() => select({ ...NOTHING, tool: selection.tool })}>
+                {text.cancel}
+              </button>
+            )}
+          </Dock>
         )}
         {over && (
           <div className="result">
@@ -194,14 +263,13 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
           board={board}
           selection={selection}
           onSelect={select}
-          onSubmit={submit}
-          name={name}
         />
       ) : (
         <section className="actions" aria-label={text.actions}>
           <p className="prompt">
             {over ? text.status.over : text.waitingFor(name(playerToAct(view)!))}
           </p>
+          <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
         </section>
       )}
 

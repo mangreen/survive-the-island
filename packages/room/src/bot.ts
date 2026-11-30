@@ -11,6 +11,7 @@ import {
   type Action,
   type CellKey,
   type Creature,
+  type Destination,
   type ExplorerAt,
   type PlayerView,
   type Random,
@@ -70,7 +71,7 @@ function reader(view: PlayerView) {
     view.boats.some((b) => neighbors(cell).includes(b.cell) && crew(b.id).length < 3);
 
   /** 人物待在這個位置有多好 */
-  const worth = (at: ExplorerAt, boatCell?: CellKey): number => {
+  const worth = (at: ExplorerAt | Destination, boatCell?: CellKey): number => {
     if (at.kind === 'safe') return 100;
     if (at.kind === 'lost') return 0;
     const cell = boatCell ?? cellOf(at)!;

@@ -12,7 +12,7 @@ export function viewLayout(view: PlayerView): BoardLayout {
   const boatIndex = new Map(view.boats.map((boat, i) => [boat.id, i]));
   const boats = view.boats.map((boat) => toHex(boat.cell));
   const explorers: LayoutExplorer[] = [];
-  const rescued: number[] = [];
+  const rescued: { player: number; isle: number }[] = [];
   for (const { color, at } of view.explorers) {
     if (at.kind === 'tile' || at.kind === 'sea') {
       explorers.push({ hex: toHex(at.cell), player: color, onTile: at.kind === 'tile' });
@@ -20,7 +20,7 @@ export function viewLayout(view: PlayerView): BoardLayout {
       const boat = boatIndex.get(at.boat)!;
       explorers.push({ hex: boats[boat]!, player: color, onTile: false, boat });
     } else if (at.kind === 'safe') {
-      rescued.push(color);
+      rescued.push({ player: color, isle: at.isle });
     }
   }
   const cells = (pieces: PlayerView['boats']) => pieces.map((piece) => toHex(piece.cell));

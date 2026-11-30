@@ -36,6 +36,8 @@ export const PALETTE = {
   whaleStripe: '#0a7cff',
   belly: '#e6e0cf',
   skin: '#f0c9a0',
+  flame: '#ff6a1f',
+  flameCore: '#ffd23f',
 } as const;
 
 /** 六位玩家的紙色：橘紅、亮藍、檸檬黃、薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */

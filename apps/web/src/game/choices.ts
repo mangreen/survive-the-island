@@ -4,6 +4,7 @@
  */
 import {
   DIVE_CREATURE,
+  isleOf,
   type Action,
   type CellKey,
   type Creature,
@@ -11,6 +12,7 @@ import {
   type HandKind,
   type PlayerView,
 } from '@sti/rules';
+import { islePlace } from '../scene/marks';
 
 export type Tool = Extract<HandKind, 'dolphin' | 'boatMove' | DiveKind>;
 
@@ -23,7 +25,8 @@ export type Subject = { readonly key: string; readonly cell: CellKey | null } & 
   | { readonly kind: 'cell' }
 );
 
-export type Target = CellKey | 'safe';
+/** 棋盤格，或代表某座安全島的「isle:編號」 */
+export type Target = CellKey;
 
 export interface Choice {
   readonly action: Action;
@@ -85,13 +88,14 @@ export function choiceOf(view: PlayerView, action: Action): Choice | null {
       return make(CELL_SUBJECT, action.cell);
     case 'moveExplorer': {
       const { to } = action;
+      const subject = explorerSubject(action.explorer);
       const target =
         to.kind === 'safe'
-          ? 'safe'
+          ? islePlace(isleOf(subject.cell!)!)
           : to.kind === 'boat'
             ? view.boats.find((b) => b.id === to.boat)!.cell
             : to.cell;
-      return make(explorerSubject(action.explorer), target);
+      return make(subject, target);
     }
     case 'moveBoat':
       return make(boatSubject(action.boat), action.cell);

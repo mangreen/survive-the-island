@@ -41,7 +41,7 @@ describe('場上沒有人', () => {
       '-4,0': { terrain: 'forest', back: 'dolphin' },
       '-2,0': { terrain: 'mountain', back: 'volcano' },
     };
-    let state = scenario({ explorers: [[0, { kind: 'safe' }]], tiles });
+    let state = scenario({ explorers: [[0, { kind: 'safe', isle: 0 }]], tiles });
     const turns: number[] = [];
     for (let step = 0; state.phase.kind === 'turn'; step++) {
       expect(step).toBeLessThan(100);
