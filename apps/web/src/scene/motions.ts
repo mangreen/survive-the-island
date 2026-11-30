@@ -1,0 +1,247 @@
+/** 提示動作和海豚的動作曲線。純計算，時間由呼叫端給。 */
+
+export interface Sway {
+  /** 左右傾（繞 z 軸）、前後傾（繞 x 軸），弧度 */
+  readonly roll: number;
+  readonly pitch: number;
+  readonly lift: number;
+}
+
+/** 海上棋子隨海浪起伏的幅度 */
+export const SEA_BOB = 0.035;
+
+export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'still';
+
+/** 整個棋子一起動的部分 */
+export function sway(kind: SwayKind, seconds: number): Sway {
+  switch (kind) {
+    case 'boat':
+      return { roll: Math.sin(seconds * 6) * 0.2, pitch: 0, lift: 0.03 };
+    case 'tile':
+      return {
+        roll: Math.sin(seconds * 11) * 0.11,
+        pitch: Math.sin(seconds * 8.5 + 1) * 0.08,
+        lift: 0.09,
+      };
+    case 'hop':
+      return { roll: 0, pitch: 0, lift: Math.abs(Math.sin(seconds * 5)) * 0.14 };
+    case 'float':
+      return { roll: Math.sin(seconds * 5) * 0.16, pitch: 0, lift: 0.06 };
+    case 'still':
+      return { roll: 0, pitch: 0, lift: 0 };
+  }
+}
+
+/** 紙偶換片：第幾張 */
+export const frameAt = (seconds: number, perSecond: number, count: number): number =>
+  Math.floor(seconds * perSecond) % count;
+
+export interface DolphinTimes {
+  readonly surface: number;
+  readonly step: number;
+  readonly dive: number;
+}
+
+export interface DolphinPose {
+  readonly x: number;
+  readonly z: number;
+  /** 海豚離海面的高度，負的是還在水下 */
+  readonly y: number;
+  /** 正的是抬頭 */
+  readonly tilt: number;
+  /** 朝左時用鏡射 */
+  readonly facing: 1 | -1;
+  readonly phase: 'surface' | 'swim' | 'dive' | 'done';
+}
+
+const DEEP = -1.3;
+const CRUISE = 0.12;
+const LEAP = 0.55;
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** path 是起點加每一步的地面座標（至少兩點）；elapsed 和 times 同單位 */
+export function dolphinPose(
+  path: readonly { x: number; z: number }[],
+  elapsed: number,
+  times: DolphinTimes,
+): DolphinPose {
+  const last = path.length - 1;
+  const facingFrom = (i: number): 1 | -1 => {
+    // 正上正下的一步沿用前面或後面最近的左右方向
+    for (let k = i; k < last; k++) {
+      const dx = path[k + 1]!.x - path[k]!.x;
+      if (Math.abs(dx) > 0.1) return dx > 0 ? 1 : -1;
+    }
+    for (let k = i - 1; k >= 0; k--) {
+      const dx = path[k + 1]!.x - path[k]!.x;
+      if (Math.abs(dx) > 0.1) return dx > 0 ? 1 : -1;
+    }
+    return 1;
+  };
+  if (elapsed < times.surface) {
+    const t = Math.max(0, elapsed / times.surface);
+    return {
+      ...path[0]!,
+      y: DEEP + (CRUISE - DEEP) * smooth(t),
+      tilt: (1 - t) * 0.8,
+      facing: facingFrom(0),
+      phase: 'surface',
+    };
+  }
+  const swum = (elapsed - times.surface) / times.step;
+  if (swum < last) {
+    const i = Math.floor(swum);
+    const t = swum - i;
+    const a = path[i]!;
+    const b = path[i + 1]!;
+    return {
+      x: a.x + (b.x - a.x) * t,
+      z: a.z + (b.z - a.z) * t,
+      y: CRUISE + Math.sin(t * Math.PI) * LEAP,
+      tilt: Math.cos(t * Math.PI) * 0.4,
+      facing: facingFrom(i),
+      phase: 'swim',
+    };
+  }
+  const t = Math.min(1, (elapsed - times.surface - times.step * last) / times.dive);
+  return {
+    ...path[last]!,
+    y: CRUISE + (DEEP - CRUISE) * smooth(t),
+    tilt: -t * 0.8,
+    facing: facingFrom(last - 1),
+    phase: t < 1 ? 'dive' : 'done',
+  };
+}
+
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+const ease = (t: number) => smooth(clamp01(t));
+
+export interface WhirlpoolTimes {
+  readonly open: number;
+  readonly swallow: number;
+  readonly calm: number;
+}
+
+export interface WhirlpoolPose {
+  readonly phase: 'open' | 'swallow' | 'calm' | 'done';
+  /** 漩渦大小，0 是看不見 */
+  readonly size: number;
+  /** 沉掉的板塊沒入水中的程度 */
+  readonly tileDown: number;
+  /** 東西被捲進去的進度 */
+  readonly pull: number;
+  /** 恢復平靜時往外擴的水紋進度 */
+  readonly ripple: number;
+  /** 累積轉了幾弧度 */
+  readonly spin: number;
+}
+
+export function whirlpoolPose(elapsed: number, times: WhirlpoolTimes): WhirlpoolPose {
+  const calmAt = times.open + times.swallow;
+  const total = calmAt + times.calm;
+  const open = ease(elapsed / times.open);
+  const calm = clamp01((elapsed - calmAt) / times.calm);
+  const at = Math.min(elapsed, total);
+  // 張開後等速轉，平靜時慢下來
+  const slowing = calm * times.calm;
+  const turning = Math.min(at, calmAt) + slowing - (slowing * calm) / 2;
+  return {
+    phase:
+      elapsed < times.open
+        ? 'open'
+        : elapsed < calmAt
+          ? 'swallow'
+          : elapsed < total
+            ? 'calm'
+            : 'done',
+    size: open * (1 - ease(calm / 0.7)),
+    tileDown: ease(elapsed / times.open),
+    pull: clamp01((elapsed - times.open) / times.swallow),
+    ripple: calm,
+    spin: turning * 0.0055,
+  };
+}
+
+export interface Point3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** 被捲走的東西：繞著中心越轉越近，最後沒入水中。t 從 0 到 1 */
+export function swirl(
+  start: Point3,
+  center: { x: number; z: number },
+  t: number,
+): Point3 & { scale: number; turn: number } {
+  const dx = start.x - center.x;
+  const dz = start.z - center.z;
+  const turn = clamp01(t) ** 2 * Math.PI * 3.5;
+  const radius = Math.hypot(dx, dz) * (1 - clamp01(t) ** 1.6);
+  const angle = Math.atan2(dz, dx) + turn;
+  // 先掉到水面，快到底時才沉下去
+  const surface = start.y + (0.1 - start.y) * ease(t / 0.3);
+  return {
+    x: center.x + Math.cos(angle) * radius,
+    z: center.z + Math.sin(angle) * radius,
+    y: surface - 1.4 * ease((t - 0.7) / 0.3),
+    scale: t >= 1 ? 0 : 1 - 0.7 * ease((t - 0.45) / 0.55),
+    turn,
+  };
+}
+
+export interface VolcanoTimes {
+  readonly sink: number;
+  readonly rise: number;
+  readonly erupt: number;
+}
+
+export interface VolcanoPose {
+  readonly phase: 'sink' | 'rise' | 'erupt' | 'done';
+  readonly tileDown: number;
+  /** 火山露出水面的比例 */
+  readonly risen: number;
+  /** 震動幅度（世界單位） */
+  readonly shake: number;
+  /** 噴發開始後經過多少毫秒；還沒噴是負的 */
+  readonly burst: number;
+}
+
+export function volcanoPose(elapsed: number, times: VolcanoTimes): VolcanoPose {
+  const eruptAt = times.sink + times.rise;
+  const rising = clamp01((elapsed - times.sink) / times.rise);
+  const burst = elapsed - eruptAt;
+  // 隆起時越震越大，噴發瞬間最猛，之後慢慢停
+  const shake =
+    elapsed < times.sink
+      ? 0.02
+      : burst < 0
+        ? 0.03 + rising * 0.05
+        : 0.1 * (1 - clamp01(burst / times.erupt));
+  return {
+    phase:
+      elapsed < times.sink ? 'sink' : burst < 0 ? 'rise' : burst < times.erupt ? 'erupt' : 'done',
+    tileDown: ease(elapsed / times.sink),
+    risen: ease(rising),
+    shake,
+    burst,
+  };
+}
+
+/** 固定的假亂數，噴出的石塊每次軌跡一樣 */
+const scatter = (n: number): number => {
+  const v = Math.sin(n * 127.1) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** 第 i 塊火山彈在噴發後 elapsed 毫秒的位置（相對火山口）；null 表示還沒噴出或已經落水 */
+export function ejecta(i: number, elapsed: number, floor: number): Point3 | null {
+  const t = elapsed / 1000 - scatter(i + 1) * 1.1;
+  if (t < 0) return null;
+  const angle = scatter(i + 11) * Math.PI * 2;
+  const out = 1.1 + scatter(i + 23) * 1.9;
+  const up = 5.2 + scatter(i + 37) * 3;
+  const y = up * t - 5.5 * t * t;
+  return y < floor ? null : { x: Math.cos(angle) * out * t, y, z: Math.sin(angle) * out * t };
+}

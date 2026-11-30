@@ -13,12 +13,12 @@ export function viewLayout(view: PlayerView): BoardLayout {
   const boats = view.boats.map((boat) => toHex(boat.cell));
   const explorers: LayoutExplorer[] = [];
   const rescued: { player: number; isle: number }[] = [];
-  for (const { color, at } of view.explorers) {
+  for (const { id, color, at } of view.explorers) {
     if (at.kind === 'tile' || at.kind === 'sea') {
-      explorers.push({ hex: toHex(at.cell), player: color, onTile: at.kind === 'tile' });
+      explorers.push({ id, hex: toHex(at.cell), player: color, onTile: at.kind === 'tile' });
     } else if (at.kind === 'boat') {
       const boat = boatIndex.get(at.boat)!;
-      explorers.push({ hex: boats[boat]!, player: color, onTile: false, boat });
+      explorers.push({ id, hex: boats[boat]!, player: color, onTile: false, boat });
     } else if (at.kind === 'safe') {
       rescued.push({ player: color, isle: at.isle });
     }
@@ -31,6 +31,12 @@ export function viewLayout(view: PlayerView): BoardLayout {
     serpents: cells(view.serpents),
     sharks: cells(view.sharks),
     whales: cells(view.whales),
+    ids: {
+      boats: view.boats.map((piece) => piece.id),
+      serpents: view.serpents.map((piece) => piece.id),
+      sharks: view.sharks.map((piece) => piece.id),
+      whales: view.whales.map((piece) => piece.id),
+    },
     rescued,
   };
 }

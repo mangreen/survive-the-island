@@ -3,6 +3,7 @@ import { settings } from '@sti/rules/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { playerToAct, statusText } from './describe';
 import { BOT_DELAY, createLocalSession, type Timers } from './session';
+import { showFor, showMillis } from './shows';
 
 /** 手動推進的計時器 */
 function manualTimers() {
@@ -53,6 +54,21 @@ describe('本機對局', () => {
     }
     expect(session.getSnapshot().view.phase.kind).toBe('over');
     expect(listener).toHaveBeenCalledTimes(steps);
+  });
+
+  it('電腦等演出播完才走下一步', () => {
+    const { session, clock } = open(['bot', 'bot']);
+    session.subscribe(() => {});
+    let waited = 0;
+    while (clock.tick()) {
+      const { view, events } = session.getSnapshot();
+      const [delay] = clock.delays();
+      if (delay === undefined) continue;
+      const needed = showMillis(showFor(events, view), false);
+      expect(delay).toBeGreaterThanOrEqual(needed);
+      if (needed > BOT_DELAY.turn) waited++;
+    }
+    expect(waited).toBeGreaterThan(0);
   });
 
   it('快照沒變時回傳同一個物件', () => {

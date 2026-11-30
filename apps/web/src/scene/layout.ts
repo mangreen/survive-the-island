@@ -24,6 +24,8 @@ export interface LayoutExplorer {
   readonly onTile: boolean;
   /** 坐在第幾艘船（boats 的索引） */
   readonly boat?: number;
+  /** 引擎的人物編號；要讓這個棋子做動作時才需要 */
+  readonly id?: number;
 }
 
 export interface BoardLayout {
@@ -33,6 +35,13 @@ export interface BoardLayout {
   readonly serpents: readonly Hex[];
   readonly sharks: readonly Hex[];
   readonly whales: readonly Hex[];
+  /** 船和生物的引擎編號，順序和上面的清單相同 */
+  readonly ids?: {
+    readonly boats: readonly number[];
+    readonly serpents: readonly number[];
+    readonly sharks: readonly number[];
+    readonly whales: readonly number[];
+  };
   /** 獲救者的紙色和上的是哪座島 */
   readonly rescued?: readonly { player: number; isle: number }[];
 }
@@ -56,7 +65,13 @@ export type PlacedPiece = Spot &
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
+    /** 這個棋子是誰：explorer:3、boat:1、creature:shark:0 */
+    readonly key?: string | undefined;
+    /** 站在哪塊板塊（tile:格子）或坐在哪艘船（boat:編號） */
+    readonly on?: string | undefined;
   };
+
+const explorerKey = (id: number | undefined) => (id === undefined ? undefined : `explorer:${id}`);
 
 export interface Heights {
   readonly tileTop: Readonly<Record<Terrain, number>>;
@@ -216,6 +231,8 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         z: z + ON_TILE.offsetZ + dz,
         yaw: swing(`land ${cell} ${i}`, ON_TILE.yawRange * 2),
         scale: ON_TILE.scale * size,
+        key: explorerKey(person.id),
+        on: `tile:${cell}`,
       });
     });
   }
@@ -223,16 +240,20 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
   // 海上：船、生物、泳者共用一格的空間
   type Afloat =
     | { type: 'boat'; hex: Hex; index: number }
-    | { type: Creature; hex: Hex }
-    | { type: 'swimmer'; hex: Hex; player: number };
+    | { type: Creature; hex: Hex; id: number | undefined }
+    | { type: 'swimmer'; hex: Hex; player: number; id: number | undefined };
+  const boatKey = (index: number) => {
+    const id = layout.ids?.boats[index];
+    return id === undefined ? undefined : `boat:${id}`;
+  };
   const afloat: Afloat[] = [
     ...layout.boats.map((hex, index): Afloat => ({ type: 'boat', hex, index })),
     ...(['serpent', 'whale', 'shark'] as const).flatMap((type) =>
-      layout[`${type}s`].map((hex): Afloat => ({ type, hex })),
+      layout[`${type}s`].map((hex, i): Afloat => ({ type, hex, id: layout.ids?.[`${type}s`][i] })),
     ),
     ...layout.explorers
       .filter((e) => !e.onTile && e.boat === undefined)
-      .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player })),
+      .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player, id: e.id })),
   ];
   const boatSpots = new Map<number, Spot & { bob: number }>();
   for (const [cell, items] of group(afloat, (item) => hexKey(item.hex))) {
@@ -250,7 +271,7 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         // 船身大致橫向，船上的人才不會前後擋住
         const boat = { ...spot, yaw: swing(seed, BOAT_YAW_RANGE * 2), scale: size };
         boatSpots.set(item.index, boat);
-        placed.push({ kind: 'boat', ...boat });
+        placed.push({ kind: 'boat', ...boat, key: boatKey(item.index) });
       } else if (item.type === 'swimmer') {
         placed.push({
           kind: 'explorer',
@@ -259,6 +280,7 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
           ...spot,
           yaw: swing(seed, ON_TILE.yawRange * 2),
           scale: ON_TILE.scale * size,
+          key: explorerKey(item.id),
         });
       } else {
         placed.push({
@@ -266,13 +288,14 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
           ...spot,
           yaw: swing(seed, SEA_SPIN[item.type]),
           scale: SEA_SIZE[item.type] * size,
+          key: item.id === undefined ? undefined : `creature:${item.type}:${item.id}`,
         });
       }
     });
   }
 
   const seated = new Map<number, number>();
-  for (const { player, boat } of layout.explorers) {
+  for (const { player, boat, id } of layout.explorers) {
     if (boat === undefined) continue;
     const spot = boatSpots.get(boat);
     if (!spot) throw new Error(`沒有這艘船：${boat}`);
@@ -289,6 +312,8 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
       yaw: spot.yaw,
       scale: 0.9 * spot.scale,
       bob: spot.bob,
+      key: explorerKey(id),
+      on: boatKey(boat),
     });
   }
 

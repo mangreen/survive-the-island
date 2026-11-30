@@ -37,7 +37,20 @@ export const PALETTE = {
   whale: '#27408f',
   whaleStripe: '#0a7cff',
   belly: '#e6e0cf',
+  // 海豚是來幫忙的：明亮的天青灰，和深藍的鯨魚、灰綠的鯊魚分得開
+  dolphin: '#a9dcf2',
+  dolphinBelly: '#f1f6f2',
   skin: '#f0c9a0',
+  // 火山：一層層由深到淺的焦褐岩紙，岩漿用紅橘黃三層
+  volcanoRock: '#5d4038',
+  volcanoRockLight: '#7a5547',
+  lava: '#d92d12',
+  smoke: '#b3a8a0',
+  smokeLight: '#ddd4c9',
+  // 大漩渦由外到內越來越深
+  whirlOuter: '#3a7a8a',
+  whirlMiddle: '#2b6174',
+  whirlCore: '#1c4555',
   flame: '#ff6a1f',
   flameCore: '#ffd23f',
 } as const;

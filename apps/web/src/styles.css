@@ -771,8 +771,38 @@ button:disabled {
     font-size: 0.75rem;
   }
 
+  .game .actions {
+    gap: 2px;
+  }
+
+  /* 選了手牌還要放得下牌的說明 */
   .game .actions p {
     font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .game .actions .hand {
+    padding: 2px 0;
+  }
+
+  /* 手牌固定一排，多了左右滑；換行會把側欄撐到要上下捲 */
+  .game .actions .hand .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+  }
+
+  .game .actions .hand .count {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+  }
+
+  .game .actions .hand .chips button {
+    flex-shrink: 0;
+    min-width: 44px;
+    padding-inline: 5px;
+    white-space: nowrap;
+    font-size: 0.75rem;
   }
 
   .game .turn-status h1 {
@@ -794,6 +824,126 @@ button:disabled {
   }
 
   .chips.values .swatch {
+    display: none;
+  }
+}
+
+/* ── 演出：擲骰與大場面的字幕。浮在棋盤上方，不擋點擊 ── */
+.dice-show,
+.show-banner {
+  position: absolute;
+  z-index: 3;
+  inset: 8px 8px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.dice-show {
+  --die: 78px;
+}
+
+.die-view {
+  width: var(--die);
+  height: var(--die);
+  margin: 14px 0 8px;
+  perspective: 420px;
+  /* 稍微俯看、側看，停下時仍看得出是一顆骰子 */
+  transform: rotateX(-16deg) rotateY(-20deg);
+  transform-style: preserve-3d;
+}
+
+.die {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: var(--end);
+  animation: tumble var(--roll) cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.die-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #f4ead2;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #3a2a20;
+  color: #f4ead2;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  backface-visibility: hidden;
+}
+
+.die-face.shark {
+  color: #3a2a20;
+}
+
+.die-face svg {
+  width: 76%;
+}
+
+@keyframes tumble {
+  from {
+    transform: rotateX(-720deg) rotateY(-900deg);
+  }
+
+  to {
+    transform: var(--end);
+  }
+}
+
+.dice-caption,
+.show-banner p {
+  margin: 0;
+  max-width: 100%;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(244 234 210 / 94%);
+  box-shadow: 0 3px 8px rgb(58 42 32 / 30%);
+  color: #3a2a20;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dice-caption small {
+  display: block;
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .die {
+    animation: none;
+  }
+}
+
+/* 矮螢幕（手機橫放）骰子縮小，少擋一點棋盤 */
+@media (max-height: 500px) {
+  .dice-show {
+    --die: 54px;
+
+    gap: 4px;
+  }
+
+  .die-view {
+    margin: 10px 0 4px;
+  }
+
+  .die-face {
+    border-width: 2px;
+    font-size: 0.6875rem;
+  }
+}
+
+/* 小螢幕上看牌卡說明時先收起操作提示，讓側欄不用捲；標題列仍寫著現在要做什麼 */
+@media (orientation: landscape) and (max-height: 499px),
+  (orientation: portrait) and (max-width: 599px) {
+  .game .actions:has(.hand .hint) > .prompt {
     display: none;
   }
 }

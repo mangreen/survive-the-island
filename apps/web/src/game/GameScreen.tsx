@@ -18,8 +18,11 @@ import {
   type Subject,
 } from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
+import { DiceRoll } from './DiceRoll';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
+import { SHOW_TIMES, dieTimes, showFor, volcanoTimes, whirlpoolTimes } from './shows';
+import { useShow } from './useShow';
 
 const ignoreStats = () => {};
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
@@ -89,7 +92,7 @@ interface Props {
 
 export function GameScreen({ session, onLeave, onRestart }: Props) {
   const text = t.game;
-  const { view, actions, step, paused, fast } = useSyncExternalStore(
+  const { view, actions, step, events, paused, fast } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
   );
@@ -97,6 +100,8 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
   const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
+  // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
+  const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
 
   // 選擇只對當下這一步有效，盤面一變就作廢
   const [held, setHeld] = useState<{ step: number; selection: Selection }>({
@@ -124,7 +129,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const tap = useRef<(cell: CellKey) => void>(() => {});
   useEffect(() => {
     tap.current = (cell) => {
-      if (actions.length === 0) return;
+      if (busy || actions.length === 0) return;
       const result = tapCell(board, selection, cell);
       if (result.kind === 'submit') submit(result.action);
       else if (result.kind === 'select') select(result.selection);
@@ -137,8 +142,32 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     return () => scene?.onCellTap(null);
   }, [scene]);
 
-  const marks = actions.length > 0 ? marksFor(view, board, selection) : NO_MARKS;
+  const open = !busy && actions.length > 0;
+  const marks = open ? marksFor(view, board, selection) : NO_MARKS;
   const marksKey = JSON.stringify(marks);
+
+  // 大場面要在重排盤面之前開始，才拍得到被捲走的棋子
+  const played = useRef(0);
+  useEffect(() => {
+    if (!scene || !show || played.current === step) return;
+    played.current = step;
+    if (show.kind === 'dolphin') {
+      const { explorer, color, path } = show;
+      scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
+    } else if (show.kind === 'whirlpool') {
+      scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
+    } else if (show.kind === 'volcano') {
+      scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
+    }
+  }, [scene, show, showFast, step]);
+
+  // 只有被選到的東西做提示動作：選中的棋子，或正要沉掉的板塊
+  const acting: string[] = [];
+  if (open && board.selected && board.selected.kind !== 'cell') acting.push(board.selected.key);
+  if (open && selection.target && board.pending.some((a) => a.type === 'sinkTile')) {
+    acting.push(`tile:${selection.target}`);
+  }
+  const actingKey = acting.join(' ');
 
   // 只有盤面改變才重排棋子；暫停之類的操作不重建
   const layout = JSON.stringify(viewLayout(view));
@@ -152,6 +181,9 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   useEffect(() => {
     scene?.showMarks(JSON.parse(marksKey) as Marks);
   }, [scene, marksKey, layout]);
+  useEffect(() => {
+    scene?.perform(actingKey ? actingKey.split(' ') : []);
+  }, [scene, actingKey]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -185,7 +217,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const picking = board.selected !== null && board.selected.kind !== 'cell';
 
   // 有決定要按時，說明和按鈕放在同一張卡片；開始點棋盤後收起說明，讓出視野
-  const deciding = dockButtons.size > 0;
+  const deciding = open && dockButtons.size > 0;
   const chosenTool = board.tools.find((tool) => tool === selection.tool) ?? null;
   const cardMessage =
     deciding && !picking && !target
@@ -193,8 +225,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         ? text.cardChosen(text.cards[chosenTool].label, text.cards[chosenTool].effect)
         : promptText(view, actions)
       : null;
-  const playing =
-    view.phase.kind === 'turn' && view.phase.step === 'play' && actions.length > 0 && !picking;
+  const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
 
   // 重玩要再確認一次；確認期間電腦先停下
   const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
@@ -209,11 +240,19 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     setConfirming(null);
   };
 
+  // 結果卡可以先收起來看盤面（火山就在底下）
+  const [peeking, setPeeking] = useState(false);
+
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
-  const over = view.phase.kind === 'over' ? view.phase.result : null;
+  const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
+  const banner =
+    show && show.kind !== 'die' && busy ? text.show[show.kind](name(show.player)) : null;
+  const rolling = busy && show?.kind === 'die';
   const header = (
     <header className="turn-status">
-      <h1 role="status">{statusText(view, name)}</h1>
+      <h1 role="status">
+        {rolling ? text.status.roll(name(show.player)) : (banner ?? statusText(view, name))}
+      </h1>
       <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
     </header>
   );
@@ -223,7 +262,23 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
       <section className="stage">
         <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
-        {scene && chooser && (
+        {show?.kind === 'die' && (
+          <DiceRoll
+            key={step}
+            roller={name(show.player)}
+            die={show.die}
+            wasted={show.wasted}
+            rolling={busy}
+            rollMs={dieTimes(showFast).roll}
+            holdMs={dieTimes(showFast).hold}
+          />
+        )}
+        {banner && (
+          <div className="show-banner">
+            <p>{banner}</p>
+          </div>
+        )}
+        {open && scene && chooser && (
           <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
             {chooser.subjects.map((subject) => (
               <SubjectButton
@@ -241,7 +296,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             </button>
           </CellMenu>
         )}
-        {scene && !chooser && target && (
+        {open && scene && !chooser && target && (
           <CellMenu scene={scene} place={target} title={text.menuTitle}>
             {board.pending.map((action, i) => (
               <button key={i} type="button" className="primary" onClick={() => submit(action)}>
@@ -265,7 +320,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             </button>
           </CellMenu>
         )}
-        {(deciding || (picking && !target)) && (
+        {open && (deciding || (picking && !target)) && (
           <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
             {playing &&
               board.tools.map((tool) => (
@@ -303,19 +358,32 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             </button>
           </div>
         )}
-        {over && !confirming && (
+        {over && !confirming && peeking && (
+          <div className="dock">
+            <div className="dock-row">
+              <button type="button" className="primary" onClick={() => setPeeking(false)}>
+                {text.showResult}
+              </button>
+            </div>
+          </div>
+        )}
+        {over && !confirming && !peeking && (
           <div className="result">
+            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(name(show.player))}</p>}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             <ol>
               {over.standings.map((s) => (
                 <li key={s.player}>{text.standing(name(s.player), s.score, s.rescued)}</li>
               ))}
             </ol>
+            <button type="button" onClick={() => setPeeking(true)}>
+              {text.showBoard}
+            </button>
           </div>
         )}
       </section>
 
-      {actions.length > 0 ? (
+      {open ? (
         <ActionPanel
           header={header}
           showPrompt={cardMessage === null}
@@ -329,7 +397,13 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         <section className="actions" aria-label={text.actions}>
           {header}
           <p className="prompt">
-            {over ? text.status.over : text.waitingFor(name(playerToAct(view)!))}
+            {rolling
+              ? text.show.watchingDie
+              : busy
+                ? text.show.watching
+                : over
+                  ? text.status.over
+                  : text.waitingFor(name(playerToAct(view)!))}
           </p>
           <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
         </section>

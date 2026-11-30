@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CAMPS, CAMP_RADIUS, HEX_RADIUS, toWorld } from '../board/atlantis';
 import type { CellKey } from '@sti/rules';
+import { ISLE_TOP } from './isles';
 import { toHex } from './viewLayout';
 
 /** 提示框畫在哪裡：棋盤格，或「isle:編號」代表那座島的營地 */
@@ -35,6 +36,18 @@ export interface Marks {
   readonly focus: CellKey | null;
 }
 
+/**
+ * 框線貼著地面畫：蓋住草地、沙地、岩地和水面，樹、山、生物、船、人物再蓋過它。
+ */
+export const MARK_HEIGHT = {
+  /** 要高過生物腳下的水紋和泳者的浮圈（含海浪起伏），它們算水面 */
+  sea: 0.19,
+  /** 要高過營地周圍的草紙和石頭 */
+  isle: ISLE_TOP + 0.08,
+  /** 比板塊最上面那層紙高一點 */
+  aboveTile: 0.02,
+} as const;
+
 export const NO_MARKS: Marks = { subjects: [], targets: [], selected: null, focus: null };
 
 /** 尖角朝前後的六角形，和棋盤格同方向 */
@@ -48,8 +61,7 @@ const flat = (color: string, opacity: number) =>
     color,
     opacity,
     transparent: true,
-    // 提示要蓋在樹和山上面才看得到
-    depthTest: false,
+    // 照深度遮擋，立在地上的東西才會蓋在框線上面
     depthWrite: false,
   });
 
@@ -66,16 +78,23 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
       { geometry: ring(0, 0.81), material: flat(MARK_COLORS.choosable, 0.12) },
       ...choosable(),
     ],
-    selected: [{ geometry: ring(0.76, 0.97), material: flat(MARK_COLORS.selected, 1) }],
+    selected: [{ geometry: ring(0.8, 0.98), material: flat(MARK_COLORS.selected, 1) }],
     focus: [
       { geometry: ring(0, 0.76), material: flat(MARK_COLORS.target, 0.2) },
       { geometry: ring(0.76, 0.98), material: flat(MARK_COLORS.target, 1) },
     ],
   };
 
+  /** 每個框線原本擺在哪一格、哪裡 */
+  let placed: { mesh: THREE.InstancedMesh; index: number; place: Place; base: THREE.Matrix4 }[] =
+    [];
+  let tilted: ReadonlySet<Place> = new Set();
+
   function clear() {
     for (const child of group.children) (child as THREE.InstancedMesh).dispose();
     group.clear();
+    placed = [];
+    tilted = new Set();
   }
 
   return {
@@ -99,12 +118,25 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
             const size = isle === null ? 1 : CAMP_RADIUS / HEX_RADIUS;
             matrix.makeScale(size, 1, size).setPosition(x, heightOf(place), z);
             mesh.setMatrixAt(i, matrix);
+            placed.push({ mesh, index: i, place, base: matrix.clone() });
           });
           mesh.renderOrder = 20 + order;
           mesh.frustumCulled = false;
           group.add(mesh);
         }
       });
+    },
+    /** 晃動中的板塊，上面的框線跟著一起動；moves 是各格目前的位移 */
+    follow(moves: ReadonlyMap<Place, THREE.Matrix4>) {
+      if (moves.size === 0 && tilted.size === 0) return;
+      const matrix = new THREE.Matrix4();
+      for (const { mesh, index, place, base } of placed) {
+        const move = moves.get(place);
+        if (!move && !tilted.has(place)) continue;
+        mesh.setMatrixAt(index, move ? matrix.multiplyMatrices(move, base) : base);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      tilted = new Set(moves.keys());
     },
     dispose() {
       clear();
