@@ -100,7 +100,8 @@ export const zhTW = {
     actions: '你的操作',
     waitingFor: (name: string) => `等${name}行動…`,
     prompts: {
-      placeExplorers: '選一個分值，點亮起的板塊，再按確認。放下後就不能再看分值。',
+      placeExplorers: (total: number) =>
+        `還有 ${total} 個要放：選分值，點亮起的板塊，再確認。放下後看不到分值。`,
       placeBoats: '點一個亮起的海格，再按確認放船。',
       play: '可以打一張手牌：從「你的手牌」選亮著的牌，再選棋子和目的地。',
       playNothing: '你手上的牌現在都不能打（點牌看原因）。按「繼續」開始移動。',
@@ -157,7 +158,7 @@ export const zhTW = {
       creature: '確認移過去',
     },
     subjects: {
-      value: (value: number) => `分值 ${value}`,
+      value: (value: number, left: number) => `分值 ${value}・剩 ${left}`,
       explorer: (n: number, place: string) => `人物 ${n}（${place}）`,
       boat: (n: number, crew: number) => `船 ${n}（${crew} 人）`,
       creature: (name: string, n: number) => `${name} ${n}`,
@@ -170,6 +171,10 @@ export const zhTW = {
       at > 0 ? `目標 ${at}／${total}` : `有 ${total} 個位置可選`,
     cancel: '取消選擇',
     chooser: '這一格要選哪一個？',
+    menuTitle: '要在這裡做什麼？',
+    switchTo: '改選 ',
+    decisions: '現在可以按的按鈕',
+    pickFromList: (n: number) => `用清單選棋子（${n}）`,
     boarders: (names: string) => `上船：${names}`,
     you: '你',
     rescued: (n: number) => `上岸 ${n}`,

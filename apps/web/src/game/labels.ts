@@ -10,8 +10,11 @@ export function subjectLabel(view: PlayerView, subject: Subject, all: readonly S
   const number =
     all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
   switch (subject.kind) {
-    case 'value':
-      return text.value(subject.value);
+    case 'value': {
+      const supply = view.unplaced.find((entry) => entry.color === subject.color);
+      const left = supply?.values.filter((value) => value === subject.value).length ?? 0;
+      return text.value(subject.value, left);
+    }
     case 'explorer': {
       const { at } = view.explorers.find((e) => e.id === subject.id)!;
       const places = t.game.places;
@@ -100,7 +103,11 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
   const text = t.game.prompts;
   const { phase } = view;
   if (phase.kind === 'over') return '';
-  if (phase.kind !== 'turn') return text[phase.kind];
+  if (phase.kind === 'placeExplorers') {
+    const total = view.unplaced.reduce((sum, entry) => sum + entry.values.length, 0);
+    return text.placeExplorers(total);
+  }
+  if (phase.kind === 'placeBoats') return text.placeBoats;
   const has = (type: Action['type']) => actions.some((a) => a.type === type);
   switch (phase.step) {
     case 'creature':

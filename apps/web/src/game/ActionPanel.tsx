@@ -3,9 +3,8 @@ import { t } from '../i18n';
 import { PLAYER_COLORS } from '../paper/palette';
 import { isleOfPlace } from '../scene/marks';
 import { NOTHING, nextTarget, type Board, type Selection, type Subject } from './choices';
-import type { NameOf } from './describe';
 import { HandRow } from './HandRow';
-import { buttonLabel, confirmLabel, promptText, subjectColor, subjectLabel } from './labels';
+import { promptText, subjectColor, subjectLabel } from './labels';
 
 interface Props {
   readonly view: PlayerView;
@@ -13,8 +12,6 @@ interface Props {
   readonly board: Board;
   readonly selection: Selection;
   readonly onSelect: (selection: Selection) => void;
-  readonly onSubmit: (action: Action) => void;
-  readonly name: NameOf;
 }
 
 export function SubjectButton(props: {
@@ -23,48 +20,51 @@ export function SubjectButton(props: {
   all: readonly Subject[];
   pressed: boolean;
   onClick: () => void;
+  prefix?: string;
 }) {
   const color = subjectColor(props.view, props.subject);
   return (
     <button type="button" aria-pressed={props.pressed} onClick={props.onClick}>
+      {props.prefix}
       {color !== null && <span className="swatch" style={{ background: PLAYER_COLORS[color] }} />}
       {subjectLabel(props.view, props.subject, props.all)}
     </button>
   );
 }
 
-export function ActionPanel(props: Props) {
-  const { view, actions, board, selection, onSelect, onSubmit, name } = props;
+/** 側欄或底部面板：提示、手牌、分值，以及不點棋盤時的替代操作。決定按鈕都在棋盤上 */
+export function ActionPanel({ view, actions, board, selection, onSelect }: Props) {
   const text = t.game;
+  const { selected, targets } = board;
   const pieces = board.subjects.filter((s) => s.kind !== 'cell');
-  const { selected, targets, pending } = board;
+  const placing = pieces.some((s) => s.kind === 'value');
   const at = selection.target === null ? 0 : targets.indexOf(selection.target) + 1;
-  const canDefend = actions.some((a) => a.type === 'defend');
+
+  const chips = pieces.map((subject) => (
+    <SubjectButton
+      key={subject.key}
+      view={view}
+      subject={subject}
+      all={board.subjects}
+      pressed={selected?.key === subject.key}
+      onClick={() => onSelect({ tool: selection.tool, subject: subject.key, target: null })}
+    />
+  ));
 
   return (
     <section className="actions" aria-label={text.actions}>
       <p className="prompt">{promptText(view, actions)}</p>
 
-      <HandRow
-        view={view}
-        usable={board.tools}
-        chosen={board.tools.find((tool) => tool === selection.tool) ?? null}
-        onChoose={(tool) => onSelect({ ...NOTHING, tool })}
-      />
-
-      {pieces.length > 0 && (
-        <div className="chips">
-          {pieces.map((subject) => (
-            <SubjectButton
-              key={subject.key}
-              view={view}
-              subject={subject}
-              all={board.subjects}
-              pressed={selected?.key === subject.key}
-              onClick={() => onSelect({ tool: selection.tool, subject: subject.key, target: null })}
-            />
-          ))}
-        </div>
+      {placing ? (
+        // 放人物的階段還不會有手牌，位置讓給分值按鈕
+        <div className="chips wrap values">{chips}</div>
+      ) : (
+        <HandRow
+          view={view}
+          usable={board.tools}
+          chosen={board.tools.find((tool) => tool === selection.tool) ?? null}
+          onChoose={(tool) => onSelect({ ...NOTHING, tool })}
+        />
       )}
 
       {selected && targets.length > 0 && (
@@ -88,37 +88,15 @@ export function ActionPanel(props: Props) {
           >
             ▶
           </button>
-          {targets
-            .filter((target) => isleOfPlace(target) !== null && target !== selection.target)
-            .map((target) => (
-              <button
-                key={target}
-                type="button"
-                onClick={() => onSelect({ tool: selection.tool, subject: selected.key, target })}
-              >
-                {text.safeTarget}
-              </button>
-            ))}
         </div>
       )}
 
-      <div className="chips decide">
-        {pending.map((action, i) => (
-          <button key={i} type="button" className="primary" onClick={() => onSubmit(action)}>
-            {confirmLabel(action)}
-          </button>
-        ))}
-        {selection.subject !== null && pieces.length > 0 && (
-          <button type="button" onClick={() => onSelect({ ...NOTHING, tool: selection.tool })}>
-            {text.cancel}
-          </button>
-        )}
-        {board.buttons.map((action, i) => (
-          <button key={i} type="button" onClick={() => onSubmit(action)}>
-            {buttonLabel(view, action, name, { canDefend, canPlay: board.tools.length > 0 })}
-          </button>
-        ))}
-      </div>
+      {!placing && pieces.length > 0 && (
+        <details className="piece-list">
+          <summary>{text.pickFromList(pieces.length)}</summary>
+          <div className="chips wrap">{chips}</div>
+        </details>
+      )}
     </section>
   );
 }

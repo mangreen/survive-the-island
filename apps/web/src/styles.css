@@ -465,8 +465,7 @@ button:disabled {
   padding-bottom: 2px;
 }
 
-.chips button,
-.chooser button {
+.chips button {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -502,34 +501,95 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* 確認和其他決定用換行，不能藏在橫向捲動裡 */
-.chips.decide {
+.chips.wrap {
   flex-wrap: wrap;
   overflow-x: visible;
 }
 
-.chips.decide button {
-  white-space: normal;
+.chips.wrap.values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
 }
 
-.chooser {
+.chips.values button {
+  padding-inline: 4px;
+}
+
+.piece-list {
+  flex-shrink: 0;
+}
+
+.piece-list summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.popup,
+.dock {
   position: absolute;
-  inset: auto 8px 8px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 6px;
-  max-width: 420px;
-  margin: 0 auto;
-  padding: 8px 10px;
+  overflow-y: auto;
+}
+
+.popup {
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 6px 8px 8px;
+  align-content: start;
   background: var(--paper);
   border: 2px solid var(--ink);
   border-radius: 10px;
+  box-shadow: 3px 4px 0 rgb(58 42 32 / 28%);
 }
 
-.chooser p {
+.popup p {
   flex-basis: 100%;
   margin: 0;
+  font-size: 0.875rem;
   font-weight: 700;
+  text-align: center;
+}
+
+/* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
+.dock {
+  z-index: 2;
+  inset: auto 8px 8px;
+  max-height: 45%;
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+.dock p {
+  flex-basis: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  text-align: center;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.popup button,
+.dock button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.dock button {
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 35%);
 }
 
 .swatch {
@@ -605,5 +665,43 @@ button:disabled {
     grid-template-columns: 1fr 1fr;
     gap: 4px;
     padding: 6px 8px;
+  }
+}
+
+/* 手機橫向很矮：控制鈕排成一列、玩家欄收緊，把高度讓給操作區 */
+@media (orientation: landscape) and (max-height: 499px) {
+  .game .controls {
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .game .controls button {
+    padding-inline: 2px;
+    font-size: 0.8125rem;
+  }
+
+  .game .players {
+    gap: 2px 4px;
+  }
+
+  .game .players li {
+    padding-block: 0;
+  }
+
+  .game .actions p {
+    font-size: 0.8125rem;
+  }
+
+  .game .actions .chips.wrap.values {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .game .actions .chips.values button {
+    padding-inline: 0;
+    font-size: 0.75rem;
+  }
+
+  .chips.values .swatch {
+    display: none;
   }
 }

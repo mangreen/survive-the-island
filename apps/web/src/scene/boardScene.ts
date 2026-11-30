@@ -32,6 +32,7 @@ import { ISLE_TOP, safeIsles } from './isles';
 import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
 import { createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
 import { createTapTracker } from './tap';
+import { toHex } from './viewLayout';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -58,6 +59,14 @@ export interface RenderInfo {
   readonly devicePixelRatio: number;
 }
 
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+  /** canvas 目前的大小 */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface BoardScene {
   setQuality(quality: Quality): void;
   /** 效能原型的示範擺法 */
@@ -69,6 +78,12 @@ export interface BoardScene {
   setGrid(visible: boolean): void;
   setMotion(enabled: boolean): void;
   resetView(): void;
+  /** 取景時畫面下方要空出多少 CSS px 給浮在上面的按鈕 */
+  reserveBottom(pixels: number): void;
+  /** 某一格或營地現在在畫面上的位置（相對 canvas 左上角，CSS px） */
+  screenPoint(place: string): ScreenPoint;
+  /** 鏡頭或畫面大小改變時呼叫；回傳取消訂閱 */
+  onViewChange(listener: () => void): () => void;
   /** 先暖機再取樣。分頁被隱藏會讓結果失真，此時 reject。 */
   measure(warmupMs: number, sampleMs: number): Promise<RenderStats>;
   info(): RenderInfo;
@@ -199,10 +214,9 @@ export function createBoardScene(
   }
 
   const tileHeights = new Map<string, number>();
-  const markLayer = createMarkLayer(
-    (place) =>
-      tileHeights.get(place) ?? (isleOfPlace(place) === null ? SEA_MARK_Y : ISLE_TOP + 0.08),
-  );
+  const markHeight = (place: string) =>
+    tileHeights.get(place) ?? (isleOfPlace(place) === null ? SEA_MARK_Y : ISLE_TOP + 0.08);
+  const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
 
   function showLayout(layout: BoardLayout) {
@@ -261,11 +275,18 @@ export function createBoardScene(
     clamped.z = THREE.MathUtils.clamp(clamped.z, -10, 10);
     camera.position.add(clamped.clone().sub(controls.target));
     controls.target.copy(clamped);
+    viewChanged();
   });
 
   let quality: Quality = 'high';
   let width = 1;
   let height = 1;
+
+  let bottomReserve = 0;
+  const viewListeners = new Set<() => void>();
+  const viewChanged = () => {
+    for (const listener of viewListeners) listener();
+  };
 
   function resetView() {
     camera.aspect = width / height;
@@ -277,11 +298,13 @@ export function createBoardScene(
       [...BOARD_POINTS, ...CAMP_POINTS],
       elevation,
       margin,
+      Math.min(0.3, bottomReserve / height),
     );
     controls.target.copy(target);
     controls.minDistance = distance * 0.3;
     controls.maxDistance = distance * 1.15;
     controls.update();
+    viewChanged();
   }
 
   function applySurfaceDetail() {
@@ -397,6 +420,27 @@ export function createBoardScene(
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,
     showMarks: markLayer.show,
+    reserveBottom(pixels) {
+      if (pixels === bottomReserve) return;
+      bottomReserve = pixels;
+      resetView();
+    },
+    screenPoint(place) {
+      const isle = isleOfPlace(place);
+      const { x, z } = isle === null ? toWorld(toHex(place)) : CAMPS[isle]!;
+      camera.updateMatrixWorld();
+      const point = new THREE.Vector3(x, markHeight(place), z).project(camera);
+      return {
+        x: ((point.x + 1) / 2) * width,
+        y: ((1 - point.y) / 2) * height,
+        width,
+        height,
+      };
+    },
+    onViewChange(listener) {
+      viewListeners.add(listener);
+      return () => void viewListeners.delete(listener);
+    },
     onCellTap(handler) {
       tapHandler = handler;
     },
