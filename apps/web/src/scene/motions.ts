@@ -7,6 +7,9 @@ export interface Sway {
   readonly lift: number;
 }
 
+/** 海上棋子隨海浪起伏的幅度 */
+export const SEA_BOB = 0.035;
+
 export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'still';
 
 /** 整個棋子一起動的部分 */

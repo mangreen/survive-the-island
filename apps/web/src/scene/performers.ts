@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { PLAYER_COLORS } from '../paper/palette';
 import { dolphin, explorer, serpent, shark, splash, whale, type Habitat } from '../paper/pieces';
-import { dolphinPose, frameAt, sway, type DolphinTimes, type SwayKind } from './motions';
+import { SEA_BOB, dolphinPose, frameAt, sway, type DolphinTimes, type SwayKind } from './motions';
 
 /** 畫面上的一個棋子或板塊，記得自己是誰 */
 export interface Actor {
@@ -75,7 +75,8 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
   land: 'hop',
   sea: 'float',
   serpent: 'still',
-  shark: 'hop',
+  // 生物不往上抬：腳下的水紋要一直留在框線下面
+  shark: 'still',
   whale: 'still',
   still: 'still',
 };
@@ -154,6 +155,8 @@ export function createPerformers(
 
   const matrix = new THREE.Matrix4();
   const step = new THREE.Matrix4();
+  /** 這一格畫面裡晃動中的板塊，鍵是格子 */
+  const tileMoves = new Map<string, THREE.Matrix4>();
   const euler = new THREE.Euler();
 
   interface Riding extends Ride {
@@ -256,8 +259,12 @@ export function createPerformers(
       group.add(body, rider, water);
       riding = { ...next, dolphin: body, rider, water, started: null };
     },
-    /** 在海浪起伏算完之後呼叫；motion 關掉時全部停在原位 */
-    update(seconds: number, motion: boolean) {
+    /**
+     * 在海浪起伏算完之後呼叫；motion 關掉時全部停在原位。
+     * 回傳晃動中板塊的位移，鋪在上面的框線要跟著動。
+     */
+    update(seconds: number, motion: boolean): ReadonlyMap<string, THREE.Matrix4> {
+      tileMoves.clear();
       if (!motion) {
         endRide();
         for (const { actor, stand } of roles) {
@@ -266,11 +273,11 @@ export function createPerformers(
           actor.mesh.instanceMatrix.needsUpdate = true;
         }
         hide(null);
-        return;
+        return tileMoves;
       }
       for (const { actor, pivot, motion: kind, stand } of roles) {
         const { roll, pitch, lift } = sway(kind, seconds);
-        const wave = actor.bob === undefined ? 0 : Math.sin(seconds * 1.6 + actor.bob) * 0.035;
+        const wave = actor.bob === undefined ? 0 : Math.sin(seconds * 1.6 + actor.bob) * SEA_BOB;
         // 繞著中心傾斜，再抬高
         matrix.makeTranslation(pivot.x, pivot.y + lift + wave, pivot.z);
         matrix.multiply(step.makeRotationFromEuler(euler.set(pitch, 0, roll)));
@@ -278,6 +285,9 @@ export function createPerformers(
         if (stand && actor.kind !== 'land')
           matrix.multiply(step.makeScale(CLOSE_UP, CLOSE_UP, CLOSE_UP));
         matrix.multiply(step.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+        if (actor.kind === 'tile' && actor.key !== undefined) {
+          tileMoves.set(actor.key.slice('tile:'.length), matrix.clone());
+        }
         matrix.multiply(actor.base);
         if (stand) {
           stand.mesh.visible = true;
@@ -294,6 +304,7 @@ export function createPerformers(
         actor.mesh.instanceMatrix.needsUpdate = true;
       }
       hide(animateRide(seconds));
+      return tileMoves;
     },
     dispose() {
       for (const frames of cache.values()) {

@@ -23,7 +23,7 @@ import {
   whale,
 } from '../paper/pieces';
 import { createRng } from '../paper/random';
-import type { DolphinTimes, VolcanoTimes, WhirlpoolTimes } from './motions';
+import { SEA_BOB, type DolphinTimes, type VolcanoTimes, type WhirlpoolTimes } from './motions';
 import { createSpectacles, type Ghost } from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
@@ -33,7 +33,7 @@ import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
 import { ISLE_TOP, safeIsles } from './isles';
 import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
-import { createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
+import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
 import { createTapTracker } from './tap';
 import { toHex } from './viewLayout';
 
@@ -114,7 +114,6 @@ interface Floating {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-const SEA_MARK_Y = 0.06;
 /** 點擊位置換算成格子時用的高度，約是板塊表面 */
 const TAP_PLANE = new THREE.Plane(UP, -0.2);
 
@@ -261,14 +260,14 @@ export function createBoardScene(
 
   const tileHeights = new Map<string, number>();
   const markHeight = (place: string) =>
-    tileHeights.get(place) ?? (isleOfPlace(place) === null ? SEA_MARK_Y : ISLE_TOP + 0.08);
+    tileHeights.get(place) ?? (isleOfPlace(place) === null ? MARK_HEIGHT.sea : MARK_HEIGHT.isle);
   const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
 
   function showLayout(layout: BoardLayout) {
     tileHeights.clear();
     for (const { hex, terrain } of layout.tiles) {
-      tileHeights.set(hexKey(hex), TILE_TOP[terrain] + 0.02);
+      tileHeights.set(hexKey(hex), TILE_TOP[terrain] + MARK_HEIGHT.aboveTile);
     }
     for (const child of pieces.children) (child as THREE.InstancedMesh).dispose();
     pieces.clear();
@@ -416,7 +415,7 @@ export function createBoardScene(
       bases.forEach((base, i) => {
         const phase = phases[i];
         if (phase === undefined) return;
-        const offset = motion ? Math.sin(seconds * 1.6 + phase) * 0.035 : 0;
+        const offset = motion ? Math.sin(seconds * 1.6 + phase) * SEA_BOB : 0;
         bob.makeTranslation(0, offset, 0);
         mesh.setMatrixAt(i, moved.multiplyMatrices(bob, base));
       });
@@ -435,7 +434,7 @@ export function createBoardScene(
     const elapsed = last ? now - last : 0;
     last = now;
     animate(now / 1000);
-    performers.update(now / 1000, motion);
+    markLayer.follow(performers.update(now / 1000, motion));
     spectacles.update(now / 1000, motion);
     controls.update();
     renderer.info.reset();

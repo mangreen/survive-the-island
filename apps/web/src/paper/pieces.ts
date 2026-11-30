@@ -249,7 +249,7 @@ function cutAtWater(points: readonly Point[]): Point[] {
 }
 
 /** 浮圈：和陸上底座一樣的奶油色細圈，中間是水 */
-function floatRing(): THREE.BufferGeometry {
+export function floatRing(): THREE.BufferGeometry {
   const ring = slab(ellipse(0, 0, 0.26, 0.26, 16), PALETTE.cream, 0, 0.025, PALETTE.ink);
   const water = slab(ellipse(0, 0, 0.22, 0.22, 16), PALETTE.seaLight, 0.025, 0.012);
   return merge([ring, textured(water, 'water')]);
