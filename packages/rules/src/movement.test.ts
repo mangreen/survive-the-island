@@ -70,7 +70,7 @@ describe('回合', () => {
   it('TURN-5：自己沒有人在棋盤上時跳過移動', () => {
     const state = scenario({
       explorers: [
-        [0, { kind: 'safe' }],
+        [0, { kind: 'safe', isle: 0 }],
         [0, { kind: 'lost' }],
         [1, onTile(LAND)],
       ],
@@ -360,16 +360,31 @@ describe('安全島', () => {
       move(0, toSafe),
     );
     if (!result.ok) throw new Error(result.reason);
-    expect(where(result.state, 0)).toEqual({ kind: 'safe' });
+    const isle = SAFE_ISLES.findIndex((pair) => pair.map(hexKey).includes(LANDING));
+    expect(where(result.state, 0)).toEqual({ kind: 'safe', isle });
     expect(result.state.boats).toEqual([{ id: 0, cell: LANDING }]);
     expect(turn(result.state).movesLeft).toBe(2);
-    expect(result.events).toContainEqual({ type: 'explorerRescued', cause: 'move', explorerId: 0 });
+    expect(result.events).toContainEqual({
+      type: 'explorerRescued',
+      cause: 'move',
+      explorerId: 0,
+      isle,
+    });
   });
 
   it('MOVE-15：上岸格的泳者可以上安全島，算那一次移動', () => {
     const state = scenario({ explorers: [[0, inSea(LANDING)]] });
-    expect(where(act(state, move(0, toSafe)), 0)).toEqual({ kind: 'safe' });
+    expect(where(act(state, move(0, toSafe)), 0)).toMatchObject({ kind: 'safe' });
   });
+
+  // 回歸：曾經只記「已獲救」，畫面只好猜是哪座島
+  it.each(SAFE_ISLES.flatMap((pair, isle) => pair.map((hex) => [isle, hexKey(hex)] as const)))(
+    '從 %i 號島的上岸格 %s 上去，記下的就是那座島',
+    (isle, cell) => {
+      const state = scenario({ explorers: [[0, inSea(cell)]] });
+      expect(where(act(state, move(0, toSafe)), 0)).toEqual({ kind: 'safe', isle });
+    },
+  );
 
   it('不在上岸格不能上安全島；在陸上也不行', () => {
     const state = scenario({

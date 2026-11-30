@@ -75,13 +75,14 @@ export type ExplorerAt =
   /** 泳者 */
   | { readonly kind: 'sea'; readonly cell: CellKey }
   | { readonly kind: 'boat'; readonly boat: number }
-  /** 已上安全島 */
-  | { readonly kind: 'safe' }
+  /** 已上安全島；isle 是 SAFE_ISLES 的編號 */
+  | { readonly kind: 'safe'; readonly isle: number }
   /** 離場 */
   | { readonly kind: 'lost' };
 
-/** 人物能主動移動到的地方 */
-export type Destination = Exclude<ExplorerAt, { readonly kind: 'lost' }>;
+/** 人物能主動移動到的地方；上哪座島由出發的格子決定，不用指定 */
+export type Destination =
+  Exclude<ExplorerAt, { readonly kind: 'lost' | 'safe' }> | { readonly kind: 'safe' };
 
 export interface Explorer {
   readonly id: number;
@@ -287,7 +288,12 @@ export type GameEvent =
       readonly explorerId: number;
       readonly cell: CellKey;
     }
-  | { readonly type: 'explorerRescued'; readonly cause: 'move'; readonly explorerId: number }
+  | {
+      readonly type: 'explorerRescued';
+      readonly cause: 'move';
+      readonly explorerId: number;
+      readonly isle: number;
+    }
   | {
       readonly type: 'moveEnded';
       readonly cause: Extract<Cause, 'player' | 'move'>;

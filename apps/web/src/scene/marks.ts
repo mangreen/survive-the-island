@@ -1,8 +1,17 @@
 /** 棋盤上的提示框：可以選的棋子、可以去的格子、目前指到哪。 */
 import * as THREE from 'three';
-import { HEX_RADIUS, toWorld } from '../board/atlantis';
+import { CAMPS, CAMP_RADIUS, HEX_RADIUS, toWorld } from '../board/atlantis';
 import type { CellKey } from '@sti/rules';
 import { toHex } from './viewLayout';
+
+/** 提示框畫在哪裡：棋盤格，或「isle:編號」代表那座島的營地 */
+export type Place = CellKey;
+
+export const islePlace = (isle: number): Place => `isle:${isle}`;
+
+/** 是營地就回傳島的編號 */
+export const isleOfPlace = (place: Place): number | null =>
+  place.startsWith('isle:') ? Number(place.slice(5)) : null;
 
 export interface Marks {
   /** 有可以選的棋子 */
@@ -68,9 +77,12 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
         if (cells[kind].length === 0) return;
         for (const { geometry, material } of styles[kind]) {
           const mesh = new THREE.InstancedMesh(geometry, material, cells[kind].length);
-          cells[kind].forEach((cell, i) => {
-            const { x, z } = toWorld(toHex(cell));
-            mesh.setMatrixAt(i, matrix.makeTranslation(x, heightOf(cell), z));
+          cells[kind].forEach((place, i) => {
+            const isle = isleOfPlace(place);
+            const { x, z } = isle === null ? toWorld(toHex(place)) : CAMPS[isle]!;
+            const size = isle === null ? 1 : CAMP_RADIUS / HEX_RADIUS;
+            matrix.makeScale(size, 1, size).setPosition(x, heightOf(place), z);
+            mesh.setMatrixAt(i, matrix);
           });
           mesh.renderOrder = 20 + order;
           mesh.frustumCulled = false;

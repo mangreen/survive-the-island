@@ -475,6 +475,27 @@ button:disabled {
   white-space: nowrap;
 }
 
+.hand .chips {
+  align-items: center;
+}
+
+.chips button.card {
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 var(--paper-shade);
+}
+
+/* 現在不能打的牌：虛線框，但仍可點開看原因 */
+.chips button.card.idle {
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--ink-soft);
+}
+
+.chips button.card[aria-pressed='true'] {
+  color: var(--paper);
+}
+
 .chips .count {
   align-self: center;
   font-size: 0.8125rem;

@@ -1,8 +1,10 @@
 import type { Action, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 import { PLAYER_COLORS } from '../paper/palette';
+import { isleOfPlace } from '../scene/marks';
 import { NOTHING, nextTarget, type Board, type Selection, type Subject } from './choices';
 import type { NameOf } from './describe';
+import { HandRow } from './HandRow';
 import { buttonLabel, confirmLabel, promptText, subjectColor, subjectLabel } from './labels';
 
 interface Props {
@@ -38,30 +40,17 @@ export function ActionPanel(props: Props) {
   const { selected, targets, pending } = board;
   const at = selection.target === null ? 0 : targets.indexOf(selection.target) + 1;
   const canDefend = actions.some((a) => a.type === 'defend');
-  const chosen = board.tools.find((tool) => tool === selection.tool);
 
   return (
     <section className="actions" aria-label={text.actions}>
       <p className="prompt">{promptText(view, actions)}</p>
 
-      {board.tools.length > 0 && (
-        <div className="chips">
-          <button type="button" aria-pressed={!chosen} onClick={() => onSelect(NOTHING)}>
-            {text.noTool}
-          </button>
-          {board.tools.map((tool) => (
-            <button
-              key={tool}
-              type="button"
-              aria-pressed={chosen === tool}
-              onClick={() => onSelect({ ...NOTHING, tool })}
-            >
-              {text.tools[tool].label}
-            </button>
-          ))}
-        </div>
-      )}
-      {chosen && <p className="hint">{text.tools[chosen].effect}</p>}
+      <HandRow
+        view={view}
+        usable={board.tools}
+        chosen={board.tools.find((tool) => tool === selection.tool) ?? null}
+        onChoose={(tool) => onSelect({ ...NOTHING, tool })}
+      />
 
       {pieces.length > 0 && (
         <div className="chips">
@@ -88,7 +77,9 @@ export function ActionPanel(props: Props) {
             ◀
           </button>
           <span className="count" aria-live="polite">
-            {selection.target === 'safe' ? text.safeTarget : text.targetCount(at, targets.length)}
+            {selection.target && isleOfPlace(selection.target) !== null
+              ? text.safeTarget
+              : text.targetCount(at, targets.length)}
           </span>
           <button
             type="button"
@@ -97,23 +88,24 @@ export function ActionPanel(props: Props) {
           >
             ▶
           </button>
-          {targets.includes('safe') && selection.target !== 'safe' && (
-            <button
-              type="button"
-              onClick={() =>
-                onSelect({ tool: selection.tool, subject: selected.key, target: 'safe' })
-              }
-            >
-              {text.safeTarget}
-            </button>
-          )}
+          {targets
+            .filter((target) => isleOfPlace(target) !== null && target !== selection.target)
+            .map((target) => (
+              <button
+                key={target}
+                type="button"
+                onClick={() => onSelect({ tool: selection.tool, subject: selected.key, target })}
+              >
+                {text.safeTarget}
+              </button>
+            ))}
         </div>
       )}
 
       <div className="chips decide">
         {pending.map((action, i) => (
           <button key={i} type="button" className="primary" onClick={() => onSubmit(action)}>
-            {confirmLabel(action, selection.target!)}
+            {confirmLabel(action)}
           </button>
         ))}
         {selection.subject !== null && pieces.length > 0 && (
@@ -123,7 +115,7 @@ export function ActionPanel(props: Props) {
         )}
         {board.buttons.map((action, i) => (
           <button key={i} type="button" onClick={() => onSubmit(action)}>
-            {buttonLabel(view, action, name, canDefend)}
+            {buttonLabel(view, action, name, { canDefend, canPlay: board.tools.length > 0 })}
           </button>
         ))}
       </div>

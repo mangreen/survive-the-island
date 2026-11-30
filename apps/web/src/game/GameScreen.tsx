@@ -7,6 +7,7 @@ import type { BoardScene } from '../scene/boardScene';
 import { NO_MARKS, type Marks } from '../scene/marks';
 import { viewLayout } from '../scene/viewLayout';
 import { ActionPanel, SubjectButton } from './ActionPanel';
+import { HandRow } from './HandRow';
 import {
   NOTHING,
   boardChoices,
@@ -22,8 +23,8 @@ const ignoreStats = () => {};
 
 /** 棋盤上要亮起來的格子 */
 function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
-  const cells = (list: readonly (CellKey | null | 'safe')[]) => [
-    ...new Set(list.filter((cell): cell is CellKey => cell !== null && cell !== 'safe')),
+  const cells = (list: readonly (CellKey | null)[]) => [
+    ...new Set(list.filter((cell): cell is CellKey => cell !== null)),
   ];
   const { phase } = view;
   // 防禦和上船的詢問要指出是哪一格
@@ -32,7 +33,7 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   if (phase.kind === 'turn' && phase.step === 'board') {
     asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
   }
-  const picked = selection.target !== 'safe' && board.pending.length > 0 ? selection.target : null;
+  const picked = board.pending.length > 0 ? selection.target : null;
   return {
     subjects: board.selected ? [] : cells(board.subjects.map((s) => s.cell)),
     targets: cells(board.targets),
@@ -202,6 +203,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
           <p className="prompt">
             {over ? text.status.over : text.waitingFor(name(playerToAct(view)!))}
           </p>
+          <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
         </section>
       )}
 

@@ -1,7 +1,7 @@
 /** 操作面板上每個選項的文字。 */
-import type { Action, PlayerView } from '@sti/rules';
+import type { Action, HandKind, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
-import type { Subject, Target } from './choices';
+import type { Subject } from './choices';
 import type { NameOf } from './describe';
 
 /** 棋子在清單裡的名字；同類的依清單順序編號 */
@@ -41,11 +41,11 @@ export function subjectColor(view: PlayerView, subject: Subject): number | null 
   return view.explorers.find((e) => e.id === subject.id)!.color;
 }
 
-export function confirmLabel(action: Action, target: Target): string {
+export function confirmLabel(action: Action): string {
   const text = t.game.confirm;
   switch (action.type) {
     case 'moveExplorer':
-      if (target === 'safe') return text.rescue;
+      if (action.to.kind === 'safe') return text.rescue;
       return action.to.kind === 'boat'
         ? text.board
         : action.to.kind === 'sea'
@@ -66,11 +66,24 @@ export function confirmLabel(action: Action, target: Target): string {
   }
 }
 
+/** 這張手牌現在能不能打；不能的話說明原因 */
+export function cardStatus(view: PlayerView, card: HandKind, usable: boolean): string {
+  const text = t.game.cardStatus;
+  if (usable) return text.usable;
+  if (card === 'sharkDefense' || card === 'whaleDefense') return text[card];
+  const { phase } = view;
+  const myPlay = phase.kind === 'turn' && phase.step === 'play' && phase.player === view.you;
+  if (!myPlay) return text.notNow;
+  if (card === 'dolphin') return text.noSwimmer;
+  if (card === 'boatMove') return text.noBoat;
+  return text.noDive;
+}
+
 export function buttonLabel(
   view: PlayerView,
   action: Action,
   name: NameOf,
-  canDefend: boolean,
+  { canDefend, canPlay }: { canDefend: boolean; canPlay: boolean },
 ): string {
   if (action.type === 'chooseBoarders') {
     const owners = action.explorers.map((id) =>
@@ -79,6 +92,7 @@ export function buttonLabel(
     return t.game.boarders(owners.join('、'));
   }
   if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
+  if (action.type === 'skipPlay' && !canPlay) return t.game.buttons.carryOn;
   return t.game.buttons[action.type as keyof typeof t.game.buttons];
 }
 
@@ -97,6 +111,8 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
       return (has('defend') ? text.defend : text.defendNoTile)(t.game.creatures[phase.die]);
     case 'sink':
       return has('sinkRandom') ? text.sinkNature : text.sink;
+    case 'play':
+      return actions.length > 1 ? text.play : text.playNothing;
     default:
       return text[phase.step];
   }

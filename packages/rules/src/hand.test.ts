@@ -83,7 +83,7 @@ describe('打手牌步驟', () => {
 
   it('TURN-5：自己沒有人在棋盤上，打完或略過後直接拆地形', () => {
     const state = holding(['sharkDive'], {
-      explorers: [[0, { kind: 'safe' }]],
+      explorers: [[0, { kind: 'safe', isle: 0 }]],
       sharks: [FAR],
     });
     expect(turn(act(state, skip)).step).toBe('sink');

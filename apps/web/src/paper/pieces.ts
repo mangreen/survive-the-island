@@ -303,6 +303,69 @@ function swimmer(color: string): THREE.BufferGeometry {
   return merge([floatRing(), front, leaning, chestWave()]);
 }
 
+/** 坐在營火旁的人：坐在一截木頭上，腿伸向前 */
+function sitter(color: string): THREE.BufferGeometry {
+  const seat = slab(ellipse(0, -0.04, 0.2, 0.13, 10), PALETTE.woodDark, 0, 0.09);
+  const torso = cross(
+    [
+      [-0.13, 0.09],
+      [0.13, 0.09],
+      [0.16, 0.2],
+      [0.09, 0.34],
+      [-0.09, 0.34],
+      [-0.16, 0.2],
+    ],
+    color,
+    0.05,
+  );
+  const legs = [-0.08, 0.08].map((x) => {
+    const leg = slab(
+      [
+        [x - 0.045, 0.02],
+        [x + 0.045, 0.02],
+        [x + 0.055, 0.25],
+        [x - 0.055, 0.25],
+      ],
+      color,
+      0.075,
+      0.05,
+    );
+    return leg;
+  });
+  return merge([seat, torso, ...legs, ...headAndHat(color, 0.48)]);
+}
+
+/** 營火的火焰（柴堆和石頭圈固定在安全島上） */
+export function flame(): THREE.BufferGeometry {
+  const outer = cross(
+    [
+      [-0.2, 0.08],
+      [0.2, 0.08],
+      [0.24, 0.26],
+      [0.11, 0.38],
+      [0.14, 0.5],
+      [0.02, 0.66],
+      [-0.07, 0.44],
+      [-0.16, 0.52],
+      [-0.23, 0.28],
+    ],
+    PALETTE.flame,
+    0.03,
+  );
+  const inner = cross(
+    [
+      [-0.1, 0.09],
+      [0.1, 0.09],
+      [0.11, 0.24],
+      [0.01, 0.42],
+      [-0.11, 0.25],
+    ],
+    PALETTE.flameCore,
+    0.045,
+  );
+  return merge([outer, inner]);
+}
+
 /** 棋子所在的環境 */
 export type Habitat = 'land' | 'sea';
 
@@ -312,8 +375,8 @@ export type Habitat = 'land' | 'sea';
  */
 export type AmphibiousForms = Readonly<Record<Habitat, THREE.BufferGeometry>>;
 
-export function explorerForms(color: string): AmphibiousForms {
-  return { land: explorer(color), sea: swimmer(color) };
+export function explorerForms(color: string): AmphibiousForms & { camp: THREE.BufferGeometry } {
+  return { land: explorer(color), sea: swimmer(color), camp: sitter(color) };
 }
 
 const HULL: readonly Point[] = [
