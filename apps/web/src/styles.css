@@ -785,6 +785,26 @@ button:disabled {
     padding: 2px 0;
   }
 
+  /* 手牌固定一排，多了左右滑；換行會把側欄撐到要上下捲 */
+  .game .actions .hand .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+  }
+
+  .game .actions .hand .count {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+  }
+
+  .game .actions .hand .chips button {
+    flex-shrink: 0;
+    min-width: 44px;
+    padding-inline: 5px;
+    white-space: nowrap;
+    font-size: 0.75rem;
+  }
+
   .game .turn-status h1 {
     font-size: 0.875rem;
   }
@@ -917,5 +937,13 @@ button:disabled {
   .die-face {
     border-width: 2px;
     font-size: 0.6875rem;
+  }
+}
+
+/* 小螢幕上看牌卡說明時先收起操作提示，讓側欄不用捲；標題列仍寫著現在要做什麼 */
+@media (orientation: landscape) and (max-height: 499px),
+  (orientation: portrait) and (max-width: 599px) {
+  .game .actions:has(.hand .hint) > .prompt {
+    display: none;
   }
 }
