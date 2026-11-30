@@ -18,7 +18,7 @@ import {
   type Subject,
 } from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
-import { buttonLabel, confirmLabel, promptText } from './labels';
+import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
 
 const ignoreStats = () => {};
@@ -80,7 +80,14 @@ function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
   );
 }
 
-export function GameScreen({ session, onLeave }: { session: Session; onLeave: () => void }) {
+interface Props {
+  readonly session: Session;
+  readonly onLeave: () => void;
+  /** 用同樣的設定開新的一局 */
+  readonly onRestart: () => void;
+}
+
+export function GameScreen({ session, onLeave, onRestart }: Props) {
   const text = t.game;
   const { view, actions, step, paused, fast } = useSyncExternalStore(
     session.subscribe,
@@ -177,16 +184,42 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
     view.phase.kind === 'turn' && (view.phase.step === 'defend' || view.phase.step === 'board');
   const picking = board.selected !== null && board.selected.kind !== 'cell';
 
+  // 有決定要按時，說明和按鈕放在同一張卡片；開始點棋盤後收起說明，讓出視野
+  const deciding = dockButtons.size > 0;
+  const chosenTool = board.tools.find((tool) => tool === selection.tool) ?? null;
+  const cardMessage =
+    deciding && !picking && !target
+      ? chosenTool
+        ? text.cardChosen(text.cards[chosenTool].label, text.cards[chosenTool].effect)
+        : promptText(view, actions)
+      : null;
+  const playing =
+    view.phase.kind === 'turn' && view.phase.step === 'play' && actions.length > 0 && !picking;
+
+  // 重玩要再確認一次；確認期間電腦先停下
+  const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
+  const askRestart = () => {
+    if (view.phase.kind === 'over') return onRestart();
+    if (confirming) return;
+    setConfirming({ wasPaused: paused });
+    session.setPaused(true);
+  };
+  const keepPlaying = () => {
+    session.setPaused(confirming?.wasPaused ?? false);
+    setConfirming(null);
+  };
+
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' ? view.phase.result : null;
+  const header = (
+    <header className="turn-status">
+      <h1 role="status">{statusText(view, name)}</h1>
+      <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
+    </header>
+  );
 
   return (
     <main className="game">
-      <header className="top-bar">
-        <h1 role="status">{statusText(view, name)}</h1>
-        <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
-      </header>
-
       <section className="stage">
         <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
@@ -198,6 +231,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
                 view={view}
                 subject={subject}
                 all={board.subjects}
+                brief={samePlace(view, chooser.subjects)}
                 pressed={false}
                 onClick={() => choose(subject)}
               />
@@ -221,6 +255,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
                 subject={subject}
                 all={board.subjects}
                 prefix={text.switchTo}
+                brief={samePlace(view, [board.selected!, ...others])}
                 pressed={false}
                 onClick={() => choose(subject)}
               />
@@ -230,8 +265,20 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
             </button>
           </CellMenu>
         )}
-        {(dockButtons.size > 0 || (picking && !target)) && (
-          <Dock message={urgent ? promptText(view, actions) : null}>
+        {(deciding || (picking && !target)) && (
+          <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
+            {playing &&
+              board.tools.map((tool) => (
+                <button
+                  key={tool}
+                  type="button"
+                  className="card"
+                  aria-pressed={chosenTool === tool}
+                  onClick={() => select({ ...NOTHING, tool: chosenTool === tool ? null : tool })}
+                >
+                  {text.cards[tool].label}
+                </button>
+              ))}
             {[...dockButtons].map(([label, action]) => (
               <button key={label} type="button" className="primary" onClick={() => submit(action)}>
                 {label}
@@ -244,7 +291,19 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
             )}
           </Dock>
         )}
-        {over && (
+        {confirming && (
+          <div className="result confirm" role="alertdialog" aria-label={text.restartAsk}>
+            <h2>{text.restartAsk}</h2>
+            <p>{text.restartHelp}</p>
+            <button type="button" className="primary" onClick={onRestart}>
+              {text.restartYes}
+            </button>
+            <button type="button" onClick={keepPlaying}>
+              {text.restartNo}
+            </button>
+          </div>
+        )}
+        {over && !confirming && (
           <div className="result">
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             <ol>
@@ -258,6 +317,8 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
 
       {actions.length > 0 ? (
         <ActionPanel
+          header={header}
+          showPrompt={cardMessage === null}
           view={view}
           actions={actions}
           board={board}
@@ -266,6 +327,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
         />
       ) : (
         <section className="actions" aria-label={text.actions}>
+          {header}
           <p className="prompt">
             {over ? text.status.over : text.waitingFor(name(playerToAct(view)!))}
           </p>
@@ -284,6 +346,9 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
         </button>
         <button type="button" onClick={() => scene?.resetView()}>
           {text.resetView}
+        </button>
+        <button type="button" onClick={askRestart}>
+          {text.restart}
         </button>
         <button type="button" onClick={onLeave}>
           {text.leave}
