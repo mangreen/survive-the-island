@@ -28,6 +28,23 @@ describe('棋盤上的選單位置', () => {
     }
   });
 
+  it('棋盤區很矮時改開在格子左右，高度夠放三顆按鈕', () => {
+    const short = { width: 564, height: 337 };
+    for (const x of [20, 200, 282, 360, 540]) {
+      for (const y of [10, 120, 168, 200, 330]) {
+        const style = menuStyle({ ...short, x, y });
+        expect(style.maxHeight).toBeGreaterThanOrEqual(150);
+        expect(style.left - style.width / 2).toBeGreaterThanOrEqual(0);
+        expect(style.left + style.width / 2).toBeLessThanOrEqual(short.width);
+        const start = 'top' in style ? style.top! : style.bottom!;
+        expect(start + style.maxHeight).toBeLessThanOrEqual(short.height);
+      }
+    }
+    const middle = menuStyle({ ...short, x: 300, y: 168 });
+    // 整個在格子左邊，不蓋住它
+    expect(middle.left + middle.width / 2).toBeLessThan(300 - 20);
+  });
+
   it('格子被拖到畫面外時，選單仍留在畫面內', () => {
     expect(menuStyle({ ...stage, x: 100, y: 900 })).toEqual(
       menuStyle({ ...stage, x: 100, y: stage.height }),

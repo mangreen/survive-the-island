@@ -203,7 +203,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
               />
             ))}
             <button type="button" onClick={() => setAsked(null)}>
-              {text.cancel}
+              {text.close}
             </button>
           </CellMenu>
         )}
@@ -226,7 +226,7 @@ export function GameScreen({ session, onLeave }: { session: Session; onLeave: ()
               />
             ))}
             <button type="button" onClick={() => select({ ...selection, target: null })}>
-              {text.cancel}
+              {text.close}
             </button>
           </CellMenu>
         )}

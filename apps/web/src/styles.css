@@ -556,6 +556,10 @@ button:disabled {
   text-align: center;
 }
 
+.popup button {
+  padding-inline: 10px;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   z-index: 2;
@@ -668,10 +672,19 @@ button:disabled {
   }
 }
 
-/* 手機橫向很矮：控制鈕排成一列、玩家欄收緊，把高度讓給操作區 */
+/* 手機橫向很矮：控制鈕移到標題列右邊、玩家欄收緊，把高度讓給操作區 */
 @media (orientation: landscape) and (max-height: 499px) {
+  .game .top-bar {
+    grid-column: 1;
+    justify-content: center;
+  }
+
   .game .controls {
+    grid-column: 2;
+    grid-row: 1;
     grid-template-columns: repeat(4, auto);
+    align-content: center;
+    padding-block: 4px;
   }
 
   .game .controls button {
@@ -681,6 +694,7 @@ button:disabled {
 
   .game .players {
     gap: 2px 4px;
+    padding-bottom: 4px;
   }
 
   .game .players li {
