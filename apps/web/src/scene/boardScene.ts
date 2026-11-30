@@ -23,6 +23,8 @@ import {
   whale,
 } from '../paper/pieces';
 import { createRng } from '../paper/random';
+import type { DolphinTimes } from './motions';
+import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
@@ -73,6 +75,15 @@ export interface BoardScene {
   setLoad(load: Load): void;
   showLayout(layout: BoardLayout): void;
   showMarks(marks: Marks): void;
+  /** 讓這些棋子或板塊做提示動作（explorer:3、boat:1、creature:shark:0、tile:格子） */
+  perform(keys: readonly string[]): void;
+  /** 海豚浮出來，載著人沿路徑游到終點 */
+  rideDolphin(ride: {
+    explorer: number;
+    color: number;
+    path: readonly string[];
+    times: DolphinTimes;
+  }): void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -200,13 +211,29 @@ export function createBoardScene(
       new THREE.Vector3(scale, scale, scale),
     );
 
-  function instances(geometry: THREE.BufferGeometry, spots: readonly (Spot & { bob?: number })[]) {
+  const performers = createPerformers(paper, explorerShapes);
+  scene.add(performers.group);
+  let actors: Actor[] = [];
+
+  type Drawn = Spot & {
+    bob?: number;
+    key?: string | undefined;
+    on?: string | undefined;
+    role: Actor['kind'];
+    color?: number;
+  };
+
+  function instances(geometry: THREE.BufferGeometry, spots: readonly Drawn[]) {
     const matrices = spots.map(matrixOf);
     const mesh = new THREE.InstancedMesh(geometry, paper, matrices.length);
     matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     pieces.add(mesh);
+    spots.forEach(({ bob, key, on, role, color }, index) => {
+      if (key === undefined && on === undefined) return;
+      actors.push({ mesh, index, base: matrices[index]!, bob, key, on, kind: role, color });
+    });
     const phases = spots.map((spot) => spot.bob);
     if (phases.some((phase) => phase !== undefined)) {
       floating.push({ mesh, bases: matrices, phases });
@@ -239,8 +266,9 @@ export function createBoardScene(
     strengthData.set(createStrengthData(CELLS, occupied));
     strengthTexture.needsUpdate = true;
 
-    const batches = new Map<THREE.BufferGeometry, (Spot & { bob?: number })[]>();
-    const add = (geometry: THREE.BufferGeometry, spot: Spot & { bob?: number }) => {
+    actors = [];
+    const batches = new Map<THREE.BufferGeometry, Drawn[]>();
+    const add = (geometry: THREE.BufferGeometry, spot: Drawn) => {
       const list = batches.get(geometry);
       if (list) list.push(spot);
       else batches.set(geometry, [spot]);
@@ -250,16 +278,23 @@ export function createBoardScene(
       // 版本由格子決定，別的板塊沉掉時這片不會換樣子
       const geometry = variants[Math.floor(jitter(`tile ${hexKey(hex)}`) * variants.length)]!;
       const { x, z } = toWorld(hex);
-      add(geometry, { x, y: 0, z, yaw: TILE_YAW, scale: 1 });
+      const key = `tile:${hexKey(hex)}`;
+      add(geometry, { x, y: 0, z, yaw: TILE_YAW, scale: 1, key, role: 'tile' });
     }
     for (const piece of arrange(layout, { tileTop: TILE_TOP, isleTop: ISLE_TOP })) {
       const geometry =
         piece.kind === 'explorer'
           ? explorerShapes[piece.player]![piece.habitat]
           : seaShapes[piece.kind];
-      add(geometry, piece);
+      if (piece.kind === 'explorer') {
+        const role = piece.habitat === 'camp' ? 'still' : piece.habitat;
+        add(geometry, { ...piece, role, color: piece.player });
+      } else {
+        add(geometry, { ...piece, role: piece.kind === 'flame' ? 'still' : piece.kind });
+      }
     }
     for (const [geometry, spots] of batches) instances(geometry, spots);
+    performers.place(actors);
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -381,6 +416,7 @@ export function createBoardScene(
     const elapsed = last ? now - last : 0;
     last = now;
     animate(now / 1000);
+    performers.update(now / 1000, motion);
     controls.update();
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -420,6 +456,10 @@ export function createBoardScene(
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,
     showMarks: markLayer.show,
+    perform: performers.perform,
+    rideDolphin({ path, ...ride }) {
+      if (motion) performers.ride({ ...ride, path: path.map((cell) => toWorld(toHex(cell))) });
+    },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;
       bottomReserve = pixels;
@@ -522,6 +562,7 @@ export function createBoardScene(
         canvas.removeEventListener(type, listener as (event: Event) => void);
       }
       markLayer.dispose();
+      performers.dispose();
       const geometries = [
         ...[...tileVariants.values()].flat(),
         ...explorerShapes.flatMap(({ land, sea, camp }) => [land, sea, camp]),

@@ -37,6 +37,9 @@ export const PALETTE = {
   whale: '#27408f',
   whaleStripe: '#0a7cff',
   belly: '#e6e0cf',
+  // 海豚是來幫忙的：明亮的天青灰，和深藍的鯨魚、灰綠的鯊魚分得開
+  dolphin: '#8fc3d9',
+  dolphinBelly: '#f1f6f2',
   skin: '#f0c9a0',
   flame: '#ff6a1f',
   flameCore: '#ffd23f',
