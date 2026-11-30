@@ -771,8 +771,18 @@ button:disabled {
     font-size: 0.75rem;
   }
 
+  .game .actions {
+    gap: 2px;
+  }
+
+  /* 選了手牌還要放得下牌的說明 */
   .game .actions p {
     font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .game .actions .hand {
+    padding: 2px 0;
   }
 
   .game .turn-status h1 {
