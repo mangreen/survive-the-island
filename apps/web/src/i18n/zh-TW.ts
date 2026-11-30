@@ -97,7 +97,7 @@ export const zhTW = {
     leave: '離開',
     restart: '重玩',
     restartAsk: '要重新開一局嗎？',
-    restartHelp: '用同樣的設定重新洗牌。目前這局不會保存。',
+    restartHelp: '設定不變、重新洗牌；這局不會保存。',
     restartYes: '重新開始',
     restartNo: '繼續這局',
     players: '玩家',

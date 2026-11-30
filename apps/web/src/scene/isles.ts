@@ -54,7 +54,7 @@ function tufts(
   const toward = Math.atan2(meadow.z - camp.z, meadow.x - camp.x);
   return Array.from({ length: 11 }, (_, i) => {
     const angle = toward + (i / 10 - 0.5) * 2.6 + between(rng, -0.08, 0.08);
-    const distance = CAMP_RADIUS * between(rng, 0.98, 1.32);
+    const distance = CAMP_RADIUS * between(rng, 0.94, 1.16);
     const size = between(rng, 0.09, 0.17);
     const shape = ellipse(
       camp.x + Math.cos(angle) * distance,
@@ -95,8 +95,8 @@ export function safeIsles(): THREE.BufferGeometry {
     // 兩層草紙的灣一大一小：外圈露出一道踩黃的草，再往裡才是深綠
     const bay = (radius: number) => jitter(carveBay(outline, camp, radius, meadow), 0.07, rng, 2);
     parts.push(
-      textured(slab(bay(CAMP_RADIUS * 1.08), PALETTE.grassDry, 0.058, 0.024), 'grass'),
-      textured(slab(bay(CAMP_RADIUS * 1.4), PALETTE.grass, 0.062, 0.07), 'grass'),
+      textured(slab(bay(CAMP_RADIUS * 0.96), PALETTE.grassDry, 0.058, 0.024), 'grass'),
+      textured(slab(bay(CAMP_RADIUS * 1.18), PALETTE.grass, 0.062, 0.07), 'grass'),
       ...tufts(camp, meadow, rng),
       ...campGround(camp.x, camp.z, rng),
     );

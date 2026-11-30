@@ -102,9 +102,9 @@ const SEA_MARK_Y = 0.06;
 /** 點擊位置換算成格子時用的高度，約是板塊表面 */
 const TAP_PLANE = new THREE.Plane(UP, -0.2);
 
-/** 鏡頭要把整個棋盤和四個營地框進畫面，營地才點得到 */
+/** 鏡頭要把整個棋盤和四個營地框進畫面，營地才點得到；往外多留一些，島上的草地和樹才看得到 */
 const CAMP_POINTS = CAMPS.map(
-  ({ x, z }) => new THREE.Vector3(x + Math.sign(x) * 0.9, 0.3, z + Math.sign(z) * 0.7),
+  ({ x, z }) => new THREE.Vector3(x + Math.sign(x) * 2, 0.3, z + Math.sign(z) * 1.6),
 );
 
 const BOARD_POINTS = CELLS.flatMap((hex) => {
