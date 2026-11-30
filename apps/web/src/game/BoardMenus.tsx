@@ -68,11 +68,40 @@ export function CellMenu({ scene, place, title, children }: MenuProps) {
   );
 }
 
-export function Dock({ message, children }: { message: string | null; children: ReactNode }) {
+/** 下緣的卡片大約會蓋住的高度（直向手機上說明會換行） */
+const CARD_COVER = 150;
+
+interface DockProps {
+  readonly scene: BoardScene | null;
+  /** 不能被卡片蓋住的格子；它在棋盤下緣時卡片改放上面 */
+  readonly keepClear: string | null;
+  readonly message: string | null;
+  readonly children: ReactNode;
+}
+
+/** 固定在棋盤邊緣的決定按鈕；有說明時說明和按鈕放在同一張卡片 */
+export function Dock({ scene, keepClear, message, children }: DockProps) {
+  const [covering, setCovering] = useState(false);
+  useEffect(() => {
+    if (!scene || !keepClear) return;
+    const follow = () => {
+      const { y, height } = scene.screenPoint(keepClear);
+      setCovering(y > height - CARD_COVER);
+    };
+    follow();
+    return scene.onViewChange(follow);
+  }, [scene, keepClear]);
+
   return (
-    <div className="dock" role="group" aria-label={t.game.decisions}>
-      {message && <p role="status">{message}</p>}
-      {children}
+    <div
+      className={keepClear && covering ? 'dock top' : 'dock'}
+      role="group"
+      aria-label={t.game.decisions}
+    >
+      <div className={message ? 'dock-card' : 'dock-row'}>
+        {message && <p role="status">{message}</p>}
+        {children}
+      </div>
     </div>
   );
 }

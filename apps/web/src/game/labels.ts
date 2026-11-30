@@ -4,8 +4,29 @@ import { t } from '../i18n';
 import type { Subject } from './choices';
 import type { NameOf } from './describe';
 
-/** 棋子在清單裡的名字；同類的依清單順序編號 */
-export function subjectLabel(view: PlayerView, subject: Subject, all: readonly Subject[]): string {
+/** 人物現在在哪裡（地形、船上、海中） */
+export function explorerPlace(view: PlayerView, id: number): string {
+  const { at } = view.explorers.find((e) => e.id === id)!;
+  const places = t.game.places;
+  if (at.kind === 'tile') return places[view.tiles.find((tile) => tile.cell === at.cell)!.terrain];
+  return at.kind === 'boat' ? places.boat : places.sea;
+}
+
+/** 這幾個棋子裡的人物是不是都在同一種地方；是的話小選單裡不用重複寫 */
+export function samePlace(view: PlayerView, subjects: readonly Subject[]): boolean {
+  const places = subjects.flatMap((s) =>
+    s.kind === 'explorer' ? [explorerPlace(view, s.id)] : [],
+  );
+  return new Set(places).size <= 1;
+}
+
+/** 棋子在清單裡的名字；同類的依清單順序編號。brief 時人物不寫所在地 */
+export function subjectLabel(
+  view: PlayerView,
+  subject: Subject,
+  all: readonly Subject[],
+  brief = false,
+): string {
   const text = t.game.subjects;
   const number =
     all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
@@ -15,17 +36,10 @@ export function subjectLabel(view: PlayerView, subject: Subject, all: readonly S
       const left = supply?.values.filter((value) => value === subject.value).length ?? 0;
       return text.value(subject.value, left);
     }
-    case 'explorer': {
-      const { at } = view.explorers.find((e) => e.id === subject.id)!;
-      const places = t.game.places;
-      const place =
-        at.kind === 'tile'
-          ? places[view.tiles.find((tile) => tile.cell === at.cell)!.terrain]
-          : at.kind === 'boat'
-            ? places.boat
-            : places.sea;
-      return text.explorer(number, place);
-    }
+    case 'explorer':
+      return brief
+        ? text.explorerBrief(number)
+        : text.explorer(number, explorerPlace(view, subject.id));
     case 'boat': {
       const crew = view.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === subject.id);
       return text.boat(number, crew.length);

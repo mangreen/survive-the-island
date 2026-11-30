@@ -13,6 +13,17 @@ export const islePlace = (isle: number): Place => `isle:${isle}`;
 export const isleOfPlace = (place: Place): number | null =>
   place.startsWith('isle:') ? Number(place.slice(5)) : null;
 
+/** 全遊戲統一的框線顏色。畫面上的說明文字要和這裡一致 */
+export const MARK_COLORS = {
+  /** 可以選（棋子或格子） */
+  choosable: '#4dff3a',
+  /** 已經選起來的棋子 */
+  selected: '#ffd23f',
+  /** 要去的地方，或正在發生事情的地方 */
+  target: '#ff3b1f',
+  outline: '#123d0c',
+} as const;
+
 export interface Marks {
   /** 有可以選的棋子 */
   readonly subjects: readonly CellKey[];
@@ -44,16 +55,21 @@ const flat = (color: string, opacity: number) =>
 
 export function createMarkLayer(heightOf: (cell: CellKey) => number) {
   const group = new THREE.Group();
+  // 可以選的一律亮綠細框；外面襯一圈深色，在草地和沙灘上才分得出來
+  const choosable = () => [
+    { geometry: ring(0.9, 0.95), material: flat(MARK_COLORS.outline, 0.7) },
+    { geometry: ring(0.81, 0.9), material: flat(MARK_COLORS.choosable, 1) },
+  ];
   const styles = {
-    subjects: [{ geometry: ring(0.8, 0.9), material: flat('#ffd23f', 0.95) }],
+    subjects: choosable(),
     targets: [
-      { geometry: ring(0, 0.88), material: flat('#fff8e6', 0.2) },
-      { geometry: ring(0.8, 0.88), material: flat('#fff8e6', 0.75) },
+      { geometry: ring(0, 0.81), material: flat(MARK_COLORS.choosable, 0.12) },
+      ...choosable(),
     ],
-    selected: [{ geometry: ring(0.78, 0.96), material: flat('#ffd23f', 1) }],
+    selected: [{ geometry: ring(0.76, 0.97), material: flat(MARK_COLORS.selected, 1) }],
     focus: [
-      { geometry: ring(0, 0.96), material: flat('#ff5a2e', 0.18) },
-      { geometry: ring(0.76, 0.98), material: flat('#ff5a2e', 1) },
+      { geometry: ring(0, 0.76), material: flat(MARK_COLORS.target, 0.2) },
+      { geometry: ring(0.76, 0.98), material: flat(MARK_COLORS.target, 1) },
     ],
   };
 

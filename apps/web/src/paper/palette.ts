@@ -11,6 +11,8 @@ export const PALETTE = {
   sandLight: '#f3dfa8',
   sandDark: '#cfa964',
   grass: '#8fa850',
+  /** 草地邊緣被踩黃的那一層，讓草坪和沙地之間有過渡 */
+  grassDry: '#c1bb6b',
   leaf: '#79a24f',
   leafDark: '#527a41',
   trunk: '#8a5a3a',
