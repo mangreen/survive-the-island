@@ -49,18 +49,26 @@ const WINDOW_TIMERS: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+export interface SessionOptions {
+  /** 接續一局時，之前每一步發生的事 */
+  readonly history?: readonly LogStep[];
+  /** 盤面每變一次呼叫一次，用來自動存檔 */
+  readonly onStep?: () => void;
+}
+
 export function createLocalSession(
   room: Room,
   viewer: PlayerId,
   timers: Timers = WINDOW_TIMERS,
+  options: SessionOptions = {},
 ): Session {
   const listeners = new Set<() => void>();
   let paused = false;
   let fast = false;
   let pending: unknown = null;
-  let step = 0;
+  let history: readonly LogStep[] = options.history ?? [];
+  let step = history.length;
   let events: readonly GameEvent[] = [];
-  let history: readonly LogStep[] = [];
 
   const take = (): Snapshot => ({
     view: room.view(viewer),
@@ -111,6 +119,7 @@ export function createLocalSession(
     const { hand } = room.view(viewer);
     const gained = hand.length > handBefore ? hand.at(-1) : undefined;
     history = [...history, { step, events, ...(gained ? { gained } : {}) }];
+    options.onStep?.();
   }
 
   function publish() {

@@ -6,9 +6,10 @@
 const target = (page, direction) => page.getByRole('button', { name: `${direction}一個目標` });
 
 /** 紀錄到了 count 件為止：輪到自己就照畫面上的按鈕隨便走，電腦的回合就等 */
-async function playUntil(page, press, count) {
+async function playUntil(page, press, more) {
   const entries = () =>
     page.evaluate(() => document.querySelector('.news p .log-no')?.textContent ?? '0');
+  const count = Number(await entries()) + more;
   const choices = [
     page.locator('.popup .primary'),
     page.locator('.dock-card .primary, .dock-row .primary'),
@@ -39,6 +40,30 @@ export const SCENARIOS = {
         for (const details of document.querySelectorAll('details')) details.open = true;
       });
       await shot('open', { fullPage: true });
+    },
+  },
+  /** 打到一半離開，回開局畫面接續：紀錄要照原樣補回 */
+  resume: {
+    position: 'move',
+    async run({ page, press, shot, note }) {
+      const openLog = async () => {
+        await press(page.getByRole('button', { name: '紀錄', exact: true }));
+        await page.locator('.log-list .log-no').first().waitFor();
+        return page.locator('.log-list').innerText();
+      };
+      const before = await openLog();
+      await press(page.getByRole('button', { name: '離開' }));
+      await page.getByRole('button', { name: '繼續上一局' }).waitFor();
+      await shot('saved');
+      await press(page.getByRole('button', { name: '開始新遊戲' }));
+      await shot('replace');
+      // 重新整理後存檔還在
+      await page.reload();
+      await press(page.getByRole('button', { name: '繼續上一局' }));
+      const after = await openLog();
+      if (after !== before) throw new Error('接續後的紀錄和離開前不同');
+      note(`紀錄補回 ${await page.locator('.log-list .log-no').count()} 件`);
+      await shot('resumed');
     },
   },
   /** 6 人開局擺人：選分值、選位置 */
@@ -88,7 +113,7 @@ export const SCENARIOS = {
       await press(page.getByRole('button', { name: '紀錄', exact: true }));
       // 把自己這回合做完、讓電腦接著走，再開紀錄頁：清單要停在最新的一件
       await press(page.getByRole('button', { name: '輪到你' }));
-      await playUntil(page, press, 7);
+      await playUntil(page, press, 6);
       await press(page.getByRole('button', { name: '紀錄', exact: true }));
       await page.waitForTimeout(500);
       const { numbers, below } = await page.locator('.log-list').evaluate((list) => ({

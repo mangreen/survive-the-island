@@ -61,8 +61,15 @@ export interface Room {
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-/** history 是之前的動作日誌，用來接回一局；裡面有任何一步套不上就丟出錯誤 */
-export function createRoom(setup: RoomSetup, history: readonly Action[] = []): Room {
+/**
+ * history 是之前的動作日誌，用來接回一局；裡面有任何一步套不上就丟出錯誤。
+ * replayed 每重播一步呼叫一次，讓呼叫端補回遊戲紀錄；拿到的一樣只有各座位的視角。
+ */
+export function createRoom(
+  setup: RoomSetup,
+  history: readonly Action[] = [],
+  replayed?: (events: readonly GameEvent[], view: (seat: PlayerId) => PlayerView) => void,
+): Room {
   const { settings, seed, botSeed, seats } = copy(setup);
   if (seats.length !== settings.playerCount) throw new Error('座位數和玩家人數不符');
   let state: GameState = createGame(settings, seed);
@@ -79,6 +86,7 @@ export function createRoom(setup: RoomSetup, history: readonly Action[] = []): R
   for (const [step, action] of history.entries()) {
     const result = apply(action);
     if (!result.ok) throw new Error(`紀錄第 ${step + 1} 步套不上：${result.reason}`);
+    replayed?.(result.events, (seat) => viewFor(state, seat));
   }
 
   // 同一時間只有一個人能行動，合法動作的 player 都是他
