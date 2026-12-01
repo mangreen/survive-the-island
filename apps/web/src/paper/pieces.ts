@@ -967,82 +967,18 @@ export function dolphin(): THREE.BufferGeometry {
     PALETTE.dolphin,
     0.25,
   );
-  const eye = merge([
-    card(ellipse(0.5, 0.22, 0.045, 0.045, 10), PALETTE.cream, 0.23),
-    card(ellipse(0.51, 0.218, 0.024, 0.024, 8), PALETTE.ink, 0.25),
-  ]);
-  return merge([body, belly, dorsal, tail, flipper, eye]);
-}
-
-/** 探出水面打招呼的海豚：只有頭和胸，瞇眼笑。朝 +x；原點在水面，水下留一小段讓晃動時不露出切口 */
-export function dolphinPeek(): THREE.BufferGeometry {
-  const body = card(
-    [
-      [-0.4, -0.16],
-      [-0.38, 0.26],
-      [-0.3, 0.58],
-      [-0.12, 0.84],
-      [0.12, 0.93],
-      [0.34, 0.86],
-      [0.46, 0.7],
-      [0.78, 0.68],
-      [0.84, 0.6],
-      [0.76, 0.52],
-      [0.48, 0.46],
-      [0.36, 0.28],
-      [0.34, -0.16],
-    ],
-    PALETTE.dolphin,
-    0.2,
-  );
-  const belly = card(
-    [
-      [0.02, -0.16],
-      [0.06, 0.2],
-      [0.2, 0.44],
-      [0.4, 0.54],
-      [0.74, 0.55],
-      [0.48, 0.47],
-      [0.35, 0.28],
-      [0.33, -0.16],
-    ],
-    PALETTE.dolphinBelly,
-    0.215,
-  );
-  const dorsal = card(
-    [
-      [-0.35, 0.46],
-      [-0.64, 0.58],
-      [-0.58, 0.38],
-      [-0.38, 0.24],
-    ],
-    PALETTE.dolphin,
-    0.08,
-  );
-  // 舉起來的鰭，像在揮手
-  const flipper = card(
-    [
-      [-0.28, 0.12],
-      [-0.5, 0.2],
-      [-0.7, 0.36],
-      [-0.62, 0.12],
-      [-0.34, -0.02],
-    ],
-    PALETTE.dolphin,
-    0.25,
-  );
   // 瞇成彎彎一條的笑眼
   const eye = stripe(
     ribbon(
       [
-        [0.15, 0.66],
-        [0.2, 0.73],
-        [0.27, 0.755],
-        [0.34, 0.73],
-        [0.38, 0.66],
+        [0.43, 0.2],
+        [0.455, 0.245],
+        [0.495, 0.262],
+        [0.535, 0.245],
+        [0.56, 0.2],
       ],
-      0.05,
-      0.05,
+      0.03,
+      0.03,
     ),
     PALETTE.ink,
     0.25,
@@ -1051,20 +987,20 @@ export function dolphinPeek(): THREE.BufferGeometry {
   const smile = stripe(
     ribbon(
       [
-        [0.79, 0.58],
-        [0.62, 0.545],
-        [0.48, 0.54],
-        [0.38, 0.565],
-        [0.33, 0.63],
+        [0.9, 0.135],
+        [0.74, 0.105],
+        [0.61, 0.1],
+        [0.52, 0.115],
+        [0.47, 0.16],
       ],
+      0.022,
       0.03,
-      0.045,
     ),
     PALETTE.ink,
     0.235,
   );
-  const cheek = stripe(ellipse(0.2, 0.56, 0.075, 0.045, 12), PALETTE.blush, 0.235);
-  return merge([body, belly, dorsal, flipper, eye, smile, cheek]);
+  const cheek = stripe(ellipse(0.4, 0.15, 0.055, 0.032, 12), PALETTE.blush, 0.235);
+  return merge([body, belly, dorsal, tail, flipper, eye, smile, cheek]);
 }
 
 /** 浮出和潛下時的水花圈 */

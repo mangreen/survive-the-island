@@ -80,7 +80,8 @@ export const SCENARIOS = {
       await press(target(page, '上'));
       await shot('target');
       await press(page.locator('.popup .primary'));
-      await page.waitForTimeout(1500);
+      // 趁還在游的時候拍，才能和探頭的樣子比對
+      await page.waitForTimeout(1100);
       await shot('ride');
     },
   },
