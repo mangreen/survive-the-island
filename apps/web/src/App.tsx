@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { startSolo } from './game/newGame';
+import type { GameSettings } from '@sti/rules';
+import { openSolo, startSolo } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
+import { canSave, loadSave } from './game/save';
 import type { Session } from './game/session';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { DEFAULT_SELECTION, gameSettings } from './room-settings/options';
@@ -10,18 +12,19 @@ type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
   /** round 每開一局加一，讓遊戲畫面整個重建，不留上一局的選擇 */
-  | { kind: 'game'; session: Session; round: number };
+  | { kind: 'game'; session: Session; settings: GameSettings; round: number };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'setup' });
   const [choice, setChoice] = useState<SetupChoice>({ opponents: 3, room: DEFAULT_SELECTION });
-  const back = () => setScreen({ kind: 'setup' });
-  const start = (round: number) =>
-    setScreen({
-      kind: 'game',
-      session: startSolo(gameSettings(choice.room, choice.opponents + 1)),
-      round,
-    });
+  // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
+  const [saved, setSaved] = useState(loadSave);
+  const back = () => {
+    setSaved(loadSave());
+    setScreen({ kind: 'setup' });
+  };
+  const start = (settings: GameSettings, round: number) =>
+    setScreen({ kind: 'game', session: startSolo(settings), settings, round });
 
   if (screen.kind === 'prototype') return <PrototypeScreen onBack={back} />;
   if (screen.kind === 'game') {
@@ -30,7 +33,8 @@ export function App() {
         key={screen.round}
         session={screen.session}
         onLeave={back}
-        onRestart={() => start(screen.round + 1)}
+        // 重玩沿用這一局的設定；接續的局和開局畫面目前選的可能不同
+        onRestart={() => start(screen.settings, screen.round + 1)}
       />
     );
   }
@@ -38,7 +42,15 @@ export function App() {
     <SetupScreen
       value={choice}
       onChange={setChoice}
-      onStart={() => start(0)}
+      saved={saved.kind}
+      savedPlayers={saved.kind === 'ready' ? saved.room.seats.length : 0}
+      canSave={canSave()}
+      onResume={() => {
+        if (saved.kind !== 'ready') return;
+        const { settings } = saved.room.record().setup;
+        setScreen({ kind: 'game', session: openSolo(saved), settings, round: 0 });
+      }}
+      onStart={() => start(gameSettings(choice.room, choice.opponents + 1), 0)}
       onPrototype={() => setScreen({ kind: 'prototype' })}
     />
   );

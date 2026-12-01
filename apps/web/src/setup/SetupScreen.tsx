@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { Loaded } from '../game/save';
 import { t } from '../i18n';
 import { RoomSettingsHelp } from '../room-settings/RoomSettingsHelp';
 import type { RoomSelection } from '../room-settings/options';
@@ -12,12 +14,30 @@ const OPPONENTS = [1, 2, 3, 4, 5];
 interface Props {
   readonly value: SetupChoice;
   readonly onChange: (value: SetupChoice) => void;
+  /** 有沒有可以接續的上一局 */
+  readonly saved: Loaded['kind'];
+  readonly savedPlayers: number;
+  readonly canSave: boolean;
+  readonly onResume: () => void;
   readonly onStart: () => void;
   readonly onPrototype: () => void;
 }
 
-export function SetupScreen({ value, onChange, onStart, onPrototype }: Props) {
+export function SetupScreen(props: Props) {
+  const { value, onChange, saved, onStart, onPrototype } = props;
   const text = t.setup;
+  const resumable = saved === 'ready';
+  // 有上一局時開新局要按兩次，才不會手滑蓋掉
+  const [replacing, setReplacing] = useState(false);
+  const help = replacing
+    ? text.replaceAsk
+    : resumable
+      ? text.resumeHelp(props.savedPlayers)
+      : saved === 'broken'
+        ? text.brokenSave
+        : props.canSave
+          ? text.startHelp
+          : text.noSaveHelp;
   return (
     <main className="setup">
       <div className="setup-body">
@@ -49,9 +69,18 @@ export function SetupScreen({ value, onChange, onStart, onPrototype }: Props) {
       </div>
 
       <footer className="setup-actions">
-        <p>{text.startHelp}</p>
-        <button type="button" className="primary" onClick={onStart}>
-          {text.start}
+        <p role="status">{help}</p>
+        {resumable && (
+          <button type="button" className="primary" onClick={props.onResume}>
+            {text.resume}
+          </button>
+        )}
+        <button
+          type="button"
+          className={resumable ? undefined : 'primary'}
+          onClick={() => (resumable && !replacing ? setReplacing(true) : onStart())}
+        >
+          {!resumable ? text.start : replacing ? text.replaceYes : text.newGame}
         </button>
         <button type="button" onClick={onPrototype}>
           {text.prototype}
