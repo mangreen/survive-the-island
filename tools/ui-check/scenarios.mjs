@@ -2,6 +2,7 @@
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
  */
+/* global document */
 const target = (page, direction) => page.getByRole('button', { name: `${direction}一個目標` });
 
 /** 紀錄到了 count 件為止：輪到自己就照畫面上的按鈕隨便走，電腦的回合就等 */
