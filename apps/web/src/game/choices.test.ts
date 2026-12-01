@@ -7,8 +7,10 @@ import {
   legalActions,
   viewFor,
   type Action,
+  moveRoutes,
   type GameSettings,
   type PlayerView,
+  type Route,
 } from '@sti/rules';
 import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
@@ -36,7 +38,7 @@ function reachable(view: PlayerView, actions: readonly Action[]): Set<string> {
     for (const subject of subjects) {
       const selection: Selection = { tool, subject: subject.key, target: null };
       for (const target of boardChoices(view, actions, selection).targets) {
-        for (const action of boardChoices(view, actions, { ...selection, target }).pending) {
+        for (const { action } of boardChoices(view, actions, { ...selection, target }).pending) {
           found.add(effect(action));
         }
       }
@@ -86,7 +88,7 @@ describe('畫面操作', () => {
     expect(board().pending).toHaveLength(1);
     expect(tapCell(board(), selection, choice.target)).toEqual({
       kind: 'submit',
-      action: board().pending[0],
+      move: board().pending[0],
     });
   });
 
@@ -124,6 +126,49 @@ describe('畫面操作', () => {
       expect(choice?.target).toBe(`isle:${isle}`);
     }
   });
+
+  /** 路線的目的地：最後一步（上岸時再加哪座島） */
+  const destination = (route: Route) => `${effect(route.steps.at(-1)!)} ${route.isle}`;
+
+  it.each(PLAYER_COUNTS)(
+    '%i 人整局：每個走得到的目的地都點得到，送出的是整條路線、步數相符',
+    (players) => {
+      let state = createGame(settings(players), [players, 4, 2, 4]);
+      const random = createRandom([players, 7, 7, 7]);
+      while (state.phase.kind !== 'over') {
+        const actions = legalActions(state);
+        const view = viewFor(state, actions[0]!.player);
+        const routes = moveRoutes(state);
+        if (routes.length > 0) {
+          const found = new Map<string, number>();
+          const start = boardChoices(view, actions, NOTHING, routes);
+          expect(start.buttons).toEqual(boardChoices(view, actions, NOTHING).buttons);
+          for (const subject of start.subjects) {
+            const selection: Selection = { tool: null, subject: subject.key, target: null };
+            const { targets, costs } = boardChoices(view, actions, selection, routes);
+            const byDistance = targets.map((target) => costs.get(target)!);
+            expect(byDistance).toEqual([...byDistance].sort((a, b) => a - b));
+            for (const target of targets) {
+              const { pending } = boardChoices(view, actions, { ...selection, target }, routes);
+              expect(costs.get(target)).toBe(Math.min(...pending.map((m) => m.steps.length)));
+              for (const move of pending) {
+                const route = routes.find(
+                  (r) => JSON.stringify(r.steps) === JSON.stringify(move.steps),
+                )!;
+                expect(move.action).toBe(move.steps.at(-1));
+                found.set(destination(route), move.steps.length);
+              }
+            }
+          }
+          expect(found).toEqual(new Map(routes.map((r) => [destination(r), r.steps.length])));
+        }
+        const result = applyAction(state, escapingAction(state, random));
+        if (!result.ok) throw new Error(result.reason);
+        state = result.state;
+      }
+    },
+    120_000,
+  );
 
   it('「下一個目標」依序繞一圈', () => {
     const { view, actions } = opening();

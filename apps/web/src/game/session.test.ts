@@ -96,6 +96,48 @@ describe('本機對局', () => {
     expect(clock.delays()).toHaveLength(1);
   });
 
+  /** 兩個真人座位走到座位 0 的移動步驟 */
+  function walking() {
+    const room = createRoom({
+      settings: settings(2),
+      seed: [1, 2, 3, 4],
+      botSeed: 5,
+      seats: ['human', 'human'],
+    });
+    for (let i = 0; room.routes(0).length === 0; i++) {
+      const actor = room.actor()!;
+      room.submit(actor, room.actions(actor)[0]!);
+      expect(i).toBeLessThan(500);
+    }
+    expect(room.routes(1)).toEqual([]);
+    return { room, session: createLocalSession(room, 0, manualTimers().timers) };
+  }
+
+  it('走好幾步一次送出：畫面只更新一次，事件和紀錄每一步都在', () => {
+    const { room, session } = walking();
+    const route = session.getSnapshot().routes.find((r) => r.steps.length === 2)!;
+    const before = room.record().actions.length;
+    const listener = vi.fn();
+    session.subscribe(listener);
+    session.submit(...route.steps);
+    expect(listener).toHaveBeenCalledTimes(1);
+    const { step, events, routes } = session.getSnapshot();
+    expect(step).toBe(1);
+    expect(room.record().actions.slice(before)).toEqual(route.steps);
+    const moved = events.filter((e) => e.type === 'explorerMoved' || e.type === 'boatMoved');
+    expect(moved).toHaveLength(2);
+    expect(routes.every((r) => r.steps.length <= 1)).toBe(true);
+  });
+
+  it('中途被拒絕就停在已經走到的地方', () => {
+    const { room, session } = walking();
+    const [first] = session.getSnapshot().routes[0]!.steps;
+    const before = room.record().actions.length;
+    session.submit(first!, { ...first!, player: 1 });
+    expect(session.getSnapshot().step).toBe(1);
+    expect(room.record().actions.slice(before)).toEqual([first]);
+  });
+
   it('輪到真人時等他送出，送出後輪到電腦才排下一步', () => {
     const { session, clock } = open(['human', 'bot']);
     const listener = vi.fn();

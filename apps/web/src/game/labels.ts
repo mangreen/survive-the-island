@@ -58,7 +58,13 @@ export function subjectColor(view: PlayerView, subject: Subject): number | null 
   return view.explorers.find((e) => e.id === subject.id)!.color;
 }
 
-export function confirmLabel(action: Action): string {
+/** steps 是要花的移動步數；不花步數的動作給 null */
+export function confirmLabel(action: Action, steps: number | null = null): string {
+  const label = confirmVerb(action);
+  return steps === null ? label : t.game.confirmSteps(label, steps);
+}
+
+function confirmVerb(action: Action): string {
   const text = t.game.confirm;
   switch (action.type) {
     case 'moveExplorer':

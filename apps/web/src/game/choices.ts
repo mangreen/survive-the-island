@@ -11,6 +11,7 @@ import {
   type DiveKind,
   type HandKind,
   type PlayerView,
+  type Route,
 } from '@sti/rules';
 import { islePlace } from '../scene/marks';
 
@@ -28,8 +29,13 @@ export type Subject = { readonly key: string; readonly cell: CellKey | null } & 
 /** 棋盤格，或代表某座安全島的「isle:編號」 */
 export type Target = CellKey;
 
-export interface Choice {
+/** 一次移動：steps 依序送出；action 是最後一步，決定走到哪裡、用什麼方式 */
+export interface Move {
   readonly action: Action;
+  readonly steps: readonly Action[];
+}
+
+export interface Choice extends Move {
   readonly tool: Tool | null;
   readonly subject: Subject;
   readonly target: Target;
@@ -45,8 +51,11 @@ export const NOTHING: Selection = { tool: null, subject: null, target: null };
 
 const CELL_SUBJECT: Subject = { key: 'cell', kind: 'cell', cell: null };
 
-/** 需要指到棋子或格子的動作拆成「用哪張牌、選誰、到哪裡」；其他動作回傳 null，直接當按鈕 */
-export function choiceOf(view: PlayerView, action: Action): Choice | null {
+/**
+ * 需要指到棋子或格子的動作拆成「用哪張牌、選誰、到哪裡」；其他動作回傳 null，直接當按鈕。
+ * 走好幾步才上岸時，出發格看不出上哪座島，要由路線給 isle。
+ */
+export function choiceOf(view: PlayerView, action: Action, isle?: number): Choice | null {
   const explorerSubject = (id: number): Subject => {
     const { at } = view.explorers.find((e) => e.id === id)!;
     const cell =
@@ -72,6 +81,7 @@ export function choiceOf(view: PlayerView, action: Action): Choice | null {
   });
   const make = (subject: Subject, target: Target, tool: Tool | null = null): Choice => ({
     action,
+    steps: [action],
     tool,
     subject,
     target,
@@ -91,7 +101,7 @@ export function choiceOf(view: PlayerView, action: Action): Choice | null {
       const subject = explorerSubject(action.explorer);
       const target =
         to.kind === 'safe'
-          ? islePlace(isleOf(subject.cell!)!)
+          ? islePlace(isle ?? isleOf(subject.cell!)!)
           : to.kind === 'boat'
             ? view.boats.find((b) => b.id === to.boat)!.cell
             : to.cell;
@@ -124,18 +134,25 @@ export interface Board {
   /** 目前手牌選擇下，可以選的棋子 */
   readonly subjects: readonly Subject[];
   readonly selected: Subject | null;
-  /** 選中棋子可以去的地方 */
+  /** 選中棋子可以去的地方；移動步驟由近到遠 */
   readonly targets: readonly Target[];
-  /** 按下確認會送出的動作；同一個目標可能有兩種做法（下水或上船） */
-  readonly pending: readonly Action[];
+  /** 移動步驟裡走到各目標最少要花幾步；其他時候是空的 */
+  readonly costs: ReadonlyMap<Target, number>;
+  /** 按下確認會送出的移動；同一個目標可能有兩種做法（下水或上船） */
+  readonly pending: readonly Move[];
   /** 不用指棋子的動作 */
   readonly buttons: readonly Action[];
 }
 
-/** 同樣起終點的路徑效果相同（Q11），只留最短的一條 */
+/** 花步數的移動；其他動作的步數對玩家沒有意義 */
+const walking = ({ action }: Choice): boolean =>
+  action.type === 'moveExplorer' || action.type === 'moveBoat';
+
+/** 同樣起終點的路徑效果相同（Q11），只留步數最少、路徑最短的一條 */
 function distinct(choices: readonly Choice[]): Choice[] {
   const kept = new Map<string, Choice>();
-  const length = ({ action }: Choice) => ('path' in action ? action.path.length : 0);
+  const length = ({ action, steps }: Choice) =>
+    'path' in action ? action.path.length : steps.length;
   for (const choice of choices) {
     const kind = 'to' in choice.action ? choice.action.to.kind : '';
     const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind}`;
@@ -145,17 +162,25 @@ function distinct(choices: readonly Choice[]): Choice[] {
   return [...kept.values()];
 }
 
+/** routes 是房間算出的多步走法；有給的話，移動以它為準 */
 export function boardChoices(
   view: PlayerView,
   actions: readonly Action[],
   selection: Selection,
+  routes: readonly Route[] = [],
 ): Board {
   const buttons: Action[] = [];
   const parsed: Choice[] = [];
   for (const action of actions) {
+    if (routes.length > 0 && (action.type === 'moveExplorer' || action.type === 'moveBoat')) {
+      continue;
+    }
     const choice = choiceOf(view, action);
     if (choice) parsed.push(choice);
     else buttons.push(action);
+  }
+  for (const { steps, isle } of routes) {
+    parsed.push({ ...choiceOf(view, steps.at(-1)!, isle)!, steps });
   }
   const tools = [...new Set(parsed.flatMap((c) => (c.tool ? [c.tool] : [])))];
   const tool = selection.tool && tools.includes(selection.tool) ? selection.tool : null;
@@ -165,14 +190,22 @@ export function boardChoices(
     subjects.find((s) => s.key === selection.subject) ??
     (subjects.length === 1 ? subjects[0]! : null);
   const mine = usable.filter((c) => c.subject.key === selected?.key);
-  const targets = [...new Set(mine.map((c) => c.target))];
-  const pending = mine.filter((c) => c.target === selection.target).map((c) => c.action);
-  return { tools, subjects, selected, targets, pending, buttons };
+  const costs = new Map<Target, number>();
+  for (const { target, steps } of mine.filter(walking)) {
+    costs.set(target, Math.min(steps.length, costs.get(target) ?? steps.length));
+  }
+  const targets = [...new Set(mine.map((c) => c.target))].sort(
+    (a, b) => (costs.get(a) ?? 0) - (costs.get(b) ?? 0),
+  );
+  const pending = mine
+    .filter((c) => c.target === selection.target)
+    .map(({ action, steps }): Move => ({ action, steps }));
+  return { tools, subjects, selected, targets, costs, pending, buttons };
 }
 
 export type TapResult =
   | { readonly kind: 'select'; readonly selection: Selection }
-  | { readonly kind: 'submit'; readonly action: Action }
+  | { readonly kind: 'submit'; readonly move: Move }
   /** 這格有好幾個能選的東西，跳出放大選單 */
   | { readonly kind: 'ask'; readonly subjects: readonly Subject[] };
 
@@ -181,7 +214,7 @@ export function tapCell(board: Board, selection: Selection, cell: CellKey): TapR
   const { selected } = board;
   if (selected && board.targets.includes(cell)) {
     if (selection.target === cell && board.pending.length === 1) {
-      return { kind: 'submit', action: board.pending[0]! };
+      return { kind: 'submit', move: board.pending[0]! };
     }
     return { kind: 'select', selection: { ...selection, subject: selected.key, target: cell } };
   }

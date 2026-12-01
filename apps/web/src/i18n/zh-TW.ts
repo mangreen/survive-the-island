@@ -110,7 +110,7 @@ export const zhTW = {
       placeBoats: '點一個綠框海格，再按確認放船。',
       play: '可以打手牌：選一張牌，再點綠框的棋子和目的地。',
       playNothing: '你手上的牌現在都不能打（點牌看原因）。按「繼續」開始移動。',
-      move: '移動：點綠框的人物或船，再點綠框的格子。',
+      move: '移動：點綠框的人物或船，再點目的地。格子上的數字是要花的步數。',
       sink: '點一塊綠框板塊沉掉。順序是沙灘、森林、山，靠海的優先。',
       roll: '擲生物骰，決定哪一種生物可以移動。',
       creature: (die: string) => `選一隻${die}移動，也可以不移動。`,
@@ -163,6 +163,8 @@ export const zhTW = {
       sink: '確認沉掉',
       creature: '確認移過去',
     },
+    confirmSteps: (label: string, steps: number) => `${label}（${steps} 步）`,
+    stepCost: (steps: number) => `走 ${steps} 步`,
     subjects: {
       value: (value: number, left: number) => `分值 ${value}・剩 ${left}`,
       explorer: (n: number, place: string) => `人物 ${n}（${place}）`,

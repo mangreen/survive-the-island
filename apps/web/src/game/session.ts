@@ -3,13 +3,15 @@
  * 之後房間搬到 Web Worker 或改成連線時，只換這一層的實作。
  */
 import type { Room } from '@sti/room';
-import type { Action, GameEvent, PlayerId, PlayerView } from '@sti/rules';
+import type { Action, GameEvent, PlayerId, PlayerView, Route } from '@sti/rules';
 import { showFor, showMillis } from './shows';
 
 export interface Snapshot {
   readonly view: PlayerView;
   /** 輪到這個座位時可做的動作，其他時候是空的 */
   readonly actions: readonly Action[];
+  /** 移動步驟裡走得到的目的地；其他時候是空的 */
+  readonly routes: readonly Route[];
   readonly actor: PlayerId | null;
   /** 走過幾步；盤面有變化才加，畫面用它清掉過期的選擇 */
   readonly step: number;
@@ -23,7 +25,8 @@ export interface Session {
   /** 第一個訂閱者出現後電腦才開始走，最後一個離開就停 */
   subscribe(listener: () => void): () => void;
   getSnapshot(): Snapshot;
-  submit(action: Action): void;
+  /** 走好幾步時一次給齊，演出和畫面更新只算一次 */
+  submit(...steps: readonly Action[]): void;
   setPaused(paused: boolean): void;
   setFast(fast: boolean): void;
 }
@@ -56,6 +59,7 @@ export function createLocalSession(
   const take = (): Snapshot => ({
     view: room.view(viewer),
     actions: room.actions(viewer),
+    routes: room.routes(viewer),
     actor: room.actor(),
     step,
     events,
@@ -105,11 +109,18 @@ export function createLocalSession(
       };
     },
     getSnapshot: () => snapshot,
-    submit(action) {
+    submit(...steps) {
+      const happened: GameEvent[] = [];
+      let moved = false;
+      for (const action of steps) {
+        const result = room.submit(viewer, action);
+        if (!result.ok) break;
+        moved = true;
+        happened.push(...result.events);
+      }
       // 被拒絕時房間沒有任何改變，不用通知
-      const result = room.submit(viewer, action);
-      if (!result.ok) return;
-      events = result.events;
+      if (!moved) return;
+      events = happened;
       step++;
       publish();
     },

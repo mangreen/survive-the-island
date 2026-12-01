@@ -7,6 +7,7 @@ import {
   createGame,
   createRandom,
   legalActions,
+  moveRoutes,
   viewFor,
   type Action,
   type GameEvent,
@@ -15,6 +16,7 @@ import {
   type PlayerId,
   type PlayerView,
   type RejectReason,
+  type Route,
   type Seed,
 } from '@sti/rules';
 import { chooseAction } from './bot';
@@ -48,6 +50,8 @@ export interface Room {
   view(seat: PlayerId): PlayerView;
   /** 這個座位現在能做的事；沒輪到就是空的 */
   actions(seat: PlayerId): Action[];
+  /** 移動步驟裡走得到的目的地和步數；沒輪到就是空的 */
+  routes(seat: PlayerId): Route[];
   /** 真人座位送出動作 */
   submit(seat: PlayerId, action: Action): RoomResult;
   /** 輪到電腦時走一步；沒輪到電腦回傳 null */
@@ -86,6 +90,7 @@ export function createRoom(setup: RoomSetup, history: readonly Action[] = []): R
     actor,
     view: (seat) => viewFor(state, seat),
     actions,
+    routes: (seat) => (actor() === seat ? copy(moveRoutes(state)) : []),
     submit(seat, action) {
       if (seats[seat] !== 'human' || action.player !== seat) {
         return { ok: false, reason: 'not-your-seat' };

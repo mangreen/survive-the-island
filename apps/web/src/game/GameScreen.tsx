@@ -19,6 +19,7 @@ import {
 } from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
 import { SHOW_TIMES, dieTimes, showFor, volcanoTimes, whirlpoolTimes } from './shows';
@@ -92,7 +93,7 @@ interface Props {
 
 export function GameScreen({ session, onLeave, onRestart }: Props) {
   const text = t.game;
-  const { view, actions, step, events, paused, fast } = useSyncExternalStore(
+  const { view, actions, routes, step, events, paused, fast } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
   );
@@ -115,14 +116,14 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     subjects: readonly Subject[];
   } | null>(null);
   const chooser = asked?.step === step ? asked : null;
-  const board = boardChoices(view, actions, selection);
+  const board = boardChoices(view, actions, selection, routes);
   const select = (next: Selection) => {
     setAsked(null);
     setHeld({ step, selection: next });
   };
-  const submit = (action: Action) => {
+  const submit = (...steps: readonly Action[]) => {
     setAsked(null);
-    session.submit(action);
+    session.submit(...steps);
   };
 
   // 場景只註冊一次點擊處理，裡面永遠呼叫最新的版本
@@ -131,7 +132,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     tap.current = (cell) => {
       if (busy || actions.length === 0) return;
       const result = tapCell(board, selection, cell);
-      if (result.kind === 'submit') submit(result.action);
+      if (result.kind === 'submit') submit(...result.move.steps);
       else if (result.kind === 'select') select(result.selection);
       else setAsked({ step, place: cell, subjects: result.subjects });
     };
@@ -164,7 +165,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   // 只有被選到的東西做提示動作：選中的棋子，或正要沉掉的板塊
   const acting: string[] = [];
   if (open && board.selected && board.selected.kind !== 'cell') acting.push(board.selected.key);
-  if (open && selection.target && board.pending.some((a) => a.type === 'sinkTile')) {
+  if (open && selection.target && board.pending.some((m) => m.action.type === 'sinkTile')) {
     acting.push(`tile:${selection.target}`);
   }
   const actingKey = acting.join(' ');
@@ -298,9 +299,9 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         )}
         {open && scene && !chooser && target && (
           <CellMenu scene={scene} place={target} title={text.menuTitle}>
-            {board.pending.map((action, i) => (
-              <button key={i} type="button" className="primary" onClick={() => submit(action)}>
-                {confirmLabel(action)}
+            {board.pending.map(({ action, steps }, i) => (
+              <button key={i} type="button" className="primary" onClick={() => submit(...steps)}>
+                {confirmLabel(action, board.costs.size > 0 ? steps.length : null)}
               </button>
             ))}
             {others.map((subject) => (
@@ -320,6 +321,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             </button>
           </CellMenu>
         )}
+        {open && scene && !chooser && <StepBadges scene={scene} costs={board.costs} />}
         {open && (deciding || (picking && !target)) && (
           <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
             {playing &&
