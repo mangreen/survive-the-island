@@ -33,7 +33,18 @@ export function SubjectButton(props: {
     <button type="button" aria-pressed={props.pressed} onClick={props.onClick}>
       {props.prefix}
       {color !== null && <span className="swatch" style={{ background: PLAYER_COLORS[color] }} />}
-      {subjectLabel(props.view, props.subject, props.all, props.brief)}
+      {props.subject.kind === 'value' ? (
+        // 分成兩段：手機直向時上下排，六個分值才能放成一列
+        <span className="value-label">
+          {subjectLabel(props.view, props.subject, props.all, props.brief)
+            .split('・')
+            .map((part) => (
+              <span key={part}>{part}</span>
+            ))}
+        </span>
+      ) : (
+        subjectLabel(props.view, props.subject, props.all, props.brief)
+      )}
     </button>
   );
 }

@@ -444,7 +444,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
               : busy
                 ? text.show.watching
                 : over
-                  ? text.status.over
+                  ? text.overHint
                   : text.waitingFor(inline(playerToAct(view)!))}
           </p>
           <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />

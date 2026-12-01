@@ -30,6 +30,40 @@ async function playUntil(page, press, count) {
 }
 
 export const SCENARIOS = {
+  /** 開局畫面：整頁和房間設定展開後 */
+  home: {
+    async run({ page, shot }) {
+      await page.getByRole('button', { name: '開始遊戲' }).waitFor();
+      await shot('top', { fullPage: true });
+      await page.evaluate(() => {
+        for (const details of document.querySelectorAll('details')) details.open = true;
+      });
+      await shot('open', { fullPage: true });
+    },
+  },
+  /** 6 人開局擺人：選分值、選位置 */
+  place: {
+    position: 'place',
+    async run({ page, press, shot }) {
+      const values = page.locator('.actions .chips.values button');
+      await target(page, '下').or(values).first().waitFor();
+      await shot('start');
+      if ((await values.count()) > 0) await press(values);
+      await press(target(page, '下'));
+      await shot('confirm');
+    },
+  },
+  /** 6 人打完：結算卡和「看棋盤」 */
+  end: {
+    position: 'end',
+    async run({ page, press, shot }) {
+      const peek = page.getByRole('button', { name: '看棋盤' });
+      await peek.waitFor();
+      await shot('result');
+      await press(peek);
+      await shot('board');
+    },
+  },
   /** 移動：選步數牌最多的棋子，走到最遠的一格 */
   move: {
     position: 'move',
