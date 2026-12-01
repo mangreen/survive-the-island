@@ -4,8 +4,26 @@
  */
 import * as THREE from 'three';
 import { PLAYER_COLORS } from '../paper/palette';
-import { dolphin, explorer, serpent, shark, splash, whale, type Habitat } from '../paper/pieces';
-import { SEA_BOB, dolphinPose, frameAt, sway, type DolphinTimes, type SwayKind } from './motions';
+import {
+  dolphin,
+  dolphinPeek,
+  explorer,
+  serpent,
+  shark,
+  splash,
+  whale,
+  type Habitat,
+} from '../paper/pieces';
+import {
+  PEEK_RISE_MS,
+  SEA_BOB,
+  dolphinPose,
+  frameAt,
+  peekPose,
+  sway,
+  type DolphinTimes,
+  type SwayKind,
+} from './motions';
 
 /** 畫面上的一個棋子或板塊，記得自己是誰 */
 export interface Actor {
@@ -82,7 +100,9 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 };
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
-const DOLPHIN_SIZE = 1.9;
+const DOLPHIN_SIZE = 1.25;
+/** 探頭的海豚停在人物右後方，臉朝著他，不把人擋住 */
+const PEEK_OFFSET = { x: 0.72, z: -0.28 };
 const CLOSE_UP = 1.18;
 /** 和其他海上生物一樣往後仰，俯視鏡頭才看得到側面 */
 const LEAN = -0.42;
@@ -180,6 +200,29 @@ export function createPerformers(
   }
   const dolphinShape = dolphin();
   const splashShape = splash();
+  const peekShape = dolphinPeek();
+  const greeter = solid(peekShape);
+  const greeterWater = solid(splashShape);
+  greeter.visible = greeterWater.visible = false;
+  group.add(greeter, greeterWater);
+  /** 海豚正在向誰探頭 */
+  let peeking: { readonly key: string; started: number | null } | null = null;
+
+  function animatePeek(seconds: number, motion: boolean) {
+    const friend = peeking && actors.find((actor) => actor.key === peeking!.key);
+    greeter.visible = greeterWater.visible = Boolean(friend);
+    if (!peeking || !friend) return;
+    peeking.started ??= seconds;
+    // 關掉動態時直接停在浮出來的樣子：它是「選到誰了」的提示
+    const elapsed = motion ? (seconds - peeking.started) * 1000 : PEEK_RISE_MS;
+    const { y, sway: lean } = peekPose(elapsed);
+    const { x, z } = positionOf(friend);
+    greeter.position.set(x + PEEK_OFFSET.x, y, z + PEEK_OFFSET.z);
+    greeter.rotation.set(LEAN, 0, lean);
+    greeter.scale.set(-DOLPHIN_SIZE, DOLPHIN_SIZE, DOLPHIN_SIZE);
+    greeterWater.position.set(greeter.position.x, positionOf(friend).y + 0.01, greeter.position.z);
+    greeterWater.scale.setScalar(0.65 + (motion ? Math.sin(seconds * 3) * 0.05 : 0));
+  }
 
   function endRide() {
     if (!riding) return;
@@ -247,6 +290,11 @@ export function createPerformers(
       acting = next;
       cast();
     },
+    /** 海豚在這個人物旁邊探頭；null 是收起來。同一個人不重新冒出來 */
+    peek(key: string | null) {
+      if (key === (peeking?.key ?? null)) return;
+      peeking = key === null ? null : { key, started: null };
+    },
     conceal(keys: readonly string[]) {
       concealed = new Set(keys);
     },
@@ -273,6 +321,7 @@ export function createPerformers(
           actor.mesh.instanceMatrix.needsUpdate = true;
         }
         hide(null);
+        animatePeek(seconds, false);
         return tileMoves;
       }
       for (const { actor, pivot, motion: kind, stand } of roles) {
@@ -304,6 +353,7 @@ export function createPerformers(
         actor.mesh.instanceMatrix.needsUpdate = true;
       }
       hide(animateRide(seconds));
+      animatePeek(seconds, true);
       return tileMoves;
     },
     dispose() {
@@ -311,6 +361,7 @@ export function createPerformers(
         for (const geometry of frames?.geometries ?? []) geometry.dispose();
       }
       dolphinShape.dispose();
+      peekShape.dispose();
       splashShape.dispose();
     },
   };

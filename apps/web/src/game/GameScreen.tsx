@@ -187,6 +187,15 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   }
   const actingKey = acting.join(' ');
 
+  // 打海豚牌選到人物，海豚就先浮出來打招呼
+  const friend =
+    open && selection.tool === 'dolphin' && board.selected?.kind === 'explorer'
+      ? board.selected.id
+      : null;
+  useEffect(() => {
+    scene?.peekDolphin(friend);
+  }, [scene, friend]);
+
   // 只有盤面改變才重排棋子；暫停之類的操作不重建
   const layout = JSON.stringify(viewLayout(view));
   const shown = useRef<{ scene: BoardScene; layout: string } | null>(null);

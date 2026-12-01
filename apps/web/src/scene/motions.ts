@@ -114,8 +114,24 @@ export function dolphinPose(
   };
 }
 
-const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 const ease = (t: number) => smooth(clamp01(t));
+
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+
+export const PEEK_RISE_MS = 500;
+const PEEK_DEEP = -1.1;
+
+/** 海豚探頭：從水下冒出來，稍微衝過頭再落回，之後輕輕左右晃、上下浮 */
+export function peekPose(elapsed: number): { readonly y: number; readonly sway: number } {
+  const t = clamp01(elapsed / PEEK_RISE_MS) - 1;
+  // 0 到 1，中途超過 1 一點
+  const risen = 1 + 2.7 * t ** 3 + 1.7 * t ** 2;
+  const settled = Math.max(0, elapsed - PEEK_RISE_MS) / 1000;
+  return {
+    y: PEEK_DEEP * (1 - risen) + Math.sin(settled * 3) * 0.05,
+    sway: Math.sin(settled * 2.6) * 0.16,
+  };
+}
 
 export interface WhirlpoolTimes {
   readonly open: number;
