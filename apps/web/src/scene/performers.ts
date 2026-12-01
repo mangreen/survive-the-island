@@ -4,16 +4,7 @@
  */
 import * as THREE from 'three';
 import { PLAYER_COLORS } from '../paper/palette';
-import {
-  dolphin,
-  dolphinPeek,
-  explorer,
-  serpent,
-  shark,
-  splash,
-  whale,
-  type Habitat,
-} from '../paper/pieces';
+import { dolphin, explorer, serpent, shark, splash, whale, type Habitat } from '../paper/pieces';
 import {
   PEEK_RISE_MS,
   SEA_BOB,
@@ -102,7 +93,10 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const DOLPHIN_SIZE = 1.25;
 /** 探頭的海豚停在人物右後方，臉朝著他，不把人擋住 */
-const PEEK_OFFSET = { x: 0.72, z: -0.28 };
+const PEEK_OFFSET = { x: 1, z: -0.28 };
+/** 探頭時抬起頭（弧度）、身體中心離海面多高：露出頭、背和背鰭，尾巴留在水下 */
+const PEEK_TILT = 0.75;
+const PEEK_LIFT = 0.12;
 const CLOSE_UP = 1.18;
 /** 和其他海上生物一樣往後仰，俯視鏡頭才看得到側面 */
 const LEAN = -0.42;
@@ -200,8 +194,8 @@ export function createPerformers(
   }
   const dolphinShape = dolphin();
   const splashShape = splash();
-  const peekShape = dolphinPeek();
-  const greeter = solid(peekShape);
+  // 打招呼的和載人的是同一個紙偶，看起來才是同一隻
+  const greeter = solid(dolphinShape);
   const greeterWater = solid(splashShape);
   greeter.visible = greeterWater.visible = false;
   group.add(greeter, greeterWater);
@@ -217,11 +211,13 @@ export function createPerformers(
     const elapsed = motion ? (seconds - peeking.started) * 1000 : PEEK_RISE_MS;
     const { y, sway: lean } = peekPose(elapsed);
     const { x, z } = positionOf(friend);
-    greeter.position.set(x + PEEK_OFFSET.x, y, z + PEEK_OFFSET.z);
-    greeter.rotation.set(LEAN, 0, lean);
+    const surface = positionOf(friend).y;
+    greeter.position.set(x + PEEK_OFFSET.x, surface + PEEK_LIFT + y, z + PEEK_OFFSET.z);
+    // 左右鏡射後，抬頭的轉向也要反過來
+    greeter.rotation.set(LEAN, 0, lean - PEEK_TILT);
     greeter.scale.set(-DOLPHIN_SIZE, DOLPHIN_SIZE, DOLPHIN_SIZE);
-    greeterWater.position.set(greeter.position.x, positionOf(friend).y + 0.01, greeter.position.z);
-    greeterWater.scale.setScalar(0.65 + (motion ? Math.sin(seconds * 3) * 0.05 : 0));
+    greeterWater.position.set(greeter.position.x, surface + 0.01, greeter.position.z);
+    greeterWater.scale.setScalar(0.9 + (motion ? Math.sin(seconds * 3) * 0.05 : 0));
   }
 
   function endRide() {
@@ -361,7 +357,6 @@ export function createPerformers(
         for (const geometry of frames?.geometries ?? []) geometry.dispose();
       }
       dolphinShape.dispose();
-      peekShape.dispose();
       splashShape.dispose();
     },
   };

@@ -119,7 +119,7 @@ const ease = (t: number) => smooth(clamp01(t));
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
 export const PEEK_RISE_MS = 500;
-const PEEK_DEEP = -1.1;
+const PEEK_DEEP = -1.4;
 
 /** 海豚探頭：從水下冒出來，稍微衝過頭再落回，之後輕輕左右晃、上下浮 */
 export function peekPose(elapsed: number): { readonly y: number; readonly sway: number } {
