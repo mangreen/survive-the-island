@@ -1,10 +1,11 @@
 # 常用指令。需求：Docker（相容 Docker Desktop 4.12），主機不必安裝 Node。
 # 相容性：GNU Make 3.81（macOS 內建）。
 
-.PHONY: help dev down check
+.PHONY: help dev preview down check
 
 help:
 	@echo "make dev    建置並啟動開發伺服器（http://localhost:5173）"
+	@echo "make preview 打包正式版並啟動（http://localhost:4173），用來試斷網遊玩"
 	@echo "make down   停止並移除容器"
 	@echo "make check  在容器內跑完整檢查（format、lint、typecheck、test、build）"
 
@@ -13,6 +14,16 @@ dev:
 	@echo "docker compose up --build（按 Ctrl+C 結束）"
 	@trap 'exit 0' INT; \
 	docker compose up --build; status=$$?; \
+	if [ $$status -ne 130 ]; then exit $$status; fi
+
+# 正式版用另一個埠：service worker 依網址分開，才不會讓快取蓋掉 5173 的開發伺服器
+preview:
+	docker compose build web
+	@echo "正式版：http://localhost:4173（按 Ctrl+C 結束）"
+	@trap 'exit 0' INT; \
+	docker compose run --rm --no-deps -p 127.0.0.1:4173:4173 web \
+		sh -c 'pnpm --filter @sti/web build && pnpm --filter @sti/web preview --host 0.0.0.0 --port 4173 --strictPort'; \
+	status=$$?; \
 	if [ $$status -ne 130 ]; then exit $$status; fi
 
 down:

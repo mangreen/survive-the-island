@@ -2,7 +2,7 @@
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
  */
-/* global document */
+/* global document, navigator, caches */
 const target = (page, direction) => page.getByRole('button', { name: `${direction}一個目標` });
 
 /** 紀錄到了 count 件為止：輪到自己就照畫面上的按鈕隨便走，電腦的回合就等 */
@@ -40,6 +40,35 @@ export const SCENARIOS = {
         for (const details of document.querySelectorAll('details')) details.open = true;
       });
       await shot('open', { fullPage: true });
+    },
+  },
+  /** 裝好、換新版、再關掉伺服器：重新整理仍打得開，能開新局 */
+  offline: {
+    ownServer: true,
+    async run({ page, press, shot, server }) {
+      await page.getByText('斷網也能玩').waitFor();
+      await shot('ready');
+      server.publish('next');
+      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+      const update = page.getByRole('button', { name: '更新', exact: true });
+      await update.waitFor();
+      await shot('update');
+      const reloaded = page.waitForEvent('load');
+      await press(update);
+      await reloaded;
+      await page.getByText('斷網也能玩').waitFor();
+      await page.waitForFunction(async () => {
+        const names = await caches.keys();
+        return names.length === 1 && names[0].endsWith('next');
+      });
+      server.close();
+      await page.context().setOffline(true);
+      await page.reload();
+      await press(page.getByRole('button', { name: '開始遊戲' }));
+      await page.locator('.game canvas').waitFor();
+      await page.locator('.actions .prompt').first().waitFor();
+      await page.waitForTimeout(1500);
+      await shot('playing');
     },
   },
   /** 打到一半離開，回開局畫面接續：紀錄要照原樣補回 */

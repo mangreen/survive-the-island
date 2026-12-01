@@ -48,21 +48,46 @@ execFileSync(
   { cwd: web, stdio: ['ignore', 'ignore', 'inherit'] },
 );
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const server = createServer((request, response) => {
-  const path = new URL(request.url, 'http://local').pathname;
-  const file = join(dist, path === '/' ? 'index.html' : path);
-  try {
-    if (!file.startsWith(dist + sep)) throw new Error('outside');
-    const body = readFileSync(file);
-    response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
-    response.end(body);
-  } catch {
-    response.writeHead(404).end();
-  }
-});
-await new Promise((done) => server.listen(0, '127.0.0.1', done));
-const url = `http://127.0.0.1:${server.address().port}/`;
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+async function serve() {
+  /** 設了之後 sw.js 換一個版本號，等於部署了新版 */
+  let release = null;
+  const server = createServer((request, response) => {
+    const path = new URL(request.url, 'http://local').pathname;
+    const file = join(dist, path === '/' ? 'index.html' : path);
+    try {
+      if (!file.startsWith(dist + sep)) throw new Error('outside');
+      let body = readFileSync(file);
+      if (release && path === '/sw.js') {
+        body = String(body).replace(/VERSION = "[^"]+"/, `VERSION = "${release}"`);
+      }
+      const type = TYPES[extname(file)] ?? 'application/octet-stream';
+      response.writeHead(200, { 'content-type': type });
+      response.end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/`,
+    publish(version) {
+      release = version;
+    },
+    close() {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+const shared = await serve();
 
 const browser = await chromium.launch({
   args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
@@ -142,17 +167,21 @@ async function run(name, size) {
     }
   };
 
+  // 要試斷網的情境用自己的伺服器，關掉它就是真的連不到
+  const own = scenario.ownServer ? await serve() : null;
   try {
-    await page.goto(url);
+    await page.goto((own ?? shared).url);
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
-    await scenario.run({ page, press, shot, note: (text) => notes.push(text) });
+    const note = (text) => notes.push(text);
+    await scenario.run({ page, press, shot, note, server: own });
   } catch (error) {
     problems.push(error.message.split('\n')[0]);
     // 卡住時的畫面也放進總覽圖，不用為了看一眼再跑一次
     await shot('error').catch(() => {});
   }
   await page.close();
+  own?.close();
   return { size, problems: [...new Set(problems)], notes, shots };
 }
 
@@ -194,6 +223,6 @@ for (const name of names) {
   say(`總覽圖：${await sheet(name, results)}`);
 }
 await browser.close();
-server.close();
+shared.close();
 say(`${failed ? '有問題' : '全部通過'}，${Math.round((Date.now() - started) / 1000)}s`);
 process.exit(failed ? 1 : 0);

@@ -336,6 +336,30 @@ button:disabled {
   padding: 12px 16px;
 }
 
+.offline-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+.update p {
+  flex: 1;
+  margin: 0;
+}
+
+.update button {
+  flex-shrink: 0;
+}
+
 .setup h1 {
   margin: 0;
   font-size: 1.5rem;

@@ -90,6 +90,9 @@ export const zhTW = {
     noSaveHelp: '你是第一位玩家，其他座位由電腦操作。這個瀏覽器不能存檔，離開後進度會消失。',
     brokenSave: '上一局的存檔和目前版本不合，沒辦法接續。開新局會換成新的存檔。',
     resume: '繼續上一局',
+    offlineReady: '遊戲檔案已存在這台裝置，斷網也能玩。',
+    updateReady: '有新版本。更新後頁面會重新整理；如果規則有改，上一局可能接不回來。',
+    updateNow: '更新',
     resumeHelp: (players: number) =>
       `上一局（${players} 人）存在這台裝置，可以從停下的地方接著玩。`,
     newGame: '開始新遊戲',

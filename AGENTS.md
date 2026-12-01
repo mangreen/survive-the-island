@@ -14,6 +14,7 @@
 |---|---|---|
 | 開發伺服器 | `make dev` | `pnpm install && pnpm dev` |
 | 完整檢查（提交前必跑） | `make check` | `pnpm check` |
+| 正式版預覽（試斷網，埠 4173） | `make preview` | `pnpm --filter @sti/web build && pnpm --filter @sti/web preview` |
 
 `check` 依序跑 format、lint、型別檢查、測試、build。
 
