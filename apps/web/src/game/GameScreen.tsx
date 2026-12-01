@@ -9,6 +9,7 @@ import { viewLayout } from '../scene/viewLayout';
 import { ActionPanel, SubjectButton } from './ActionPanel';
 import { CellMenu, Dock } from './BoardMenus';
 import { HandRow } from './HandRow';
+import { logItems, type LogItem } from './log';
 import {
   NOTHING,
   boardChoices,
@@ -19,6 +20,7 @@ import {
 } from './choices';
 import { playerToAct, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { LogPanel, NewsToast } from './EventLog';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
@@ -93,7 +95,7 @@ interface Props {
 
 export function GameScreen({ session, onLeave, onRestart }: Props) {
   const text = t.game;
-  const { view, actions, routes, step, events, paused, fast } = useSyncExternalStore(
+  const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
   );
@@ -103,6 +105,15 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
+
+  const items = logItems(history, {
+    name,
+    ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
+    creaturesSteered: view.settings.creatures === 'player',
+  });
+  const news = items
+    .filter((item): item is LogItem & { kind: 'news' } => item.kind === 'news')
+    .at(-1);
 
   // 選擇只對當下這一步有效，盤面一變就作廢
   const [held, setHeld] = useState<{ step: number; selection: Selection }>({
@@ -186,15 +197,28 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     scene?.perform(actingKey ? actingKey.split(' ') : []);
   }, [scene, actingKey]);
 
+  // 翻紀錄時電腦先停下，關掉後恢復原狀
+  const [reading, setReading] = useState<{ wasPaused: boolean } | null>(null);
+  const openLog = () => {
+    setReading({ wasPaused: paused });
+    session.setPaused(true);
+  };
+  const closeLog = useCallback(() => {
+    if (!reading) return;
+    session.setPaused(reading.wasPaused);
+    setReading(null);
+  }, [reading, session]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      closeLog();
       setAsked(null);
       setHeld((current) => ({ ...current, selection: NOTHING }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [closeLog]);
 
   const target = board.pending.length > 0 ? selection.target : null;
   // 目標格上還有別的可選棋子時，讓玩家能改選它
@@ -279,6 +303,10 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             <p>{banner}</p>
           </div>
         )}
+        {!busy && !confirming && !reading && (!over || peeking) && (
+          <NewsToast news={news} onOpen={openLog} />
+        )}
+        {reading && !confirming && <LogPanel items={items} name={name} onClose={closeLog} />}
         {open && scene && chooser && (
           <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
             {chooser.subjects.map((subject) => (

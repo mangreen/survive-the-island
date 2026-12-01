@@ -578,6 +578,100 @@ button:disabled {
   padding-inline: 10px;
 }
 
+/* 棋盤上方：紀錄按鈕和最新消息。只有按鈕吃點擊，消息蓋到格子也點得下去 */
+.news {
+  position: absolute;
+  z-index: 2;
+  inset: 2px 8px auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.news button {
+  min-width: 64px;
+  min-height: 44px;
+  pointer-events: auto;
+}
+
+.news p {
+  display: flex;
+  flex-direction: column;
+  max-width: 34em;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgb(244 234 210 / 92%);
+  box-shadow: 0 2px 6px rgb(58 42 32 / 30%);
+  color: #3a2a20;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* 骰子還在畫面上時，上方讓給它 */
+.dice-show ~ .news {
+  display: none;
+}
+
+.log-panel {
+  position: absolute;
+  z-index: 4;
+  inset: 8px;
+  display: flex;
+  flex-direction: column;
+  max-width: 34em;
+  margin-inline: auto;
+  padding: 8px 10px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 3px 4px 0 rgb(58 42 32 / 28%);
+}
+
+.log-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.log-panel h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.log-panel header button {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.log-panel ol {
+  min-height: 0;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.log-panel li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--paper-shade);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.log-panel li.turn {
+  color: #7a6350;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 /* 目的地的步數牌。不吃點擊，疊在棋盤上、按鈕和選單底下 */
 .step-badges {
   position: absolute;
