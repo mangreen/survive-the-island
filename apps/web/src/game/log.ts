@@ -16,7 +16,13 @@ export interface LogStep {
 
 export type LogItem =
   | { readonly kind: 'turn'; readonly step: number; readonly player: PlayerId }
-  | { readonly kind: 'news'; readonly step: number; readonly lines: readonly string[] };
+  | {
+      readonly kind: 'news';
+      /** 這局第幾件事，從 1 開始；之後發生的事不會改到前面的號碼 */
+      readonly no: number;
+      readonly step: number;
+      readonly lines: readonly string[];
+    };
 
 export interface LogNames {
   readonly name: NameOf;
@@ -180,12 +186,14 @@ export function logItems(history: readonly LogStep[], names: LogNames): LogItem[
   }
 
   let roller: PlayerId | null = null;
+  let count = 0;
   return chunks.flatMap(({ entry }): LogItem[] => {
     for (const event of entry.events) {
       if (event.type === 'dieRolled') roller = event.player;
     }
     const lines = sentences(entry, wording, roller);
-    const items: LogItem[] = lines.length > 0 ? [{ kind: 'news', step: entry.step, lines }] : [];
+    const items: LogItem[] =
+      lines.length > 0 ? [{ kind: 'news', no: ++count, step: entry.step, lines }] : [];
     for (const event of entry.events) {
       if (event.type === 'turnStarted') {
         items.push({ kind: 'turn', step: entry.step, player: event.player });

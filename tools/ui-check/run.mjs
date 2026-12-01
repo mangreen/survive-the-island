@@ -144,6 +144,8 @@ async function run(name, size) {
     await scenario.run({ page, press, shot, note: (text) => notes.push(text) });
   } catch (error) {
     problems.push(error.message.split('\n')[0]);
+    // 卡住時的畫面也放進總覽圖，不用為了看一眼再跑一次
+    await shot('error').catch(() => {});
   }
   await page.close();
   return { size, problems: [...new Set(problems)], notes, shots };
