@@ -12,5 +12,6 @@ export {
   type TileBacksMode,
   type TileKind,
 } from './tiles';
+export { moveRoutes, type Route } from './routes';
 export type * from './types';
 export { viewFor, type PlayerView } from './view';

@@ -96,8 +96,11 @@ export interface BoardScene {
   resetView(): void;
   /** 取景時畫面下方要空出多少 CSS px 給浮在上面的按鈕 */
   reserveBottom(pixels: number): void;
-  /** 某一格或營地現在在畫面上的位置（相對 canvas 左上角，CSS px） */
-  screenPoint(place: string): ScreenPoint;
+  /**
+   * 某一格或營地現在在畫面上的位置（相對 canvas 左上角，CSS px）。
+   * towardViewer 是從格子中央往鏡頭方向挪多少，單位是格子半徑
+   */
+  screenPoint(place: string, towardViewer?: number): ScreenPoint;
   /** 鏡頭或畫面大小改變時呼叫；回傳取消訂閱 */
   onViewChange(listener: () => void): () => void;
   /** 先暖機再取樣。分頁被隱藏會讓結果失真，此時 reject。 */
@@ -494,11 +497,16 @@ export function createBoardScene(
       bottomReserve = pixels;
       resetView();
     },
-    screenPoint(place) {
+    screenPoint(place, towardViewer = 0) {
       const isle = isleOfPlace(place);
       const { x, z } = isle === null ? toWorld(toHex(place)) : CAMPS[isle]!;
       camera.updateMatrixWorld();
-      const point = new THREE.Vector3(x, markHeight(place), z).project(camera);
+      const nudge = new THREE.Vector3()
+        .subVectors(camera.position, controls.target)
+        .setY(0)
+        .normalize()
+        .multiplyScalar(towardViewer * HEX_RADIUS);
+      const point = new THREE.Vector3(x, markHeight(place), z).add(nudge).project(camera);
       return {
         x: ((point.x + 1) / 2) * width,
         y: ((1 - point.y) / 2) * height,

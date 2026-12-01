@@ -46,6 +46,7 @@ export function ActionPanel(props: Props) {
   const pieces = board.subjects.filter((s) => s.kind !== 'cell');
   const placing = pieces.some((s) => s.kind === 'value');
   const at = selection.target === null ? 0 : targets.indexOf(selection.target) + 1;
+  const cost = selection.target === null ? undefined : board.costs.get(selection.target);
 
   const chips = pieces.map((subject) => (
     <SubjectButton
@@ -78,6 +79,7 @@ export function ActionPanel(props: Props) {
             {selection.target && isleOfPlace(selection.target) !== null
               ? text.safeTarget
               : text.targetCount(at, targets.length)}
+            {cost !== undefined && `・${text.stepCost(cost)}`}
           </span>
           <button
             type="button"

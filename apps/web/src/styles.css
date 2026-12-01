@@ -578,6 +578,26 @@ button:disabled {
   padding-inline: 10px;
 }
 
+/* 目的地的步數牌。不吃點擊，疊在棋盤上、按鈕和選單底下 */
+.step-badges {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.step-badges span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 2px;
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font-weight: 700;
+  text-align: center;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;
