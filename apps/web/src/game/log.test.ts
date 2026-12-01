@@ -12,7 +12,7 @@ const owners = new Map([
   [3, 2],
 ]);
 const names: LogNames = {
-  name: (player) => `玩家${player}`,
+  name: (player) => `玩家${player}號`,
   ownerOf: (id) => owners.get(id)!,
   creaturesSteered: true,
 };
@@ -45,12 +45,12 @@ describe('遊戲紀錄', () => {
         { type: 'creatureRemoved', cause: 'whirlpool', creature: 'shark', id: 0, cell },
       ),
     ).toEqual([
-      '玩家1沉掉一塊沙灘。',
-      '板塊沉了，玩家1的 1 個人物落海。',
+      '玩家1號沉掉一塊沙灘。',
+      '板塊沉了，玩家1號的 1 個人物落海。',
       '翻開「大漩渦」：這一格和相鄰海格上的東西全部捲走。',
       '大漩渦捲走 1 艘船。',
-      '玩家2的 2 個人物被大漩渦捲走，出局。',
-      '玩家1的 1 個人物被大漩渦捲走，出局。',
+      '玩家2號的 2 個人物被大漩渦捲走，出局。',
+      '玩家1號的 1 個人物被大漩渦捲走，出局。',
       '大漩渦捲走 1 隻鯊魚。',
     ]);
   });
@@ -62,8 +62,8 @@ describe('遊戲紀錄', () => {
       { step: 3, events: [walk(2, 'c'), { type: 'moveEnded', cause: 'move', player: 1 }] },
     ];
     expect(lines(history)).toEqual([
-      '玩家1的人物移動 2 步，走到另一塊板塊。',
-      '玩家1的人物移動 1 步，走到另一塊板塊。',
+      '玩家1號的人物移動 2 步，走到另一塊板塊。',
+      '玩家1號的人物移動 1 步，走到另一塊板塊。',
     ]);
   });
 
@@ -80,7 +80,7 @@ describe('遊戲紀錄', () => {
       { step: 1, events: [{ type: 'dieRolled', cause: 'die', player: 2, die: 'whale' }] },
       { step: 2, events: [crawl('a', 'b'), crawl('b', 'c')] },
     ];
-    expect(lines(history)).toEqual(['玩家2擲出鯨魚。', '玩家2讓鯨魚移動 2 格。']);
+    expect(lines(history)).toEqual(['玩家2號擲出鯨魚。', '玩家2號讓鯨魚移動 2 格。']);
     expect(lines(history, { ...names, creaturesSteered: false })[1]).toBe('鯨魚移動 2 格。');
   });
 
@@ -98,14 +98,20 @@ describe('遊戲紀錄', () => {
       names,
     );
     expect(items).toEqual([
-      { kind: 'news', step: 1, lines: ['玩家1擲出鯊魚。', '場上沒有鯊魚，換下一位。'] },
+      { kind: 'news', step: 1, lines: ['玩家1號擲出鯊魚。', '場上沒有鯊魚，換下一位。'] },
       { kind: 'turn', step: 1, player: 2 },
     ]);
   });
 
+  it('名字以數字結尾時和後面的字隔開', () => {
+    const numbered = { ...names, name: (player: number) => `電腦 ${player}` };
+    const events: GameEvent[] = [{ type: 'defenseDeclined', cause: 'player', player: 2 }];
+    expect(lines([{ step: 1, events }], numbered)).toEqual(['電腦 2 沒有防禦。']);
+  });
+
   it('收下的板塊只有自己看得到是什麼', () => {
     const events: GameEvent[] = [{ type: 'tileKept', cause: 'sink', player: 1 }];
-    expect(lines([{ step: 1, events }])).toEqual(['玩家1把翻到的板塊收進手裡（內容保密）。']);
+    expect(lines([{ step: 1, events }])).toEqual(['玩家1號把翻到的板塊收進手裡（內容保密）。']);
     expect(lines([{ step: 1, events, gained: 'dolphin' }])).toEqual(['你翻到「海豚」，收進手裡。']);
   });
 

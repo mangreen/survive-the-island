@@ -18,7 +18,7 @@ import {
   type Selection,
   type Subject,
 } from './choices';
-import { playerToAct, statusText, type NameOf } from './describe';
+import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { LogPanel, NewsToast } from './EventLog';
 import { StepBadges } from './StepBadges';
@@ -103,6 +103,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
   const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
+  const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
 
@@ -271,7 +272,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
   const banner =
-    show && show.kind !== 'die' && busy ? text.show[show.kind](name(show.player)) : null;
+    show && show.kind !== 'die' && busy ? text.show[show.kind](inline(show.player)) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
     <header className="turn-status">
@@ -290,7 +291,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         {show?.kind === 'die' && (
           <DiceRoll
             key={step}
-            roller={name(show.player)}
+            roller={inline(show.player)}
             die={show.die}
             wasted={show.wasted}
             rolling={busy}
@@ -303,8 +304,13 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             <p>{banner}</p>
           </div>
         )}
-        {!busy && !confirming && !reading && (!over || peeking) && (
-          <NewsToast news={news} onOpen={openLog} />
+        {!confirming && !reading && (!over || peeking) && (
+          <NewsToast
+            news={news}
+            // 演出中不先講結果；玩家正在點棋盤時也收起來
+            quiet={busy || selection.subject !== null || chooser !== null}
+            onOpen={openLog}
+          />
         )}
         {reading && !confirming && <LogPanel items={items} name={name} onClose={closeLog} />}
         {open && scene && chooser && (
@@ -399,7 +405,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         )}
         {over && !confirming && !peeking && (
           <div className="result">
-            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(name(show.player))}</p>}
+            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             <ol>
               {over.standings.map((s) => (
@@ -433,7 +439,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
                 ? text.show.watching
                 : over
                   ? text.status.over
-                  : text.waitingFor(name(playerToAct(view)!))}
+                  : text.waitingFor(inline(playerToAct(view)!))}
           </p>
           <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
         </section>

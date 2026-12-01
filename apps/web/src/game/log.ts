@@ -4,7 +4,7 @@
  */
 import type { GameEvent, HandKind, PlayerId } from '@sti/rules';
 import { t } from '../i18n';
-import type { NameOf } from './describe';
+import { spaced, type NameOf } from './describe';
 
 export interface LogStep {
   /** 第幾步發生的 */
@@ -168,6 +168,7 @@ function walker(events: readonly GameEvent[]): string | null {
 
 /** 依發生順序；同一個棋子連續走的步數合在一起 */
 export function logItems(history: readonly LogStep[], names: LogNames): LogItem[] {
+  const wording: LogNames = { ...names, name: spaced(names.name) };
   const chunks: { piece: string | null; entry: LogStep }[] = [];
   for (const entry of history) {
     const piece = walker(entry.events);
@@ -183,7 +184,7 @@ export function logItems(history: readonly LogStep[], names: LogNames): LogItem[
     for (const event of entry.events) {
       if (event.type === 'dieRolled') roller = event.player;
     }
-    const lines = sentences(entry, names, roller);
+    const lines = sentences(entry, wording, roller);
     const items: LogItem[] = lines.length > 0 ? [{ kind: 'news', step: entry.step, lines }] : [];
     for (const event of entry.events) {
       if (event.type === 'turnStarted') {

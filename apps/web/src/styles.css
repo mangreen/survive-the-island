@@ -578,20 +578,24 @@ button:disabled {
   padding-inline: 10px;
 }
 
-/* 棋盤上方：紀錄按鈕和最新消息。只有按鈕吃點擊，消息蓋到格子也點得下去 */
+/*
+ * 棋盤上方：左上角的紀錄按鈕和旁邊的最新消息。角落是安全島的邊緣，不擋海格；
+ * 只有按鈕吃點擊，消息蓋到格子也點得下去
+ */
 .news {
   position: absolute;
   z-index: 2;
-  inset: 2px 8px auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  inset: 2px 6px auto;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  justify-items: center;
+  gap: 6px;
   pointer-events: none;
 }
 
 .news button {
-  min-width: 64px;
+  min-width: 56px;
   min-height: 44px;
   pointer-events: auto;
 }
@@ -612,8 +616,8 @@ button:disabled {
   text-align: center;
 }
 
-/* 骰子還在畫面上時，上方讓給它 */
-.dice-show ~ .news {
+/* 骰子還在畫面上時，上方讓給它；左上角的按鈕不受影響 */
+.dice-show ~ .news p {
   display: none;
 }
 
@@ -666,7 +670,7 @@ button:disabled {
   line-height: 1.4;
 }
 
-.log-panel li.turn {
+.log-panel li.log-turn {
   color: #7a6350;
   font-size: 0.75rem;
   font-weight: 700;
