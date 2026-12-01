@@ -4,6 +4,7 @@
  */
 import type { Room } from '@sti/room';
 import type { Action, GameEvent, PlayerId, PlayerView, Route } from '@sti/rules';
+import { isImportant, type LogStep } from './log';
 import { showFor, showMillis } from './shows';
 
 export interface Snapshot {
@@ -17,6 +18,8 @@ export interface Snapshot {
   readonly step: number;
   /** 最近一步發生的事，畫面用來決定要演什麼 */
   readonly events: readonly GameEvent[];
+  /** 這局到目前每一步發生的事，給遊戲紀錄用 */
+  readonly history: readonly LogStep[];
   readonly paused: boolean;
   readonly fast: boolean;
 }
@@ -38,6 +41,8 @@ export interface Timers {
 
 /** 電腦每一步的間隔（毫秒）；布置階段步數多，走快一點 */
 export const BOT_DELAY = { turn: 900, setup: 300, fast: 120 } as const;
+/** 發生要緊的事之後多停一下，讓玩家讀完說明 */
+export const READ_DELAY = { normal: 2200, fast: 600 } as const;
 
 const WINDOW_TIMERS: Timers = {
   set: (run, ms) => setTimeout(run, ms),
@@ -55,6 +60,7 @@ export function createLocalSession(
   let pending: unknown = null;
   let step = 0;
   let events: readonly GameEvent[] = [];
+  let history: readonly LogStep[] = [];
 
   const take = (): Snapshot => ({
     view: room.view(viewer),
@@ -63,6 +69,7 @@ export function createLocalSession(
     actor: room.actor(),
     step,
     events,
+    history,
     paused,
     fast,
   });
@@ -79,18 +86,31 @@ export function createLocalSession(
     if (paused || listeners.size === 0 || actor === null || room.seats[actor] !== 'bot') return;
     const slow = view.phase.kind === 'turn' ? BOT_DELAY.turn : BOT_DELAY.setup;
     // 有演出就等演完，電腦才不會蓋掉畫面
-    const watching = showMillis(showFor(snapshot.events, view), fast);
+    const show = showFor(snapshot.events, view);
+    const watching = showMillis(show, fast);
+    const reading = !isImportant(snapshot.events) ? 0 : fast ? READ_DELAY.fast : READ_DELAY.normal;
+    // 說明在大場面演完才出現，要再留時間讀；擲骰停下時就看得到了
+    const after = show && show.kind !== 'die' ? watching + reading : Math.max(watching, reading);
     pending = timers.set(
       () => {
         pending = null;
+        const hand = room.view(viewer).hand.length;
         const result = room.stepBot();
         if (result && !result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
-        events = result?.events ?? [];
-        step++;
+        record(result?.events ?? [], hand);
         publish();
       },
-      Math.max(fast ? BOT_DELAY.fast : slow, watching),
+      Math.max(fast ? BOT_DELAY.fast : slow, after),
     );
+  }
+
+  /** 記下這一步；手牌多了代表自己收下一片板塊（加在最後面） */
+  function record(happened: readonly GameEvent[], handBefore: number) {
+    events = happened;
+    step++;
+    const { hand } = room.view(viewer);
+    const gained = hand.length > handBefore ? hand.at(-1) : undefined;
+    history = [...history, { step, events, ...(gained ? { gained } : {}) }];
   }
 
   function publish() {
@@ -111,6 +131,7 @@ export function createLocalSession(
     getSnapshot: () => snapshot,
     submit(...steps) {
       const happened: GameEvent[] = [];
+      const hand = room.view(viewer).hand.length;
       let moved = false;
       for (const action of steps) {
         const result = room.submit(viewer, action);
@@ -120,8 +141,7 @@ export function createLocalSession(
       }
       // 被拒絕時房間沒有任何改變，不用通知
       if (!moved) return;
-      events = happened;
-      step++;
+      record(happened, hand);
       publish();
     },
     setPaused(next) {

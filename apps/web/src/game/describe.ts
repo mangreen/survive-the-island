@@ -4,6 +4,14 @@ import { t } from '../i18n';
 
 export type NameOf = (player: PlayerId) => string;
 
+/** 寫進句子用：名字以數字結尾時（電腦 2）和後面的中文之間空一格 */
+export const spaced =
+  (name: NameOf): NameOf =>
+  (player) => {
+    const label = name(player);
+    return /\d$/.test(label) ? `${label} ` : label;
+  };
+
 export function statusText(view: PlayerView, name: NameOf): string {
   const text = t.game.status;
   const { phase } = view;

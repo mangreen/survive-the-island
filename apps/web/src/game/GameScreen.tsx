@@ -9,6 +9,7 @@ import { viewLayout } from '../scene/viewLayout';
 import { ActionPanel, SubjectButton } from './ActionPanel';
 import { CellMenu, Dock } from './BoardMenus';
 import { HandRow } from './HandRow';
+import { logItems, type LogItem } from './log';
 import {
   NOTHING,
   boardChoices,
@@ -17,8 +18,9 @@ import {
   type Selection,
   type Subject,
 } from './choices';
-import { playerToAct, statusText, type NameOf } from './describe';
+import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { LogPanel, NewsToast } from './EventLog';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
@@ -93,7 +95,7 @@ interface Props {
 
 export function GameScreen({ session, onLeave, onRestart }: Props) {
   const text = t.game;
-  const { view, actions, routes, step, events, paused, fast } = useSyncExternalStore(
+  const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
   );
@@ -101,8 +103,18 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
   const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
+  const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
+
+  const items = logItems(history, {
+    name,
+    ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
+    creaturesSteered: view.settings.creatures === 'player',
+  });
+  const news = items
+    .filter((item): item is LogItem & { kind: 'news' } => item.kind === 'news')
+    .at(-1);
 
   // 選擇只對當下這一步有效，盤面一變就作廢
   const [held, setHeld] = useState<{ step: number; selection: Selection }>({
@@ -186,15 +198,28 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     scene?.perform(actingKey ? actingKey.split(' ') : []);
   }, [scene, actingKey]);
 
+  // 翻紀錄時電腦先停下，關掉後恢復原狀
+  const [reading, setReading] = useState<{ wasPaused: boolean } | null>(null);
+  const openLog = () => {
+    setReading({ wasPaused: paused });
+    session.setPaused(true);
+  };
+  const closeLog = useCallback(() => {
+    if (!reading) return;
+    session.setPaused(reading.wasPaused);
+    setReading(null);
+  }, [reading, session]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      closeLog();
       setAsked(null);
       setHeld((current) => ({ ...current, selection: NOTHING }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [closeLog]);
 
   const target = board.pending.length > 0 ? selection.target : null;
   // 目標格上還有別的可選棋子時，讓玩家能改選它
@@ -247,7 +272,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
   const banner =
-    show && show.kind !== 'die' && busy ? text.show[show.kind](name(show.player)) : null;
+    show && show.kind !== 'die' && busy ? text.show[show.kind](inline(show.player)) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
     <header className="turn-status">
@@ -266,7 +291,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         {show?.kind === 'die' && (
           <DiceRoll
             key={step}
-            roller={name(show.player)}
+            roller={inline(show.player)}
             die={show.die}
             wasted={show.wasted}
             rolling={busy}
@@ -279,6 +304,15 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             <p>{banner}</p>
           </div>
         )}
+        {!confirming && !reading && (!over || peeking) && (
+          <NewsToast
+            news={news}
+            // 演出中不先講結果；玩家正在點棋盤時也收起來
+            quiet={busy || selection.subject !== null || chooser !== null}
+            onOpen={openLog}
+          />
+        )}
+        {reading && !confirming && <LogPanel items={items} name={name} onClose={closeLog} />}
         {open && scene && chooser && (
           <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
             {chooser.subjects.map((subject) => (
@@ -371,7 +405,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         )}
         {over && !confirming && !peeking && (
           <div className="result">
-            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(name(show.player))}</p>}
+            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             <ol>
               {over.standings.map((s) => (
@@ -405,7 +439,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
                 ? text.show.watching
                 : over
                   ? text.status.over
-                  : text.waitingFor(name(playerToAct(view)!))}
+                  : text.waitingFor(inline(playerToAct(view)!))}
           </p>
           <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
         </section>
