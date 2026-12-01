@@ -194,11 +194,10 @@ export const zhTW = {
       `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
     creatures: creatureNames,
     showBoard: '看棋盤',
-    openLog: '紀錄',
-    moreNews: (n: number) => `還有 ${n} 件事，點「紀錄」看全部。`,
+    tabs: { label: '面板分頁', act: '行動', yourTurn: '輪到你', log: '紀錄' },
+    moreNews: (n: number) => `還有 ${n} 件事，到「紀錄」分頁看全部。`,
     logTitle: '發生過的事（最新的在下面）',
     logEmpty: '還沒有事情發生。',
-    logClose: '關閉紀錄',
     logTurn: (name: string) => `輪到${name}`,
     log: {
       placed: (who: string, n: number) => `${who}放了 ${n} 個人物。`,

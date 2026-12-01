@@ -67,6 +67,23 @@ describe('遊戲紀錄', () => {
     ]);
   });
 
+  it('每件事照發生順序編號；回合標題不占號碼，後面的事不改掉前面的號碼', () => {
+    const history: LogStep[] = [
+      { step: 1, events: [{ type: 'turnStarted', cause: 'turn', player: 1 }] },
+      { step: 2, events: [walk(1, 'a')] },
+      { step: 3, events: [walk(1, 'b')] },
+      { step: 4, events: [walk(2, 'c')] },
+    ];
+    const numbers = (until: number) =>
+      logItems(history.slice(0, until), names).flatMap((item) =>
+        item.kind === 'news' ? [item.no] : [],
+      );
+    // 同一隻棋子接著走是同一件事，號碼不變
+    expect(numbers(2)).toEqual([1]);
+    expect(numbers(3)).toEqual([1]);
+    expect(numbers(4)).toEqual([1, 2]);
+  });
+
   it('生物移動寫出是誰移的、走幾格；自然模式不掛在玩家名下', () => {
     const crawl = (from: string, to: string): GameEvent => ({
       type: 'creatureMoved',
@@ -98,7 +115,7 @@ describe('遊戲紀錄', () => {
       names,
     );
     expect(items).toEqual([
-      { kind: 'news', step: 1, lines: ['玩家1號擲出鯊魚。', '場上沒有鯊魚，換下一位。'] },
+      { kind: 'news', no: 1, step: 1, lines: ['玩家1號擲出鯊魚。', '場上沒有鯊魚，換下一位。'] },
       { kind: 'turn', step: 1, player: 2 },
     ]);
   });

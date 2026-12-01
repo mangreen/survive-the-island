@@ -78,6 +78,8 @@ export interface BoardScene {
   showMarks(marks: Marks): void;
   /** 讓這些棋子或板塊做提示動作（explorer:3、boat:1、creature:shark:0、tile:格子） */
   perform(keys: readonly string[]): void;
+  /** 打海豚牌選到人物時，海豚先浮出來在旁邊探頭；null 是收起來 */
+  peekDolphin(explorer: number | null): void;
   /** 海豚浮出來，載著人沿路徑游到終點 */
   rideDolphin(ride: {
     explorer: number;
@@ -479,6 +481,7 @@ export function createBoardScene(
     showLayout,
     showMarks: markLayer.show,
     perform: performers.perform,
+    peekDolphin: (explorer) => performers.peek(explorer === null ? null : `explorer:${explorer}`),
     rideDolphin({ path, ...ride }) {
       if (motion) performers.ride({ ...ride, path: path.map((cell) => toWorld(toHex(cell))) });
     },

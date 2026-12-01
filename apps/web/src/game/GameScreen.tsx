@@ -20,7 +20,8 @@ import {
 } from './choices';
 import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
-import { LogPanel, NewsToast } from './EventLog';
+import { LogList, NewsToast } from './EventLog';
+import { PanelTabs, type PanelTab } from './PanelTabs';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
@@ -138,12 +139,16 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     session.submit(...steps);
   };
 
+  const [tab, setTab] = useState<PanelTab>('act');
+
   // 場景只註冊一次點擊處理，裡面永遠呼叫最新的版本
   const tap = useRef<(cell: CellKey) => void>(() => {});
   useEffect(() => {
     tap.current = (cell) => {
       if (busy || actions.length === 0) return;
       const result = tapCell(board, selection, cell);
+      // 在棋盤上操作就回到行動頁，才看得到可以做什麼
+      setTab('act');
       if (result.kind === 'submit') submit(...result.move.steps);
       else if (result.kind === 'select') select(result.selection);
       else setAsked({ step, place: cell, subjects: result.subjects });
@@ -182,6 +187,15 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   }
   const actingKey = acting.join(' ');
 
+  // 打海豚牌選到人物，海豚就先浮出來打招呼
+  const friend =
+    open && selection.tool === 'dolphin' && board.selected?.kind === 'explorer'
+      ? board.selected.id
+      : null;
+  useEffect(() => {
+    scene?.peekDolphin(friend);
+  }, [scene, friend]);
+
   // 只有盤面改變才重排棋子；暫停之類的操作不重建
   const layout = JSON.stringify(viewLayout(view));
   const shown = useRef<{ scene: BoardScene; layout: string } | null>(null);
@@ -198,28 +212,15 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     scene?.perform(actingKey ? actingKey.split(' ') : []);
   }, [scene, actingKey]);
 
-  // 翻紀錄時電腦先停下，關掉後恢復原狀
-  const [reading, setReading] = useState<{ wasPaused: boolean } | null>(null);
-  const openLog = () => {
-    setReading({ wasPaused: paused });
-    session.setPaused(true);
-  };
-  const closeLog = useCallback(() => {
-    if (!reading) return;
-    session.setPaused(reading.wasPaused);
-    setReading(null);
-  }, [reading, session]);
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      closeLog();
       setAsked(null);
       setHeld((current) => ({ ...current, selection: NOTHING }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [closeLog]);
+  }, []);
 
   const target = board.pending.length > 0 ? selection.target : null;
   // 目標格上還有別的可選棋子時，讓玩家能改選它
@@ -280,6 +281,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         {rolling ? text.status.roll(name(show.player)) : (banner ?? statusText(view, name))}
       </h1>
       <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
+      <PanelTabs tab={tab} waiting={tab !== 'act' && open} onChange={setTab} />
     </header>
   );
 
@@ -304,15 +306,14 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
             <p>{banner}</p>
           </div>
         )}
-        {!confirming && !reading && (!over || peeking) && (
+        {!confirming && (!over || peeking) && (
           <NewsToast
             news={news}
             // 演出中不先講結果；玩家正在點棋盤時也收起來
-            quiet={busy || selection.subject !== null || chooser !== null}
-            onOpen={openLog}
+            // 紀錄頁開著時不重複寫一次
+            quiet={busy || tab === 'log' || selection.subject !== null || chooser !== null}
           />
         )}
-        {reading && !confirming && <LogPanel items={items} name={name} onClose={closeLog} />}
         {open && scene && chooser && (
           <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
             {chooser.subjects.map((subject) => (
@@ -419,7 +420,12 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
         )}
       </section>
 
-      {open ? (
+      {tab === 'log' ? (
+        <section className="actions" aria-label={text.actions}>
+          {header}
+          <LogList items={items} name={name} />
+        </section>
+      ) : open ? (
         <ActionPanel
           header={header}
           showPrompt={cardMessage === null}

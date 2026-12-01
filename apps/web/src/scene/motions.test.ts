@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { dolphinPose, ejecta, frameAt, sway, swirl, volcanoPose, whirlpoolPose } from './motions';
+import {
+  PEEK_RISE_MS,
+  dolphinPose,
+  ejecta,
+  frameAt,
+  peekPose,
+  sway,
+  swirl,
+  volcanoPose,
+  whirlpoolPose,
+} from './motions';
 
 const times = { surface: 700, step: 600, dive: 700 };
 const path = [
@@ -7,6 +17,23 @@ const path = [
   { x: 2, z: 0 },
   { x: 1, z: 2 },
 ];
+
+describe('peekPose', () => {
+  it('從水下冒出來', () => {
+    expect(peekPose(0).y).toBeLessThan(-1);
+    expect(peekPose(PEEK_RISE_MS).y).toBeCloseTo(0);
+    expect(peekPose(0).sway).toBe(0);
+  });
+
+  it('停在水面附近輕輕晃，不會沉回去', () => {
+    const later = Array.from({ length: 40 }, (_, i) => peekPose(PEEK_RISE_MS + i * 100));
+    for (const { y, sway: lean } of later) {
+      expect(Math.abs(y)).toBeLessThanOrEqual(0.05);
+      expect(Math.abs(lean)).toBeLessThanOrEqual(0.16);
+    }
+    expect(Math.max(...later.map((pose) => Math.abs(pose.sway)))).toBeGreaterThan(0.1);
+  });
+});
 
 describe('dolphinPose', () => {
   it('從起點水下浮出', () => {

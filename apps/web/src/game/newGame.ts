@@ -1,9 +1,15 @@
-import { createRoom, type Seat } from '@sti/room';
+import { createRoom, type GameRecord, type Seat } from '@sti/room';
 import type { GameSettings } from '@sti/rules';
 import { createLocalSession, type Session } from './session';
 
 /** 真人坐第一個座位，其他是電腦。種子用瀏覽器的安全亂數，每局不同 */
 export function startSolo(settings: GameSettings): Session {
+  // 只有 `vite build --mode uicheck` 的版本能從固定局面開始；正式版會整段刪掉
+  if (import.meta.env.MODE === 'uicheck') {
+    // tools/ui-check 放進頁面的固定局面
+    const { uiCheckPosition: saved } = window as { uiCheckPosition?: GameRecord };
+    if (saved) return createLocalSession(createRoom(saved.setup, saved.actions), 0);
+  }
   const [a, b, c, d, botSeed] = crypto.getRandomValues(new Uint32Array(5));
   const seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
     i === 0 ? 'human' : 'bot',
