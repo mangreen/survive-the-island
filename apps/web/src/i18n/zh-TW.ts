@@ -104,6 +104,7 @@ export const zhTW = {
     computer: (n: number) => `電腦 ${n}`,
     actions: '你的操作',
     waitingFor: (name: string) => `等${name}行動…`,
+    overHint: '看看大家的名次。按「重玩」再開一局，或按「離開」回開局畫面。',
     prompts: {
       placeExplorers: (total: number) =>
         `還有 ${total} 個要放：選分值，點綠框板塊，再確認。放下後看不到分值。`,

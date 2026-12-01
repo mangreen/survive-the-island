@@ -1,0 +1,15 @@
+{
+  "setup": {
+    "settings": {
+      "playerCount": 6,
+      "tileBacks": "bounded",
+      "creatures": "player",
+      "sinking": "player",
+      "twoColors": false
+    },
+    "seed": [3, 1, 4, 1],
+    "botSeed": 5,
+    "seats": ["human", "bot", "bot", "bot", "bot", "bot"]
+  },
+  "actions": []
+}

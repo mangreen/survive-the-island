@@ -72,7 +72,11 @@ const browser = await chromium.launch({
 const layoutProblems = () => {
   const found = [];
   const root = document.documentElement;
-  if (root.scrollWidth > innerWidth || root.scrollHeight > innerHeight) found.push('整頁可捲動');
+  const inGame = document.querySelector('.game') !== null;
+  // 開局畫面本來就能上下捲；遊戲畫面兩個方向都不行
+  if (root.scrollWidth > innerWidth || (inGame && root.scrollHeight > innerHeight)) {
+    found.push('整頁可捲動');
+  }
   const panel = document.querySelector('.actions');
   const over = panel ? panel.scrollHeight - panel.clientHeight : 0;
   if (over > 0) found.push(`側欄超出 ${over}px`);
@@ -80,7 +84,7 @@ const layoutProblems = () => {
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden';
   };
-  const small = [...document.querySelectorAll('.game button')].filter((el) => {
+  const small = [...document.querySelectorAll(inGame ? '.game button' : 'button')].filter((el) => {
     const box = el.getBoundingClientRect();
     return seen(el) && !el.closest('details:not([open])') && Math.min(box.width, box.height) < 43.5;
   });
@@ -115,9 +119,9 @@ async function run(name, size) {
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
   page.on('pageerror', (error) => problems.push(error.message));
   const scenario = SCENARIOS[name];
-  const position = JSON.parse(
-    readFileSync(join(here, 'positions', `${scenario.position}.json`), 'utf8'),
-  );
+  const position = scenario.position
+    ? JSON.parse(readFileSync(join(here, 'positions', `${scenario.position}.json`), 'utf8'))
+    : undefined;
   await page.addInitScript(
     ([saved, ms]) => {
       window.uiCheckPosition = saved;
@@ -128,10 +132,10 @@ async function run(name, size) {
 
   /** 用程式按按鈕：不必等軟體繪圖的畫面靜止 */
   const press = (locator) => locator.first().evaluate((button) => button.click());
-  const shot = async (step) => {
+  const shot = async (step, screenshot = {}) => {
     await page.waitForTimeout(FRAME_MS * 2);
     const file = join(options.out, `${name}-${step}-${size}.png`);
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, ...screenshot });
     shots.push({ step, file });
     for (const problem of await page.evaluate(layoutProblems)) {
       problems.push(`${step}：${problem}`);
@@ -140,7 +144,8 @@ async function run(name, size) {
 
   try {
     await page.goto(url);
-    await press(page.getByRole('button', { name: '開始遊戲' }));
+    // 沒有固定局面的情境停在開局畫面
+    if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
     await scenario.run({ page, press, shot, note: (text) => notes.push(text) });
   } catch (error) {
     problems.push(error.message.split('\n')[0]);

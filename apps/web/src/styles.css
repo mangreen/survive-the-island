@@ -385,6 +385,23 @@ button:disabled {
   color: var(--ink-soft);
 }
 
+/* 手機橫向很矮：底列的說明和按鈕排成一列，設定才看得到比較多 */
+@media (orientation: landscape) and (max-height: 499px) {
+  .setup-actions {
+    flex-wrap: nowrap;
+    padding-block: 4px;
+  }
+
+  .setup-actions p {
+    flex: 1;
+    text-align: left;
+  }
+
+  .setup-actions button {
+    flex-shrink: 0;
+  }
+}
+
 /* 回合狀態固定在操作面板最上面，其他內容捲動時它不動 */
 .turn-status {
   display: grid;
@@ -572,6 +589,37 @@ button:disabled {
 
 .chips.values button {
   padding-inline: 4px;
+}
+
+.value-label span + span::before {
+  content: '・';
+}
+
+/* 手機直向的面板高度固定：六個分值排成一列，省下一列的高度給目標切換 */
+@media (orientation: portrait) and (max-width: 599px) {
+  .game .actions .chips.wrap.values {
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+  }
+
+  .game .actions .chips.values button {
+    padding-inline: 0;
+    font-size: 0.75rem;
+  }
+
+  .chips.values .swatch {
+    display: none;
+  }
+
+  .value-label {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+
+  .value-label span + span::before {
+    content: none;
+  }
 }
 
 .piece-list {
