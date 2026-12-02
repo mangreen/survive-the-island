@@ -114,3 +114,101 @@ describe('翻開板塊的大場面', () => {
     expect(showMillis(die, false)).toBeGreaterThan(1200);
   });
 });
+
+describe('生物的場面', () => {
+  const moved = (from: string, to: string): GameEvent => ({
+    type: 'creatureMoved',
+    cause: 'die',
+    creature: 'shark',
+    id: 0,
+    from,
+    to,
+  });
+
+  it('鯊魚游過去吃人：記下路徑和被吃的人', () => {
+    const show = showFor(
+      [
+        moved('3,3', '4,4'),
+        moved('4,4', '5,5'),
+        { type: 'explorerLost', cause: 'shark', explorerId: 3, cell: '5,5' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'attack',
+      creature: 'shark',
+      id: 0,
+      cell: '5,5',
+      path: ['3,3', '4,4', '5,5'],
+      wrecked: [],
+      eaten: ['explorer:3'],
+      fallen: [],
+    });
+    // 有游過去才多一段時間
+    expect(showMillis(show, false)).toBeGreaterThan(
+      showMillis({ ...show!, path: [] } as typeof show, false),
+    );
+  });
+
+  it('鯨魚撞船：船毀、船上的人落水還活著；這步沒有移動就直接攻擊', () => {
+    const show = showFor(
+      [
+        { type: 'boatDestroyed', cause: 'whale', boatId: 1, cell: '5,5' },
+        { type: 'explorerFellIn', cause: 'whale', explorerId: 3, cell: '5,5' },
+      ],
+      { ...view, whales: [{ id: 7, cell: '5,5' }] } as unknown as PlayerView,
+    );
+    expect(show).toMatchObject({
+      kind: 'attack',
+      creature: 'whale',
+      id: 7,
+      path: [],
+      wrecked: ['boat:1'],
+      fallen: ['explorer:3'],
+      eaten: [],
+    });
+  });
+
+  it('防禦成功：生物被擊退', () => {
+    const show = showFor(
+      [
+        { type: 'tilePlayed', cause: 'tile', player: 2, tile: 'sharkDefense' },
+        { type: 'creatureRemoved', cause: 'defense', creature: 'shark', id: 0, cell: '5,5' },
+      ],
+      view,
+    );
+    expect(show).toEqual({ kind: 'repel', creature: 'shark', id: 0, cell: '5,5' });
+  });
+
+  it('沉掉的板塊翻出鯨魚：冒出來，掉進海裡的人一起記下', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'whale' },
+        { type: 'creaturePlaced', cause: 'sink', creature: 'whale', id: 4, cell: '2,2' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'surface',
+      player: 1,
+      creature: 'whale',
+      id: 4,
+      cell: '2,2',
+      caught: ['explorer:3'],
+    });
+  });
+
+  it('大漩渦捲走東西時，不當成生物攻擊', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'whirlpool' },
+        { type: 'boatDestroyed', cause: 'whirlpool', boatId: 1, cell: '2,2' },
+      ],
+      view,
+    );
+    expect(show?.kind).toBe('whirlpool');
+  });
+});
