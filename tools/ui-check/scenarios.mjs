@@ -78,6 +78,19 @@ export const SCENARIOS = {
       await shot('confirm');
     },
   },
+  /** 6 人打完且最高分同分、上岸人數也同：結算要說明怎麼分出勝負 */
+  tie: {
+    position: 'tie',
+    async run({ page, shot, note }) {
+      const result = page.locator('.result');
+      await result.waitFor();
+      const text = await result.innerText();
+      if (!text.includes('比自己進行過的回合數')) throw new Error('結算沒有說明同分的比法');
+      if (!text.includes('回合）')) throw new Error('結算沒有列出一起比的人的回合數');
+      note(text.split('\n').slice(0, 4).join(' / '));
+      await shot('result');
+    },
+  },
   /** 6 人打完：結算卡和「看棋盤」 */
   end: {
     position: 'end',

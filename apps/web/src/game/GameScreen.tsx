@@ -12,6 +12,7 @@ import { HandRow } from './HandRow';
 import { logItems, type LogItem } from './log';
 import {
   NOTHING,
+  cancelSelection,
   boardChoices,
   tapCell,
   type Board,
@@ -22,6 +23,7 @@ import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
+import { tieBreak } from './result';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
@@ -242,6 +244,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const urgent =
     view.phase.kind === 'turn' && (view.phase.step === 'defend' || view.phase.step === 'board');
   const picking = board.selected !== null && board.selected.kind !== 'cell';
+  const backOut = cancelSelection(board, selection);
 
   // 有決定要按時，說明和按鈕放在同一張卡片；開始點棋盤後收起說明，讓出視野
   const deciding = open && dockButtons.size > 0;
@@ -272,6 +275,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
 
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
+  const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
   const banner =
     show && show.kind !== 'die' && busy ? text.show[show.kind](inline(show.player)) : null;
   const rolling = busy && show?.kind === 'die';
@@ -376,8 +380,8 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
                 {label}
               </button>
             ))}
-            {picking && !target && (
-              <button type="button" onClick={() => select({ ...NOTHING, tool: selection.tool })}>
+            {picking && !target && backOut && (
+              <button type="button" onClick={() => select(backOut)}>
                 {text.cancel}
               </button>
             )}
@@ -408,9 +412,14 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
           <div className="result">
             {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
+            {tie.kind !== 'none' && <p>{text.tie[tie.kind]}</p>}
             <ol>
               {over.standings.map((s) => (
-                <li key={s.player}>{text.standing(name(s.player), s.score, s.rescued)}</li>
+                <li key={s.player}>
+                  {tie.kind === 'turns' && tie.compared.has(s.player)
+                    ? text.standingTurns(name(s.player), s.score, s.rescued, s.turns)
+                    : text.standing(name(s.player), s.score, s.rescued)}
+                </li>
               ))}
             </ol>
             <button type="button" onClick={() => setPeeking(true)}>

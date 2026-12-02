@@ -286,6 +286,13 @@ export const zhTW = {
     winners: (names: string) => `勝利：${names}`,
     standing: (name: string, score: number, rescued: number) =>
       `${name}：${score} 分（上岸 ${rescued} 人）`,
+    standingTurns: (name: string, score: number, rescued: number, turns: number) =>
+      `${name}：${score} 分（上岸 ${rescued} 人，進行 ${turns} 回合）`,
+    tie: {
+      rescued: '最高分同分，上岸人數多的勝。',
+      turns: '最高分同分、上岸人數也一樣，比自己進行過的回合數，少的勝（翻出火山的那回合也算）。',
+      shared: '分數、上岸人數、進行的回合數都一樣，並列勝利。',
+    },
   },
   roomSettings: {
     heading: '房間設定',
