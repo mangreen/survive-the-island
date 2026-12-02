@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NOTHING,
   boardChoices,
+  cancelSelection,
   choiceOf,
   nextTarget,
   tapCell,
@@ -169,6 +170,27 @@ describe('畫面操作', () => {
     },
     120_000,
   );
+
+  describe('取消選擇', () => {
+    const board = (count: number) =>
+      ({
+        subjects: Array.from({ length: count }, (_, id) => ({ key: `explorer:${id}` })),
+      }) as unknown as Board;
+    const picked = (tool: Selection['tool']): Selection => ({ tool, subject: '0', target: null });
+
+    it('同一張牌有好幾個棋子可選：回到選棋子，牌還拿著', () => {
+      expect(cancelSelection(board(2), picked('dolphin'))).toEqual({ ...NOTHING, tool: 'dolphin' });
+    });
+
+    it('只有一個棋子可選時它會自動選好：連牌一起放下，才不會按了沒反應（回歸）', () => {
+      expect(cancelSelection(board(1), picked('dolphin'))).toEqual(NOTHING);
+      expect(cancelSelection(board(1), picked('boatMove'))).toEqual(NOTHING);
+    });
+
+    it('沒拿牌又只有一個棋子：沒有可以退的，不顯示取消', () => {
+      expect(cancelSelection(board(1), picked(null))).toBeNull();
+    });
+  });
 
   it('「下一個目標」依序繞一圈', () => {
     const { view, actions } = opening();
