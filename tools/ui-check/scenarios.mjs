@@ -178,3 +178,36 @@ export const SCENARIOS = {
     },
   },
 };
+
+/**
+ * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
+ * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。
+ */
+for (const name of [
+  'attack-whale-boat',
+  'attack-serpent-eat',
+  'attack-serpent-boat-eat',
+  'attack-shark-eat',
+  'repel-shark',
+  'surface-whale',
+  'surface-shark',
+]) {
+  SCENARIOS[`clash-${name}`] = {
+    position: `clash-${name}`,
+    async run({ page, shot }) {
+      await page.locator('.game').waitFor();
+      // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
+      const clip = process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
+      for (let frame = 0; frame < (clip ? 40 : 12); frame++) {
+        if (clip) {
+          const [x, y, width, height] = clip;
+          const file = `${process.env.CLIP_OUT}/${name}-c${String(frame).padStart(2, '0')}.jpg`;
+          await page.screenshot({ path: file, type: 'jpeg', quality: 80, clip: { x, y, width, height } });
+        } else {
+          await shot(`f${String(frame).padStart(2, '0')}`);
+          await page.waitForTimeout(250);
+        }
+      }
+    },
+  };
+}

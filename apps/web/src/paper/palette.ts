@@ -41,7 +41,6 @@ export const PALETTE = {
   dolphin: '#a9dcf2',
   dolphinBelly: '#f1f6f2',
   blush: '#f4a3a0',
-  mouth: '#c4474a',
   skin: '#f0c9a0',
   // 火山：一層層由深到淺的焦褐岩紙，岩漿用紅橘黃三層
   volcanoRock: '#5d4038',
