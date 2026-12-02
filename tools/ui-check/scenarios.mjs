@@ -42,6 +42,26 @@ export const SCENARIOS = {
       await shot('open', { fullPage: true });
     },
   },
+  /** 按鈕的點擊回饋：按下去的瞬間要有彈起的樣子，放開時不真的送出 */
+  feedback: {
+    async run({ page, shot, note }) {
+      const start = page.getByRole('button', { name: '開始遊戲' });
+      await start.waitFor();
+      const box = await start.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(60);
+      const tapped = await start.evaluate((el) => el.classList.contains('tapped'));
+      const scale = await start.evaluate((el) => getComputedStyle(el).transform);
+      await shot('down');
+      // 移開再放，不算點擊
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      if (!tapped) throw new Error('按下去沒有 tapped 回饋');
+      if (scale === 'none') throw new Error('按住時沒有縮小');
+      note?.('按下有回饋');
+    },
+  },
   /** 打到一半離開，回開局畫面接續：紀錄要照原樣補回 */
   resume: {
     position: 'move',
