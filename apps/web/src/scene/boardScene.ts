@@ -23,8 +23,14 @@ import {
   whale,
 } from '../paper/pieces';
 import { createRng } from '../paper/random';
-import { SEA_BOB, type DolphinTimes, type VolcanoTimes, type WhirlpoolTimes } from './motions';
-import { createSpectacles, type Ghost } from './spectacles';
+import {
+  SEA_BOB,
+  type ClashTimes,
+  type DolphinTimes,
+  type VolcanoTimes,
+  type WhirlpoolTimes,
+} from './motions';
+import { createSpectacles, type Ghost, type SeaCreature } from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -91,6 +97,32 @@ export interface BoardScene {
   playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
   /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
   playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
+  /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
+  playAttack(show: {
+    creature: SeaCreature;
+    id: number | null;
+    cell: string;
+    path: readonly string[];
+    wrecked: readonly string[];
+    eaten: readonly string[];
+    fallen: readonly string[];
+    times: ClashTimes;
+  }): void;
+  /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
+  playRepel(show: {
+    creature: SeaCreature;
+    id: number;
+    cell: string;
+    times: { strike: number; after: number };
+  }): void;
+  /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
+  playSurface(show: {
+    creature: 'shark' | 'whale';
+    id: number;
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; rise: number; after: number };
+  }): void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -231,7 +263,8 @@ export function createBoardScene(
     const wanted = new Set(keys);
     return actors
       .filter((actor) => actor.key !== undefined && wanted.has(actor.key))
-      .map(({ mesh, base, kind }) => ({
+      .map(({ mesh, base, kind, key }) => ({
+        key: key!,
         geometry: mesh.geometry,
         base: base.clone(),
         isTile: kind === 'tile',
@@ -268,6 +301,8 @@ export function createBoardScene(
     tileHeights.get(place) ?? (isleOfPlace(place) === null ? MARK_HEIGHT.sea : MARK_HEIGHT.isle);
   const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
+
+  let pendingSurface: (() => void) | null = null;
 
   function showLayout(layout: BoardLayout) {
     tileHeights.clear();
@@ -318,6 +353,10 @@ export function createBoardScene(
     }
     for (const [geometry, spots] of batches) instances(geometry, spots);
     performers.place(actors);
+    // 冒出來的生物要等新盤面排好才拍得到
+    const later = pendingSurface;
+    pendingSurface = null;
+    later?.();
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -489,6 +528,32 @@ export function createBoardScene(
       if (!motion) return;
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
+    },
+    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, times }) {
+      if (!motion) return;
+      const hunter = id === null ? [] : [`creature:${creature}:${id}`];
+      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
+      // 真的那隻和落水的人先藏起來，演完才露面
+      performers.veil([...hunter, ...fallen]);
+      const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
+      spectacles.attack(creature, route, ghosts, new Set(fallen), times, () => performers.veil([]));
+    },
+    playRepel({ creature, id, cell, times }) {
+      if (!motion) return;
+      const ghosts = ghostsOf([`creature:${creature}:${id}`]);
+      spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, () => undefined);
+    },
+    playSurface({ creature, id, cell, caught, times }) {
+      if (!motion) return;
+      const key = `creature:${creature}:${id}`;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      performers.veil([key, ...caught]);
+      pendingSurface = () => {
+        const ghosts = [...old, ...ghostsOf([key])];
+        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, () =>
+          performers.veil([]),
+        );
+      };
     },
     playVolcano({ cell, caught, times }) {
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];

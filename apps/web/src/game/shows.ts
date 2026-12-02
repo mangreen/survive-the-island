@@ -101,7 +101,10 @@ function surfaceShow(events: readonly GameEvent[]): Show | null {
 
 /** 生物破壞船、吃人，或被防禦擊退 */
 function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null {
-  const repelled = events.find((e) => e.type === 'creatureRemoved' && e.cause === 'defense');
+  const repelled = events.find(
+    (e): e is Extract<GameEvent, { type: 'creatureRemoved' }> =>
+      e.type === 'creatureRemoved' && e.cause === 'defense',
+  );
   if (repelled) {
     const { creature, id, cell } = repelled;
     return { kind: 'repel', creature, id, cell };

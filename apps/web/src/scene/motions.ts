@@ -261,3 +261,61 @@ export function ejecta(i: number, elapsed: number, floor: number): Point3 | null
   const y = up * t - 5.5 * t * t;
   return y < floor ? null : { x: Math.cos(angle) * out * t, y, z: Math.sin(angle) * out * t };
 }
+
+export interface ClashTimes {
+  /** 游向目標；沒有移動就是 0 */
+  readonly approach: number;
+  readonly strike: number;
+  readonly after: number;
+}
+
+export interface ClashPose {
+  readonly phase: 'approach' | 'strike' | 'after' | 'done';
+  /** 游到哪了，0 到 1 */
+  readonly glide: number;
+  /** 攻擊（或被擊退、冒出來）進行到哪，0 到 1 */
+  readonly strike: number;
+  readonly after: number;
+}
+
+/** 三段式的場面：游過去 → 動手 → 收尾。approach 是 0 時直接從動手開始 */
+export function clashPose(elapsed: number, times: ClashTimes): ClashPose {
+  const strikeAt = times.approach;
+  const afterAt = strikeAt + times.strike;
+  const glide = times.approach === 0 ? 1 : clamp01(elapsed / times.approach);
+  const strike = clamp01((elapsed - strikeAt) / times.strike);
+  const after = times.after === 0 ? 1 : clamp01((elapsed - afterAt) / times.after);
+  const phase =
+    elapsed < strikeAt
+      ? 'approach'
+      : elapsed < afterAt
+        ? 'strike'
+        : elapsed < afterAt + times.after
+          ? 'after'
+          : 'done';
+  return { phase, glide, strike, after };
+}
+
+/** 拋物線：t 從 0 到 1，中間最高 */
+export const arc = (t: number): number => 4 * clamp01(t) * (1 - clamp01(t));
+
+/** 沿著一串點走到 t（0 到 1）；heading 是此刻前進的方向（弧度，繞 Y 軸，面向 +x 時為 0） */
+export function along(
+  points: readonly { x: number; z: number }[],
+  t: number,
+): { x: number; z: number; heading: number } {
+  const last = points.length - 1;
+  if (last <= 0) return { ...points[0]!, heading: 0 };
+  const at = clamp01(t) * last;
+  const i = Math.min(last - 1, Math.floor(at));
+  const a = points[i]!;
+  const b = points[i + 1]!;
+  const f = at - i;
+  return {
+    x: a.x + (b.x - a.x) * f,
+    z: a.z + (b.z - a.z) * f,
+    heading: -Math.atan2(b.z - a.z, b.x - a.x),
+  };
+}
+
+export { ease as easeInOut };
