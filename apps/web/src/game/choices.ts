@@ -49,6 +49,16 @@ export interface Selection {
 
 export const NOTHING: Selection = { tool: null, subject: null, target: null };
 
+/**
+ * 「取消選擇」按下去要回到哪個選擇；回傳 null 表示取消沒有東西可退，按鈕就不該出現。
+ * 同一張牌下只有一個棋子可選時，棋子會自動選好，退一步只清棋子會馬上又被選回來，
+ * 所以改成連牌一起放下，回到挑牌。
+ */
+export function cancelSelection(board: Board, selection: Selection): Selection | null {
+  if (board.subjects.length > 1) return { ...NOTHING, tool: selection.tool };
+  return selection.tool === null ? null : NOTHING;
+}
+
 const CELL_SUBJECT: Subject = { key: 'cell', kind: 'cell', cell: null };
 
 /**

@@ -93,7 +93,7 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const DOLPHIN_SIZE = 1.25;
 /** 探頭的海豚停在人物右後方，臉朝著他，不把人擋住 */
-const PEEK_OFFSET = { x: 1, z: -0.28 };
+const PEEK_OFFSET = { x: 0.62, z: 0.08 };
 /** 探頭時抬起頭（弧度）、身體中心離海面多高：露出頭、背和背鰭，尾巴留在水下 */
 const PEEK_TILT = 0.75;
 const PEEK_LIFT = 0.12;

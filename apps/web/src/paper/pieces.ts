@@ -967,40 +967,27 @@ export function dolphin(): THREE.BufferGeometry {
     PALETTE.dolphin,
     0.25,
   );
-  // 瞇成彎彎一條的笑眼
-  const eye = stripe(
-    ribbon(
-      [
-        [0.43, 0.2],
-        [0.455, 0.245],
-        [0.495, 0.262],
-        [0.535, 0.245],
-        [0.56, 0.2],
-      ],
-      0.03,
-      0.03,
-    ),
-    PALETTE.ink,
-    0.25,
-  );
-  // 嘴線從嘴尖往後，尾端往上翹
+  // 圓圓的黑眼睛加一點反光；笑意只靠嘴型，不用瞇眼和腮紅
+  const eye = stripe(ellipse(0.5, 0.225, 0.03, 0.036, 14), PALETTE.ink, 0.25);
+  const sparkle = stripe(ellipse(0.512, 0.24, 0.011, 0.013, 8), PALETTE.dolphinBelly, 0.255);
+  // 嘴線沿著下顎從嘴尖往後，到嘴角往上勾
   const smile = stripe(
     ribbon(
       [
-        [0.9, 0.135],
-        [0.74, 0.105],
-        [0.61, 0.1],
-        [0.52, 0.115],
-        [0.47, 0.16],
+        [0.895, 0.128],
+        [0.79, 0.108],
+        [0.68, 0.097],
+        [0.58, 0.102],
+        [0.51, 0.125],
+        [0.475, 0.165],
       ],
-      0.022,
-      0.03,
+      0.014,
+      0.026,
     ),
     PALETTE.ink,
     0.235,
   );
-  const cheek = stripe(ellipse(0.4, 0.15, 0.055, 0.032, 12), PALETTE.blush, 0.235);
-  return merge([body, belly, dorsal, tail, flipper, eye, smile, cheek]);
+  return merge([body, belly, dorsal, tail, flipper, eye, sparkle, smile]);
 }
 
 /** 浮出和潛下時的水花圈 */
