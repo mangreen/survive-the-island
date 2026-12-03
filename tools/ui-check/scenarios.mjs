@@ -1,3 +1,4 @@
+/* global process, getComputedStyle */
 /**
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
@@ -197,12 +198,18 @@ for (const name of [
     async run({ page, shot }) {
       await page.locator('.game').waitFor();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
-      const clip = process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
+      const clip =
+        process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
       for (let frame = 0; frame < (clip ? 40 : 12); frame++) {
         if (clip) {
           const [x, y, width, height] = clip;
           const file = `${process.env.CLIP_OUT}/${name}-c${String(frame).padStart(2, '0')}.jpg`;
-          await page.screenshot({ path: file, type: 'jpeg', quality: 80, clip: { x, y, width, height } });
+          await page.screenshot({
+            path: file,
+            type: 'jpeg',
+            quality: 80,
+            clip: { x, y, width, height },
+          });
         } else {
           await shot(`f${String(frame).padStart(2, '0')}`);
           await page.waitForTimeout(250);

@@ -12,7 +12,15 @@ import {
   whirlpoolRings,
 } from '../paper/spectacle';
 import { PALETTE } from '../paper/palette';
-import { serpent, shark, whale } from '../paper/pieces';
+import {
+  SERPENT_REST_CURL,
+  SERPENT_SIZE,
+  SHARK_REST,
+  WHALE_REST,
+  serpent,
+  shark,
+  whale,
+} from '../paper/seaBodies';
 import {
   along,
   arc,
@@ -237,26 +245,72 @@ export function createSpectacles(material: THREE.Material) {
     };
   }
 
-  // 生物動作用的畫格：用到才做，之後重複使用
-  const frameSets = new Map<SeaCreature, THREE.BufferGeometry[]>();
-  function frames(kind: SeaCreature) {
-    let set = frameSets.get(kind);
-    if (!set) {
-      set =
-        kind === 'shark'
-          ? BITES.map((bite) => shark(bite))
-          : kind === 'whale'
-            ? SPRAYS.map((spray) => whale(spray))
-            : SERPENT_TONGUE.map((tongue, i) =>
-                serpent({ wave: (i / SERPENT_TONGUE.length) * Math.PI * 2, tongue }),
-              );
-      frameSets.set(kind, set);
+  // 生物動作用的畫格：身體要跟著動作彎，所以依「姿勢」做，量化後快取重複使用
+  const posed = new Map<string, THREE.BufferGeometry>();
+  const POSED_MAX = 90;
+  const quant = (v: number, step: number) => Math.round(v / step) * step;
+  function remember(key: string, make: () => THREE.BufferGeometry) {
+    let geometry = posed.get(key);
+    if (!geometry) {
+      geometry = make();
+      posed.set(key, geometry);
+      if (posed.size > POSED_MAX) {
+        const [oldest] = posed.keys();
+        posed.get(oldest!)?.dispose();
+        posed.delete(oldest!);
+      }
     }
-    return set;
+    return geometry;
   }
-  const frame = (kind: SeaCreature, index: number) => {
-    const set = frames(kind);
-    return set[Math.min(set.length - 1, Math.max(0, Math.floor(index)))]!;
+  /** 幀號：同一組動作裡第幾格（不分正負、超出就繞回） */
+  const wrap = (index: number, length: number) => ((Math.floor(index) % length) + length) % length;
+
+  interface Flex {
+    readonly arch?: number;
+    readonly curl?: number | undefined;
+    readonly pitch?: number;
+  }
+  /** kind 的第 index 格（咬／噴水／吐舌），再加上身體彎曲 */
+  const frame = (kind: SeaCreature, index: number, flex: Flex = {}) => {
+    const arch = quant(flex.arch ?? 0, 0.1);
+    const pitch = quant(flex.pitch ?? 0, 0.1);
+    if (kind === 'shark') {
+      const i = wrap(index, BITES.length);
+      const curl = quant(flex.curl ?? 0, 0.1);
+      return remember(`shark:${i}:${arch}:${pitch}:${curl}`, () =>
+        shark(BITES[i]!, {
+          ...SHARK_REST,
+          arch: SHARK_REST.arch! + arch,
+          pitch: SHARK_REST.pitch! + pitch,
+          curl,
+          pivot: curl ? 0.45 : (SHARK_REST.pivot ?? 0),
+        }),
+      );
+    }
+    if (kind === 'whale') {
+      const i = wrap(index, SPRAYS.length);
+      return remember(`whale:${i}:${arch}:${pitch}`, () =>
+        whale(SPRAYS[i]!, {
+          ...WHALE_REST,
+          arch: WHALE_REST.arch! + arch,
+          pitch: WHALE_REST.pitch! + pitch,
+        }),
+      );
+    }
+    const i = wrap(index, SERPENT_TONGUE.length);
+    const curl = quant(flex.curl ?? SERPENT_REST_CURL, 0.15);
+    // 纏繞時身體已經盤起來，不再蠕動，少做幾種
+    const coiled = curl > 0.8;
+    const tongue = SERPENT_TONGUE[i]! > 0.5 ? 1 : 0;
+    return coiled
+      ? remember(`serpent:coil:${curl}:${tongue}`, () => serpent({ tongue, curl }))
+      : remember(`serpent:${i}:${curl}`, () =>
+          serpent({
+            wave: (i / SERPENT_TONGUE.length) * Math.PI * 2,
+            tongue: SERPENT_TONGUE[i]!,
+            curl,
+          }),
+        );
   };
 
   type Standing = ReturnType<typeof stand>[number];
@@ -288,6 +342,7 @@ export function createSpectacles(material: THREE.Material) {
   }
 
   const REST = { x: -0.32, z: 0.22 };
+  const COIL_CURL = 2.3;
   const WRECK_AT: Readonly<Record<SeaCreature, number>> = { whale: 0.4, serpent: 0.55, shark: 1 };
 
   /** 生物游過去，咬船、撞船、纏人、吃人 */
@@ -314,6 +369,7 @@ export function createSpectacles(material: THREE.Material) {
     const eaten = people.filter((g) => !fallen.has(g.key));
     const dropped = people.filter((g) => fallen.has(g.key));
     const coil0 = Math.atan2(rest.z - target.z, rest.x - target.x);
+    const unit = hunter ? new THREE.Vector3().setFromMatrixScale(hunter.base).x : 1;
 
     return {
       group: own,
@@ -328,17 +384,22 @@ export function createSpectacles(material: THREE.Material) {
         let tilt = 0;
         let lift = 0;
         let size = 1;
+        let flex: Flex = {};
         if (hunter && lunge && pose.phase === 'approach') {
           const step = along(trail, glide);
           const fade = 1 - glide;
-          // 海蛇一路扭著游
-          const snake = kind === 'serpent' ? Math.sin(glide * Math.PI * 7) * 0.2 * fade : 0;
+          // 海蛇一路扭著游，身體跟著左右彎
+          const swim = Math.sin(glide * Math.PI * 7);
+          const snake = kind === 'serpent' ? swim * 0.2 * fade : 0;
           at = {
             x: step.x + (hunter.start.x - trail[0]!.x) * fade - Math.sin(step.heading) * snake,
             z: step.z + (hunter.start.z - trail[0]!.z) * fade - Math.cos(step.heading) * snake,
             y: home.y,
           };
           turn = step.heading;
+          if (kind === 'serpent') flex = { curl: SERPENT_REST_CURL + swim * 0.3 * fade };
+          // 鯊魚甩著尾巴游：身體在水平面左右彎
+          if (kind === 'shark') flex = { curl: Math.sin(glide * Math.PI * 9) * 0.3 * fade };
         } else if (kind === 'whale') {
           const rear =
             s < 0.3
@@ -349,21 +410,33 @@ export function createSpectacles(material: THREE.Material) {
           tilt = rear;
           lift = Math.max(0, rear) * 0.4;
           size = 1 + 0.12 * Math.sin(span(s, 0.3, 0.6) * Math.PI);
+          // 抬頭時身體往後仰成弧、砸下去時整條往前拱
+          flex = { arch: rear > 0 ? -0.5 * (rear / 0.65) : 0.9 * (-rear / 0.15) * 0.4 };
         } else if (kind === 'serpent') {
-          // 繞著獵物盤旋、越纏越緊
-          const radius =
-            Math.hypot(rest.x - target.x, rest.z - target.z) * (1 + 0.3 * Math.sin(s * Math.PI));
-          const a = coil0 + s * Math.PI * 5;
+          // 繞著獵物盤旋、越纏越緊：身體本身彎成圈，圈心就是獵物
+          const tighten = easeInOut(span(s, 0, 0.4));
+          const curl = SERPENT_REST_CURL + (COIL_CURL - SERPENT_REST_CURL) * tighten;
+          const ring = (SERPENT_SIZE / curl) * unit;
+          const near = Math.hypot(rest.x - target.x, rest.z - target.z);
+          const radius = near + (ring - near) * easeInOut(span(s, 0, 0.3));
+          const a = coil0 - s * Math.PI * 5;
           at = {
             x: target.x + Math.cos(a) * radius,
             z: target.z + Math.sin(a) * radius,
             y: home.y,
           };
-          turn = -(a + Math.PI / 2);
-          size = 1 + 0.15 * Math.sin(s * Math.PI);
+          // 頭朝繞行的方向；一開始從游過來的方向慢慢轉過去，不要突然轉
+          const around = Math.atan2(-Math.cos(a), -Math.sin(a));
+          const diff = Math.atan2(Math.sin(around - heading), Math.cos(around - heading));
+          turn = heading + diff * easeInOut(span(s, 0, 0.3));
+          size = 1 + 0.08 * Math.sin(s * Math.PI);
+          flex = { curl };
         } else {
           const bites = Math.max(1, eaten.length);
-          tilt = 0.3 * Math.sin(((s * bites) % 1) * Math.PI);
+          const chomp = Math.sin(((s * bites) % 1) * Math.PI);
+          tilt = 0.3 * chomp;
+          // 咬下去時頭甩一下，身體跟著拱
+          flex = { arch: 0.15 * chomp };
         }
         if (hunter) {
           const index =
@@ -376,7 +449,7 @@ export function createSpectacles(material: THREE.Material) {
                   ? ((s * Math.max(1, eaten.length)) % 1) * BITES.length
                   : 0
                 : ((elapsed / 1000) * 12) % SERPENT_TONGUE.length;
-          hunter.mesh.geometry = frame(kind, index);
+          hunter.mesh.geometry = frame(kind, index, flex);
           moveGhost(hunter, { ...at, y: at.y + lift }, turn, tilt, size);
         }
 
@@ -518,7 +591,16 @@ export function createSpectacles(material: THREE.Material) {
               : kind === 'shark'
                 ? 3
                 : (elapsed / 90) % SPRAYS.length;
-          hunter.mesh.geometry = frame(kind, index);
+          // 被打飛的身體順著飛行的弧線：先頭朝上、飛到最高點拱起、落下時頭朝下
+          const climb = Math.atan(((2.2 * 4 * (1 - 2 * u)) / (DISTANCE * 1.2)) * 0.9);
+          const flying = u > 0 && u < 1;
+          hunter.mesh.geometry = frame(kind, index, {
+            arch: flying ? 0.3 * Math.sin(u * Math.PI) : 0,
+            curl:
+              kind === 'serpent' && flying
+                ? SERPENT_REST_CURL + 0.5 * Math.sin(u * Math.PI * 3)
+                : undefined,
+          });
           moveGhost(
             hunter,
             {
@@ -526,8 +608,8 @@ export function createSpectacles(material: THREE.Material) {
               y: from.y + arc(u) * 2.2,
               z: from.z + dir.z * DISTANCE * easeInOut(u),
             },
-            u * Math.PI * 6,
-            reel + u * Math.PI * 3,
+            -Math.atan2(dir.z, dir.x) + reel,
+            flying ? climb * 0.8 : 0,
             1 - span(u, 0.75, 1),
           );
           const landing = { x: from.x + dir.x * DISTANCE, z: from.z + dir.z * DISTANCE };
@@ -567,8 +649,11 @@ export function createSpectacles(material: THREE.Material) {
         if (hunter) {
           const { start } = hunter;
           if (kind === 'whale') {
+            // 鯨魚頂出水面：身體在水面上拱成一道弧，頭先上來再沉回去
             const rise = easeInOut(span(u, 0, 0.6));
-            hunter.mesh.geometry = frame('whale', u > 0.3 ? (u * 16) % SPRAYS.length : 0);
+            hunter.mesh.geometry = frame('whale', u > 0.3 ? (u * 16) % SPRAYS.length : 0, {
+              arch: 0.35 * Math.sin(span(u, 0, 0.8) * Math.PI),
+            });
             moveGhost(
               hunter,
               { x: start.x, y: start.y - 1.5 * (1 - rise), z: start.z },
@@ -577,13 +662,21 @@ export function createSpectacles(material: THREE.Material) {
               u > 0 ? 0.5 + 0.5 * rise : 0,
             );
           } else {
+            // 鯊魚躍出水面：整條身體離水，尾鰭在最下面；弧線上頭朝上→拱起→頭朝下入水
             const leap = span(u, 0.2, 0.85);
-            hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length);
+            const slope = Math.atan(4 * (1 - 2 * leap));
+            hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length, {
+              arch: 0.05 + 0.25 * Math.sin(leap * Math.PI),
+            });
             moveGhost(
               hunter,
-              { x: start.x, y: start.y - 0.5 + (u > 0.2 ? 0.5 : 0) + arc(leap) * 1.4, z: start.z },
+              {
+                x: start.x + (leap - 0.5) * 1.4,
+                y: start.y - 0.5 + (u > 0.2 ? 0.5 : 0) + arc(leap) * 1.4,
+                z: start.z,
+              },
               0,
-              0.9 - 1.8 * leap,
+              slope * 0.85,
               u > 0.2 ? 1 : 0,
             );
           }
@@ -681,7 +774,7 @@ export function createSpectacles(material: THREE.Material) {
         ...puffs,
         plankShape,
         star,
-        ...[...frameSets.values()].flat(),
+        ...posed.values(),
       ]) {
         geometry.dispose();
       }

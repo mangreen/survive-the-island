@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
-import { dolphin, explorer, serpent, shark, splash, whale, type Habitat } from '../paper/pieces';
+import { dolphin, explorer, splash, type Habitat } from '../paper/pieces';
+import { serpent, shark, whale } from '../paper/seaBodies';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
   PEEK_RISE_MS,

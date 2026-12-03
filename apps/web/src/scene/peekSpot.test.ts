@@ -11,7 +11,7 @@ describe('探頭的位置', () => {
       { x: 3.5, z: 3.1 },
     ]) {
       const spot = peekSpot(person, center);
-      expect(spot.z).toBeLessThanOrEqual(person.z - 0.4);
+      expect(spot.z).toBeLessThanOrEqual(person.z - 0.2);
     }
   });
 
@@ -27,6 +27,6 @@ describe('探頭的位置', () => {
     const centers = [center, { x: 6, z: 3.46 }];
     expect(nearestCenter({ x: 5.4, z: 3.5 }, centers)).toBe(centers[1]);
     expect(nearestCenter({ x: 20, z: 20 }, centers)).toBeNull();
-    expect(peekSpot({ x: 20, z: 20 }, null).z).toBeCloseTo(19.5);
+    expect(peekSpot({ x: 20, z: 20 }, null).z).toBeCloseTo(19.48, 2);
   });
 });

@@ -11,17 +11,8 @@ import {
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
-import {
-  TILE_TOP,
-  TILE_YAW,
-  boat,
-  flame,
-  explorerForms,
-  serpent,
-  shark,
-  tile,
-  whale,
-} from '../paper/pieces';
+import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
   SEA_BOB,
