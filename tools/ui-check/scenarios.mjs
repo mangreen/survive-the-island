@@ -1,3 +1,4 @@
+/* global process, getComputedStyle */
 /**
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
@@ -40,6 +41,26 @@ export const SCENARIOS = {
         for (const details of document.querySelectorAll('details')) details.open = true;
       });
       await shot('open', { fullPage: true });
+    },
+  },
+  /** 按鈕的點擊回饋：按下去的瞬間要有彈起的樣子，放開時不真的送出 */
+  feedback: {
+    async run({ page, shot, note }) {
+      const start = page.getByRole('button', { name: '開始遊戲' });
+      await start.waitFor();
+      const box = await start.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(60);
+      const tapped = await start.evaluate((el) => el.classList.contains('tapped'));
+      const scale = await start.evaluate((el) => getComputedStyle(el).transform);
+      await shot('down');
+      // 移開再放，不算點擊
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      if (!tapped) throw new Error('按下去沒有 tapped 回饋');
+      if (scale === 'none') throw new Error('按住時沒有縮小');
+      note?.('按下有回饋');
     },
   },
   /** 打到一半離開，回開局畫面接續：紀錄要照原樣補回 */
@@ -158,3 +179,42 @@ export const SCENARIOS = {
     },
   },
 };
+
+/**
+ * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
+ * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。
+ */
+for (const name of [
+  'attack-whale-boat',
+  'attack-serpent-eat',
+  'attack-serpent-boat-eat',
+  'attack-shark-eat',
+  'repel-shark',
+  'surface-whale',
+  'surface-shark',
+]) {
+  SCENARIOS[`clash-${name}`] = {
+    position: `clash-${name}`,
+    async run({ page, shot }) {
+      await page.locator('.game').waitFor();
+      // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
+      const clip =
+        process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
+      for (let frame = 0; frame < (clip ? 40 : 12); frame++) {
+        if (clip) {
+          const [x, y, width, height] = clip;
+          const file = `${process.env.CLIP_OUT}/${name}-c${String(frame).padStart(2, '0')}.jpg`;
+          await page.screenshot({
+            path: file,
+            type: 'jpeg',
+            quality: 80,
+            clip: { x, y, width, height },
+          });
+        } else {
+          await shot(`f${String(frame).padStart(2, '0')}`);
+          await page.waitForTimeout(250);
+        }
+      }
+    },
+  };
+}

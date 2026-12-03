@@ -3,8 +3,11 @@
  * 平常棋子用 instancing 畫；只有做動作的那幾個每格更新，沒選到的完全不動。
  */
 import * as THREE from 'three';
+import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
-import { dolphin, explorer, serpent, shark, splash, whale, type Habitat } from '../paper/pieces';
+import { dolphin, explorer, splash, type Habitat } from '../paper/pieces';
+import { serpent, shark, whale } from '../paper/seaBodies';
+import { nearestCenter, peekSpot } from './peekSpot';
 import {
   PEEK_RISE_MS,
   SEA_BOB,
@@ -92,11 +95,12 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const DOLPHIN_SIZE = 1.25;
-/** 探頭的海豚停在人物右後方，臉朝著他，不把人擋住 */
-const PEEK_OFFSET = { x: 0.62, z: 0.08 };
+/** 探頭的海豚比游動的再小一點，才放得進一格的後方 */
+const PEEK_SIZE = 0.7;
+const CELL_CENTERS = CELLS.map(toWorld);
 /** 探頭時抬起頭（弧度）、身體中心離海面多高：露出頭、背和背鰭，尾巴留在水下 */
-const PEEK_TILT = 0.75;
-const PEEK_LIFT = 0.12;
+const PEEK_TILT = 0.4;
+const PEEK_LIFT = 0.04;
 const CLOSE_UP = 1.18;
 /** 和其他海上生物一樣往後仰，俯視鏡頭才看得到側面 */
 const LEAN = -0.42;
@@ -182,12 +186,14 @@ export function createPerformers(
   let riding: Riding | null = null;
   /** 這些棋子不畫（被火山蓋掉的人） */
   let concealed: ReadonlySet<string> = new Set();
+  /** 演出期間先藏起來的棋子，演完要放回去（演出裡用替身演） */
+  let veiled: ReadonlySet<string> = new Set();
 
   function hide(extra: string | null) {
-    if (concealed.size === 0 && extra === null) return;
+    if (concealed.size === 0 && veiled.size === 0 && extra === null) return;
     for (const actor of actors) {
       if (actor.key === undefined) continue;
-      if (actor.key !== extra && !concealed.has(actor.key)) continue;
+      if (actor.key !== extra && !concealed.has(actor.key) && !veiled.has(actor.key)) continue;
       actor.mesh.setMatrixAt(actor.index, HIDDEN);
       actor.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -210,12 +216,13 @@ export function createPerformers(
     // 關掉動態時直接停在浮出來的樣子：它是「選到誰了」的提示
     const elapsed = motion ? (seconds - peeking.started) * 1000 : PEEK_RISE_MS;
     const { y, sway: lean } = peekPose(elapsed);
-    const { x, z } = positionOf(friend);
-    const surface = positionOf(friend).y;
-    greeter.position.set(x + PEEK_OFFSET.x, surface + PEEK_LIFT + y, z + PEEK_OFFSET.z);
-    // 左右鏡射後，抬頭的轉向也要反過來
-    greeter.rotation.set(LEAN, 0, lean - PEEK_TILT);
-    greeter.scale.set(-DOLPHIN_SIZE, DOLPHIN_SIZE, DOLPHIN_SIZE);
+    const person = positionOf(friend);
+    const surface = person.y;
+    const spot = peekSpot(person, nearestCenter(person, CELL_CENTERS));
+    greeter.position.set(spot.x, surface + PEEK_LIFT + y, spot.z);
+    // 朝右（+x）抬頭是正的角度；左右鏡射後，抬頭的轉向要反過來
+    greeter.rotation.set(LEAN, 0, spot.face > 0 ? lean + PEEK_TILT : lean - PEEK_TILT);
+    greeter.scale.set(spot.face * PEEK_SIZE, PEEK_SIZE, PEEK_SIZE);
     greeterWater.position.set(greeter.position.x, surface + 0.01, greeter.position.z);
     greeterWater.scale.setScalar(0.9 + (motion ? Math.sin(seconds * 3) * 0.05 : 0));
   }
@@ -293,6 +300,17 @@ export function createPerformers(
     },
     conceal(keys: readonly string[]) {
       concealed = new Set(keys);
+    },
+    /** 暫時藏起這些棋子；換一組或清空時，不在新名單裡的放回原位 */
+    veil(keys: readonly string[]) {
+      const next = new Set(keys);
+      for (const actor of actors) {
+        if (actor.key === undefined || !veiled.has(actor.key)) continue;
+        if (next.has(actor.key) || concealed.has(actor.key)) continue;
+        actor.mesh.setMatrixAt(actor.index, actor.base);
+        actor.mesh.instanceMatrix.needsUpdate = true;
+      }
+      veiled = next;
     },
     ride(next: Ride) {
       endRide();

@@ -31,6 +31,39 @@ export type Show =
       readonly cell: CellKey;
       /** 原本站在這塊板塊上的人物 */
       readonly caught: readonly string[];
+    }
+  | {
+      /** 生物咬船、撞船、纏人：破壞或吃掉東西 */
+      readonly kind: 'attack';
+      readonly creature: Creature;
+      /** 這隻生物是誰；找不到時是 null（只演攻擊，不演游過去） */
+      readonly id: number | null;
+      readonly cell: CellKey;
+      /** 這一步游過的格子，從出發的格子到攻擊的格子；沒有移動就是空的 */
+      readonly path: readonly CellKey[];
+      /** 被毀掉的船（boat:1） */
+      readonly wrecked: readonly string[];
+      /** 被吃掉的人物（explorer:3） */
+      readonly eaten: readonly string[];
+      /** 船毀了落水、但還活著的人物 */
+      readonly fallen: readonly string[];
+    }
+  | {
+      /** 防禦成功，生物被擊退離場 */
+      readonly kind: 'repel';
+      readonly creature: Creature;
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  | {
+      /** 沉掉的板塊翻出鯊魚或鯨魚，從水裡冒出來 */
+      readonly kind: 'surface';
+      readonly player: PlayerId;
+      readonly creature: 'shark' | 'whale';
+      readonly id: number;
+      readonly cell: CellKey;
+      /** 原本站在這塊板塊上、現在掉進海裡的人物 */
+      readonly caught: readonly string[];
     };
 
 /** 沉掉的板塊翻出大漩渦或火山時的演出 */
@@ -54,9 +87,61 @@ function revealShow(events: readonly GameEvent[]): Show | null {
   return { kind: 'whirlpool', player, cell, swallowed };
 }
 
+/** 翻出鯊魚或鯨魚：板塊沉下去，生物從原地冒出來 */
+function surfaceShow(events: readonly GameEvent[]): Show | null {
+  const sunk = events.find((e) => e.type === 'tileSunk');
+  const placed = events.find((e) => e.type === 'creaturePlaced');
+  if (!sunk || !placed) return null;
+  const caught = events.flatMap((e) =>
+    e.type === 'explorerFellIn' && e.cause === 'sink' ? [`explorer:${e.explorerId}`] : [],
+  );
+  const { creature, id, cell } = placed;
+  return { kind: 'surface', player: sunk.player, creature, id, cell, caught };
+}
+
+/** 生物破壞船、吃人，或被防禦擊退 */
+function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null {
+  const repelled = events.find(
+    (e): e is Extract<GameEvent, { type: 'creatureRemoved' }> =>
+      e.type === 'creatureRemoved' && e.cause === 'defense',
+  );
+  if (repelled) {
+    const { creature, id, cell } = repelled;
+    return { kind: 'repel', creature, id, cell };
+  }
+  const wrecked: string[] = [];
+  const eaten: string[] = [];
+  const fallen: string[] = [];
+  let creature: Creature | null = null;
+  let cell: CellKey | null = null;
+  for (const e of events) {
+    if (e.type === 'boatDestroyed' && e.cause !== 'whirlpool') {
+      wrecked.push(`boat:${e.boatId}`);
+      [creature, cell] = [e.cause, e.cell];
+    } else if (e.type === 'explorerFellIn' && e.cause !== 'sink') {
+      fallen.push(`explorer:${e.explorerId}`);
+      [creature, cell] = [e.cause, e.cell];
+    } else if (e.type === 'explorerLost' && e.cause !== 'whirlpool') {
+      eaten.push(`explorer:${e.explorerId}`);
+      [creature, cell] = [e.cause, e.cell];
+    }
+  }
+  if (!creature || !cell) return null;
+  // 攻擊的那隻：這一步有移動就用移動的，否則是停在那一格的
+  const moves = events.filter(
+    (e) => e.type === 'creatureMoved' && e.creature === creature,
+  ) as Extract<GameEvent, { type: 'creatureMoved' }>[];
+  const first = moves[0];
+  const id = first?.id ?? view[`${creature}s`].find((piece) => piece.cell === cell)?.id ?? null;
+  const path = first ? [first.from, ...moves.map((move) => move.to)] : [];
+  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen };
+}
+
 export function showFor(events: readonly GameEvent[], view: PlayerView): Show | null {
-  const reveal = revealShow(events);
+  const reveal = revealShow(events) ?? surfaceShow(events);
   if (reveal) return reveal;
+  const clash = clashShow(events, view);
+  if (clash) return clash;
   for (const event of events) {
     if (event.type === 'dieRolled') {
       const { player, die } = event;
@@ -89,6 +174,10 @@ export const SHOW_TIMES = {
   dolphin: { surface: 700, step: 600, dive: 700 },
   whirlpool: { open: 800, swallow: 2200, calm: 1200 },
   volcano: { sink: 700, rise: 1800, erupt: 3200 },
+  /** approach 是游向目標，只有這一步有移動才用 */
+  attack: { approach: 900, strike: 1800, after: 600 },
+  repel: { strike: 1500, after: 400 },
+  surface: { sink: 700, rise: 1500, after: 500 },
 } as const;
 
 /** 快速模式把大場面縮短 */
@@ -108,6 +197,24 @@ export function volcanoTimes(fast: boolean) {
   return { sink: sink * rate, rise: rise * rate, erupt: erupt * rate };
 }
 
+export function attackTimes(fast: boolean, moved: boolean) {
+  const { approach, strike, after } = SHOW_TIMES.attack;
+  const rate = fast ? FAST_RATE : 1;
+  return { approach: moved ? approach * rate : 0, strike: strike * rate, after: after * rate };
+}
+
+export function repelTimes(fast: boolean) {
+  const { strike, after } = SHOW_TIMES.repel;
+  const rate = fast ? FAST_RATE : 1;
+  return { strike: strike * rate, after: after * rate };
+}
+
+export function surfaceTimes(fast: boolean) {
+  const { sink, rise, after } = SHOW_TIMES.surface;
+  const rate = fast ? FAST_RATE : 1;
+  return { sink: sink * rate, rise: rise * rate, after: after * rate };
+}
+
 const sum = (times: Readonly<Record<string, number>>) =>
   Object.values(times).reduce((total, ms) => total + ms, 0);
 
@@ -125,6 +232,12 @@ export function showMillis(show: Show | null, fast: boolean): number {
       return sum(whirlpoolTimes(fast));
     case 'volcano':
       return sum(volcanoTimes(fast));
+    case 'attack':
+      return sum(attackTimes(fast, show.path.length > 1));
+    case 'repel':
+      return sum(repelTimes(fast));
+    case 'surface':
+      return sum(surfaceTimes(fast));
   }
 }
 

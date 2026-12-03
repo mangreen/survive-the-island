@@ -27,7 +27,17 @@ import { tieBreak } from './result';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
-import { SHOW_TIMES, dieTimes, showFor, volcanoTimes, whirlpoolTimes } from './shows';
+import {
+  SHOW_TIMES,
+  attackTimes,
+  dieTimes,
+  repelTimes,
+  showFor,
+  surfaceTimes,
+  volcanoTimes,
+  whirlpoolTimes,
+  type Show,
+} from './shows';
 import { useShow } from './useShow';
 
 const ignoreStats = () => {};
@@ -178,6 +188,13 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
+    } else if (show.kind === 'attack') {
+      const times = attackTimes(showFast, show.path.length > 1);
+      scene.playAttack({ ...show, times });
+    } else if (show.kind === 'repel') {
+      scene.playRepel({ ...show, times: repelTimes(showFast) });
+    } else if (show.kind === 'surface') {
+      scene.playSurface({ ...show, times: surfaceTimes(showFast) });
     }
   }, [scene, show, showFast, step]);
 
@@ -273,11 +290,29 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   // 結果卡可以先收起來看盤面（火山就在底下）
   const [peeking, setPeeking] = useState(false);
 
+  function bannerFor(shown: Show): string | null {
+    const shows = text.show;
+    switch (shown.kind) {
+      case 'die':
+        return null;
+      case 'attack': {
+        const { creature, wrecked, eaten } = shown;
+        if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
+        return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
+      }
+      case 'repel':
+        return shows.repel(text.creatures[shown.creature]);
+      case 'surface':
+        return shows.surface(inline(shown.player), text.creatures[shown.creature]);
+      default:
+        return shows[shown.kind](inline(shown.player));
+    }
+  }
+
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
   const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
-  const banner =
-    show && show.kind !== 'die' && busy ? text.show[show.kind](inline(show.player)) : null;
+  const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
     <header className="turn-status">

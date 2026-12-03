@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
-import { boat, explorer, shark, tile } from './pieces';
+import { boat, explorer, tile } from './pieces';
+import { shark } from './seaBodies';
 import { createRng } from './random';
 import { SURFACES, createSurfaceData, type Surface } from './surfaces';
 

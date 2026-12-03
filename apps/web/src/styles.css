@@ -136,6 +136,44 @@ button {
   border: 1px solid #cdbf9f;
   border-radius: 8px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 90ms ease-out,
+    filter 90ms ease-out;
+}
+
+/* 按下去有回饋：滑鼠移上去微暗，按住時縮小變暗，點下去的瞬間再彈一圈 */
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    filter: brightness(0.95);
+  }
+}
+
+button:not(:disabled):active {
+  filter: brightness(0.85);
+  transform: scale(0.94);
+}
+
+button.tapped {
+  animation: tap-pop 320ms ease-out;
+}
+
+@keyframes tap-pop {
+  0% {
+    transform: scale(0.92);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+
+button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button[aria-pressed='true'] {
@@ -1107,6 +1145,16 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .die {
     animation: none;
+  }
+
+  /* 不要縮放和擴散，只靠變暗和一圈外框讓人知道按到了 */
+  button:not(:disabled):active {
+    transform: none;
+  }
+
+  button.tapped {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent);
   }
 }
 

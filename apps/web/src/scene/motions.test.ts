@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   PEEK_RISE_MS,
+  along,
+  arc,
+  clashPose,
   dolphinPose,
   ejecta,
   frameAt,
@@ -131,5 +134,39 @@ describe('火山爆發', () => {
     expect(ejecta(0, 0, -2)).toBeNull();
     expect(ejecta(0, 1400, -2)?.y).toBeGreaterThan(-2);
     expect(ejecta(0, 5000, -2)).toBeNull();
+  });
+});
+
+describe('生物場面的時間軸', () => {
+  const times = { approach: 1000, strike: 2000, after: 500 };
+
+  it('依序是游過去、動手、收尾、結束', () => {
+    expect(clashPose(0, times)).toMatchObject({ phase: 'approach', glide: 0 });
+    expect(clashPose(1000, times)).toMatchObject({ phase: 'strike', glide: 1, strike: 0 });
+    expect(clashPose(2000, times)).toMatchObject({ phase: 'strike', strike: 0.5 });
+    expect(clashPose(3200, times)).toMatchObject({ phase: 'after', strike: 1 });
+    expect(clashPose(3500, times).phase).toBe('done');
+  });
+
+  it('沒有游過去的段落時，一開始就在動手', () => {
+    expect(clashPose(0, { ...times, approach: 0 })).toMatchObject({ phase: 'strike', glide: 1 });
+  });
+
+  it('沿路徑走：經過每個點，方向跟著轉', () => {
+    const route = [
+      { x: 0, z: 0 },
+      { x: 2, z: 0 },
+      { x: 2, z: 2 },
+    ];
+    expect(along(route, 0)).toMatchObject({ x: 0, z: 0 });
+    expect(along(route, 0.5)).toMatchObject({ x: 2, z: 0 });
+    expect(along(route, 0.75)).toMatchObject({ x: 2, z: 1 });
+    expect(along(route, 0.25).heading).toBeCloseTo(0);
+    expect(along(route, 0.75).heading).toBeCloseTo(-Math.PI / 2);
+    expect(along([{ x: 1, z: 1 }], 0.5)).toMatchObject({ x: 1, z: 1 });
+  });
+
+  it('拋物線在兩端是 0、中間是 1', () => {
+    expect([arc(0), arc(0.5), arc(1)]).toEqual([0, 1, 0]);
   });
 });

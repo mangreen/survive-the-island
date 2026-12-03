@@ -157,3 +157,49 @@ export function foamRing(): THREE.BufferGeometry {
   flat.rotateX(-Math.PI / 2);
   return flat;
 }
+
+/** 船被打碎飛出去的木板 */
+export function plank(): THREE.BufferGeometry {
+  return merge([
+    card(
+      [
+        [-0.2, -0.05],
+        [0.2, -0.07],
+        [0.22, 0.05],
+        [-0.18, 0.07],
+      ],
+      PALETTE.wood,
+      0.035,
+    ),
+    card(
+      [
+        [-0.2, -0.05],
+        [-0.06, -0.06],
+        [-0.08, 0.06],
+        [-0.18, 0.07],
+      ],
+      PALETTE.woodDark,
+      0.045,
+    ),
+  ]);
+}
+
+/** 擊退時炸開的紙星星：外層白、內層黃，平躺在水面上 */
+export function starBurst(): THREE.BufferGeometry {
+  const star = (outer: number, inner: number, color: string, thickness: number) =>
+    card(
+      Array.from({ length: 16 }, (_, i): Point => {
+        const angle = (i / 16) * Math.PI * 2;
+        const radius = i % 2 ? inner : outer;
+        return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+      }),
+      color,
+      thickness,
+    );
+  const flat = merge([
+    star(0.9, 0.42, PALETTE.seaFoam, 0.03),
+    star(0.6, 0.28, PALETTE.flame, 0.05),
+  ]);
+  flat.rotateX(-Math.PI / 2);
+  return flat;
+}

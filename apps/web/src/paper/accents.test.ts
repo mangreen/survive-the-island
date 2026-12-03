@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
-import { serpent, shark, whale } from './pieces';
+import { serpent, shark, whale } from './seaBodies';
 
 /** 紙片正面的法線：生物整個往後仰了 0.42 弧度 */
 const FACE = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(1, 0, 0), -0.42);
