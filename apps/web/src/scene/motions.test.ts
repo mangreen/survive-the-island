@@ -72,6 +72,13 @@ describe('dolphinPose', () => {
 });
 
 describe('提示動作', () => {
+  it('rock 輕輕搖但不離水', () => {
+    const moves = [0, 0.3, 0.7, 1.1].map((t) => sway('rock', t));
+    expect(moves.every((m) => m.lift === 0)).toBe(true);
+    expect(Math.max(...moves.map((m) => Math.abs(m.roll)))).toBeGreaterThan(0.03);
+    expect(Math.max(...moves.map((m) => Math.abs(m.roll)))).toBeLessThanOrEqual(0.1);
+  });
+
   it('still 完全不動', () => {
     expect(sway('still', 1.23)).toEqual({ roll: 0, pitch: 0, lift: 0 });
   });

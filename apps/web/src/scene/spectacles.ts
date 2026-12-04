@@ -70,7 +70,7 @@ const ROCKS = 18;
 const PUFFS = 9;
 const VOLCANO_SIZE = 1.2;
 
-export function createSpectacles(material: THREE.Material) {
+export function createSpectacles(material: THREE.Material, waterMaterial: THREE.Material) {
   const group = new THREE.Group();
   const whirl = whirlpoolRings();
   const ripple = foamRing();
@@ -82,8 +82,18 @@ export function createSpectacles(material: THREE.Material) {
   const star = starBurst();
 
   const solid = (geometry: THREE.BufferGeometry, parent: THREE.Group) => {
-    const mesh = new THREE.Mesh(geometry, material);
+    // 帶水紋圈的生物：身體用紙、圈用 90% 不透明的水
+    const mesh = new THREE.Mesh(
+      geometry,
+      geometry.groups.length > 0 ? [material, waterMaterial] : material,
+    );
     mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  /** 水紋、漩渦的圈：整片都是水，不遮影子也不收影子 */
+  const liquid = (geometry: THREE.BufferGeometry, parent: THREE.Group) => {
+    const mesh = new THREE.Mesh(geometry, waterMaterial);
     parent.add(mesh);
     return mesh;
   };
@@ -132,8 +142,8 @@ export function createSpectacles(material: THREE.Material) {
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
-    const rings = whirl.rings.map((geometry) => solid(geometry, sea));
-    const waves = [0, 1].map(() => solid(ripple, sea));
+    const rings = whirl.rings.map((geometry) => liquid(geometry, sea));
+    const waves = [0, 1].map(() => liquid(ripple, sea));
     const cast = stand(ghosts, own);
     // 一個接一個被捲進去
     const lag = cast.filter((g) => !g.isTile).map((_, i, all) => (i / all.length) * 0.3);
@@ -178,7 +188,7 @@ export function createSpectacles(material: THREE.Material) {
     own.add(mountain);
     const body = solid(cone, mountain);
     const fire = solid(plume, mountain);
-    const waves = [0, 1, 2].map(() => solid(ripple, mountain));
+    const waves = [0, 1, 2].map(() => liquid(ripple, mountain));
     const rocks = Array.from({ length: ROCKS }, () => solid(rock, mountain));
     const smoke = Array.from({ length: PUFFS }, (_, i) => solid(puffs[i % 2]!, mountain));
     return {
@@ -366,7 +376,7 @@ export function createSpectacles(material: THREE.Material) {
     const sea = new THREE.Group();
     sea.position.set(target.x, 0.01, target.z);
     own.add(sea);
-    const waves = [0, 1, 2].map(() => solid(ripple, sea));
+    const waves = [0, 1, 2].map(() => liquid(ripple, sea));
     const planks = Array.from({ length: boats.length > 0 ? 9 : 0 }, () => solid(plankShape, sea));
     const home = hunter?.start ?? new THREE.Vector3(target.x, 0.1, target.z);
     const rest = lunge ? { x: target.x + REST.x, z: target.z + REST.z } : home;
@@ -572,7 +582,7 @@ export function createSpectacles(material: THREE.Material) {
     const length = Math.hypot(center.x, center.z);
     const dir = length > 0.5 ? { x: -center.x / length, z: -center.z / length } : { x: 0, z: 1 };
     const DISTANCE = 2.6;
-    const splash = [0, 1].map(() => solid(ripple, own));
+    const splash = [0, 1].map(() => liquid(ripple, own));
 
     return {
       group: own,
@@ -644,7 +654,8 @@ export function createSpectacles(material: THREE.Material) {
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
-    const waves = [0, 1, 2].map(() => solid(ripple, sea));
+    const waves = [0, 1, 2].map(() => liquid(ripple, sea));
+    if (kind !== 'whale') for (const wave of waves) wave.visible = false;
     const length = times.sink + times.rise + times.after;
 
     return {
@@ -673,7 +684,8 @@ export function createSpectacles(material: THREE.Material) {
             const leap = span(u, 0.2, 0.85);
             const slope = Math.atan(4 * (1 - 2 * leap));
             hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length, {
-              dry: leap > 0 && leap < 1,
+              // 鯊魚躍出整段都不墊水紋圈，落水時也不出現
+              dry: true,
               arch: 0.05 + 0.25 * Math.sin(leap * Math.PI),
             });
             moveGhost(
@@ -689,7 +701,8 @@ export function createSpectacles(material: THREE.Material) {
             );
           }
         }
-        rippleAt(waves, u, kind === 'whale' ? [0.45, 0.6, 0.75] : [0.8, 0.9, 1], 0.4);
+        // 鯊魚躍出整段不要水紋圈；只有鯨魚頂出水面才有水紋
+        if (kind === 'whale') rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
         return elapsed < length;
       },
     };

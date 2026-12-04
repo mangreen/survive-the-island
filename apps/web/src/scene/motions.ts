@@ -10,7 +10,7 @@ export interface Sway {
 /** 海上棋子隨海浪起伏的幅度 */
 export const SEA_BOB = 0.035;
 
-export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'still';
+export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'rock' | 'still';
 
 /** 整個棋子一起動的部分 */
 export function sway(kind: SwayKind, seconds: number): Sway {
@@ -27,6 +27,13 @@ export function sway(kind: SwayKind, seconds: number): Sway {
       return { roll: 0, pitch: 0, lift: Math.abs(Math.sin(seconds * 5)) * 0.14 };
     case 'float':
       return { roll: Math.sin(seconds * 5) * 0.16, pitch: 0, lift: 0.06 };
+    case 'rock':
+      // 鯨魚、鯊魚被選到：不離水，只在水面上輕輕左右搖、前後點頭
+      return {
+        roll: Math.sin(seconds * 4.5) * 0.07,
+        pitch: Math.sin(seconds * 3.2 + 1) * 0.05,
+        lift: 0,
+      };
     case 'still':
       return { roll: 0, pitch: 0, lift: 0 };
   }

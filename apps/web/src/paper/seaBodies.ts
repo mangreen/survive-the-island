@@ -6,7 +6,7 @@
  */
 import type * as THREE from 'three';
 import { addBend, bendGeometry, densify, type Bend } from './bend';
-import { card as rawCard, ellipse, merge, type Point } from './cut';
+import { card as rawCard, ellipse, merge, withWater, type Point } from './cut';
 import { PALETTE } from './palette';
 import { ribbon, ripple } from './pieces';
 
@@ -77,7 +77,7 @@ function finish(
   bendGeometry(figure, bend);
   figure.translate(-center, 0, 0);
   figure.scale(size, size, size);
-  return dry ? leanBack(figure) : merge([water, leanBack(figure)]);
+  return withWater(leanBack(figure), dry ? null : water);
 }
 
 // ───────────────────────── 鯊魚 ─────────────────────────
@@ -743,8 +743,7 @@ export function serpent({
   bendGeometry(figure, { curl, pivot: SERPENT_PIVOT });
   figure.translate(-SERPENT_PIVOT, 0, 0);
   figure.scale(SERPENT_SIZE, SERPENT_SIZE, SERPENT_SIZE);
-  leanBack(figure);
-  return dry ? figure : merge([ripple(0.82, 0.42), figure]);
+  return withWater(leanBack(figure), dry ? null : ripple(0.82, 0.42));
 }
 
 export { addBend };
