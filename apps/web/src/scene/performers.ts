@@ -87,9 +87,9 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
   land: 'hop',
   sea: 'float',
   serpent: 'still',
-  // 生物不往上抬：腳下的水紋要一直留在框線下面
-  shark: 'still',
-  whale: 'still',
+  // 鯊魚、鯨魚被選到時在水面上輕輕搖；不往上抬，腳下的水紋要一直留在框線下面
+  shark: 'rock',
+  whale: 'rock',
   still: 'still',
 };
 
@@ -106,6 +106,7 @@ const LEAN = -0.42;
 
 export function createPerformers(
   material: THREE.Material,
+  waterMaterial: THREE.Material,
   explorerShapes: readonly Readonly<Record<Habitat, THREE.BufferGeometry>>[],
 ) {
   const group = new THREE.Group();
@@ -117,8 +118,18 @@ export function createPerformers(
   };
 
   const solid = (geometry: THREE.BufferGeometry) => {
-    const mesh = new THREE.Mesh(geometry, material);
+    // 帶水紋圈的生物：身體用紙、圈用 90% 不透明的水
+    const mesh = new THREE.Mesh(
+      geometry,
+      geometry.groups.length > 0 ? [material, waterMaterial] : material,
+    );
     mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  };
+  /** 水花、水紋：整片都是水 */
+  const liquid = (geometry: THREE.BufferGeometry) => {
+    const mesh = new THREE.Mesh(geometry, waterMaterial);
+    mesh.receiveShadow = true;
     return mesh;
   };
 
@@ -201,7 +212,7 @@ export function createPerformers(
   const splashShape = splash();
   // 打招呼的和載人的是同一個紙偶，看起來才是同一隻
   const greeter = solid(dolphinShape);
-  const greeterWater = solid(splashShape);
+  const greeterWater = liquid(splashShape);
   greeter.visible = greeterWater.visible = false;
   group.add(greeter, greeterWater);
   /** 海豚正在向誰探頭 */
@@ -316,7 +327,7 @@ export function createPerformers(
       const body = new THREE.Group();
       body.add(solid(dolphinShape));
       const rider = solid(explorerShapes[next.color]!.sea);
-      const water = solid(splashShape);
+      const water = liquid(splashShape);
       group.add(body, rider, water);
       riding = { ...next, dolphin: body, rider, water, started: null };
     },

@@ -34,6 +34,7 @@ import {
   repelTimes,
   showFor,
   surfaceTimes,
+  tripTimes,
   volcanoTimes,
   whirlpoolTimes,
   type Show,
@@ -195,6 +196,10 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
       scene.playRepel({ ...show, times: repelTimes(showFast) });
     } else if (show.kind === 'surface') {
       scene.playSurface({ ...show, times: surfaceTimes(showFast) });
+    } else if (show.kind === 'travel') {
+      scene.playTravel({
+        trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),
+      });
     }
   }, [scene, show, showFast, step]);
 
@@ -294,6 +299,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     const shows = text.show;
     switch (shown.kind) {
       case 'die':
+      case 'travel':
         return null;
       case 'attack': {
         const { creature, wrecked, eaten } = shown;

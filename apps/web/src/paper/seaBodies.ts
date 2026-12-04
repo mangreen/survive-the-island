@@ -6,7 +6,7 @@
  */
 import type * as THREE from 'three';
 import { addBend, bendGeometry, densify, type Bend } from './bend';
-import { card as rawCard, ellipse, merge, type Point } from './cut';
+import { card as rawCard, ellipse, merge, withWater, type Point } from './cut';
 import { PALETTE } from './palette';
 import { ribbon, ripple } from './pieces';
 
@@ -59,6 +59,21 @@ function smooth(points: readonly Point[], per = 5): Point[] {
 /** 姿勢；dry 是整隻離開水面（躍出），這時腳下不墊水紋圈 */
 export interface Dress extends Bend {
   readonly dry?: boolean;
+  /** 再往水裡沉多少（和 raise 相反）：游動時只露出背 */
+  readonly sink?: number;
+  /** 尾巴上下拍：正的往上，越靠尾端幅度越大 */
+  readonly flap?: number;
+}
+
+/** 以尾柄為軸，把尾端往上或往下推；身體其餘部分不動 */
+function flapTail(figure: THREE.BufferGeometry, flap: number, hinge: number, reach: number) {
+  const position = figure.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const w = Math.min(1, Math.max(0, (hinge - position.getX(i)) / reach));
+    position.setY(i, position.getY(i) + flap * w ** 1.5);
+  }
+  position.needsUpdate = true;
+  figure.computeVertexNormals();
 }
 
 /**
@@ -67,17 +82,19 @@ export interface Dress extends Bend {
  */
 function finish(
   figure: THREE.BufferGeometry,
-  { dry, ...bend }: Dress,
+  { dry, sink = 0, flap = 0, ...bend }: Dress,
   size: number,
   water: THREE.BufferGeometry,
   center: number,
   raise: number,
+  hinge = 0,
 ): THREE.BufferGeometry {
-  figure.translate(0, raise, 0);
+  if (flap) flapTail(figure, flap, hinge, 1.3);
+  figure.translate(0, raise - sink, 0);
   bendGeometry(figure, bend);
   figure.translate(-center, 0, 0);
   figure.scale(size, size, size);
-  return dry ? leanBack(figure) : merge([water, leanBack(figure)]);
+  return withWater(leanBack(figure), dry ? null : water);
 }
 
 // ───────────────────────── 鯊魚 ─────────────────────────
@@ -339,6 +356,35 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
   return finish(merge(parts), pose, SHARK_SIZE, ripple(0.85, 0.42), SHARK_CENTER, 0.32);
 }
 
+/** 游動時只露出背鰭：朝 +x 游，鰭尖往後掠 */
+const FIN_SIZE = 0.72;
+export function sharkFin(): THREE.BufferGeometry {
+  const lead: Point[] = smooth(
+    [
+      [0.36, -0.5],
+      [0.34, -0.05],
+      [0.22, 0.3],
+      [0.05, 0.58],
+      [-0.08, 0.7],
+    ],
+    4,
+  );
+  const trail: Point[] = smooth(
+    [
+      [-0.08, 0.7],
+      [-0.1, 0.45],
+      [-0.22, 0.2],
+      [-0.38, 0.04],
+      [-0.5, -0.08],
+      [-0.52, -0.5],
+    ],
+    4,
+  );
+  const fin = card([...lead, ...trail.slice(1)], PALETTE.sharkBack, 0.08);
+  const sheen = line(lead.slice(2), 0.035, 0.015, PALETTE.sharkSheen, 0.095);
+  return finish(merge([fin, sheen]), { dry: false }, FIN_SIZE, ripple(0.5, 0.26), 0, 0);
+}
+
 // ───────────────────────── 鯨魚 ─────────────────────────
 
 const WH = { x0: 500, y0: 272, s: 250 };
@@ -527,11 +573,15 @@ export function whale(spray = 1, pose: Dress = WHALE_REST): THREE.BufferGeometry
     // 眼睛
     card(ellipse(...wh([574, 380]), 0.085, 0.085, 12), PALETTE.cream, 0.25),
     card(ellipse(...wh([579, 382]), 0.042, 0.042, 10), PALETTE.ink, 0.26),
-    // 背上噴水
-    spoutOf(spray, wh([505, 270])),
+    // 背上噴水；spray 是 0 就不噴（游動時）
+    ...(spray > 0 ? [spoutOf(spray, wh([505, 270]))] : []),
   ];
-  return finish(merge(parts), pose, WHALE_SIZE, ripple(0.9, 0.45), WHALE_CENTER, 0.53);
+  return finish(merge(parts), pose, WHALE_SIZE, ripple(0.9, 0.45), WHALE_CENTER, 0.53, -0.35);
 }
+
+/** 鯨魚在海中游動：不噴水，水面比例照參考線（約四分之一露出），頭微低、尾鰭翹起並上下拍（flap） */
+export const WHALE_CRUISE: Dress = { arch: 0, pivot: 0, pitch: -0.12, lift: 0, sink: 0 };
+export const whaleCruise = (flap = 0) => whale(0, { ...WHALE_CRUISE, flap });
 
 // ───────────────────────── 海蛇 ─────────────────────────
 
@@ -743,8 +793,7 @@ export function serpent({
   bendGeometry(figure, { curl, pivot: SERPENT_PIVOT });
   figure.translate(-SERPENT_PIVOT, 0, 0);
   figure.scale(SERPENT_SIZE, SERPENT_SIZE, SERPENT_SIZE);
-  leanBack(figure);
-  return dry ? figure : merge([ripple(0.82, 0.42), figure]);
+  return withWater(leanBack(figure), dry ? null : ripple(0.82, 0.42));
 }
 
 export { addBend };

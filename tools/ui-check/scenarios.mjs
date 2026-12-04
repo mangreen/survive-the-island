@@ -184,7 +184,25 @@ export const SCENARIOS = {
  * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
  * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。
  */
+/**
+ * 平常的移動（沒有攻擊）：生物潛行、船載著人航行、人跳、上船、下船。
+ * 一樣用 CLIP 拍細一點的畫面；局面來自電腦對電腦的對局，停在這一步的前一步。
+ */
+const TRAVELS = [
+  'creature-shark',
+  'creature-whale',
+  'creature-serpent',
+  'dive-shark',
+  'dive-whale',
+  'boat-riders',
+  'explorer-land-land',
+  'explorer-sea-boat',
+  'explorer-land-boat',
+  'explorer-sea-sea',
+];
+
 for (const name of [
+  ...TRAVELS.map((travel) => `travel-${travel}`),
   'attack-whale-boat',
   'attack-serpent-eat',
   'attack-serpent-boat-eat',
@@ -193,8 +211,9 @@ for (const name of [
   'surface-whale',
   'surface-shark',
 ]) {
-  SCENARIOS[`clash-${name}`] = {
-    position: `clash-${name}`,
+  const fixture = name.startsWith('travel-') ? name : `clash-${name}`;
+  SCENARIOS[fixture] = {
+    position: fixture,
     async run({ page, shot }) {
       await page.locator('.game').waitFor();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段

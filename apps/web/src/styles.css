@@ -188,6 +188,13 @@ button.primary {
   border-color: var(--accent);
 }
 
+/* 要再按一次確認的按鈕：換成深紅色，點了「開始新遊戲」才看得出有反應 */
+button.confirm {
+  color: #fffaf0;
+  background: #8f2a22;
+  border-color: #8f2a22;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
