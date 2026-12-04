@@ -269,31 +269,36 @@ export function createSpectacles(material: THREE.Material) {
     readonly arch?: number;
     readonly curl?: number | undefined;
     readonly pitch?: number;
+    /** 整隻離開水面：腳下不墊水紋圈 */
+    readonly dry?: boolean;
   }
   /** kind 的第 index 格（咬／噴水／吐舌），再加上身體彎曲 */
   const frame = (kind: SeaCreature, index: number, flex: Flex = {}) => {
     const arch = quant(flex.arch ?? 0, 0.1);
     const pitch = quant(flex.pitch ?? 0, 0.1);
+    const dry = flex.dry === true;
     if (kind === 'shark') {
       const i = wrap(index, BITES.length);
       const curl = quant(flex.curl ?? 0, 0.1);
-      return remember(`shark:${i}:${arch}:${pitch}:${curl}`, () =>
+      return remember(`shark:${i}:${arch}:${pitch}:${curl}:${dry}`, () =>
         shark(BITES[i]!, {
           ...SHARK_REST,
           arch: SHARK_REST.arch! + arch,
           pitch: SHARK_REST.pitch! + pitch,
           curl,
+          dry,
           pivot: curl ? 0.45 : (SHARK_REST.pivot ?? 0),
         }),
       );
     }
     if (kind === 'whale') {
       const i = wrap(index, SPRAYS.length);
-      return remember(`whale:${i}:${arch}:${pitch}`, () =>
+      return remember(`whale:${i}:${arch}:${pitch}:${dry}`, () =>
         whale(SPRAYS[i]!, {
           ...WHALE_REST,
           arch: WHALE_REST.arch! + arch,
           pitch: WHALE_REST.pitch! + pitch,
+          dry,
         }),
       );
     }
@@ -303,12 +308,13 @@ export function createSpectacles(material: THREE.Material) {
     const coiled = curl > 0.8;
     const tongue = SERPENT_TONGUE[i]! > 0.5 ? 1 : 0;
     return coiled
-      ? remember(`serpent:coil:${curl}:${tongue}`, () => serpent({ tongue, curl }))
-      : remember(`serpent:${i}:${curl}`, () =>
+      ? remember(`serpent:coil:${curl}:${tongue}:${dry}`, () => serpent({ tongue, curl, dry }))
+      : remember(`serpent:${i}:${curl}:${dry}`, () =>
           serpent({
             wave: (i / SERPENT_TONGUE.length) * Math.PI * 2,
             tongue: SERPENT_TONGUE[i]!,
             curl,
+            dry,
           }),
         );
   };
@@ -449,7 +455,7 @@ export function createSpectacles(material: THREE.Material) {
                   ? ((s * Math.max(1, eaten.length)) % 1) * BITES.length
                   : 0
                 : ((elapsed / 1000) * 12) % SERPENT_TONGUE.length;
-          hunter.mesh.geometry = frame(kind, index, flex);
+          hunter.mesh.geometry = frame(kind, index, { ...flex, dry: lift > 0.05 });
           moveGhost(hunter, { ...at, y: at.y + lift }, turn, tilt, size);
         }
 
@@ -595,6 +601,7 @@ export function createSpectacles(material: THREE.Material) {
           const climb = Math.atan(((2.2 * 4 * (1 - 2 * u)) / (DISTANCE * 1.2)) * 0.9);
           const flying = u > 0 && u < 1;
           hunter.mesh.geometry = frame(kind, index, {
+            dry: flying,
             arch: flying ? 0.3 * Math.sin(u * Math.PI) : 0,
             curl:
               kind === 'serpent' && flying
@@ -666,6 +673,7 @@ export function createSpectacles(material: THREE.Material) {
             const leap = span(u, 0.2, 0.85);
             const slope = Math.atan(4 * (1 - 2 * leap));
             hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length, {
+              dry: leap > 0 && leap < 1,
               arch: 0.05 + 0.25 * Math.sin(leap * Math.PI),
             });
             moveGhost(

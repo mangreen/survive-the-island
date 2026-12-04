@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
 import { boat, explorer, tile } from './pieces';
-import { shark } from './seaBodies';
+import { SHARK_REST, shark } from './seaBodies';
 import { createRng } from './random';
 import { SURFACES, createSurfaceData, type Surface } from './surfaces';
 
@@ -77,7 +77,8 @@ describe('紙紋標記', () => {
     expect(used(boat())).toEqual([]);
   });
 
-  it('生物維持素面：腳下不墊水紋圈，否則會把沉在水裡的身體蓋住', () => {
-    expect(used(shark())).toEqual([]);
+  it('生物腳下的水面跟海用同一種紙紋；離水（躍出）時不墊水紋圈', () => {
+    expect(used(shark())).toEqual(['water']);
+    expect(used(shark(0, { ...SHARK_REST, dry: true }))).toEqual([]);
   });
 });
