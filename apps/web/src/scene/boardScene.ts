@@ -211,6 +211,9 @@ export function createBoardScene(
     createPaperMaterial({ map: seaTexture }, seaDetail),
   );
   sea.receiveShadow = true;
+  // 海面最先畫、不擋深度：沉在水面下的身體（鯊魚、鯨魚、海蛇的下半截）才看得到
+  sea.renderOrder = -1;
+  sea.material.depthWrite = false;
   const isles = new THREE.Mesh(safeIsles(), paper);
   isles.castShadow = isles.receiveShadow = true;
   scene.add(sea, isles);

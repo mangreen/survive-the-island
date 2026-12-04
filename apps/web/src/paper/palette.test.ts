@@ -68,7 +68,7 @@ describe('配色辨識度', () => {
     expect(distance(PALETTE.finWhite, PALETTE.whale)).toBeGreaterThanOrEqual(40);
   });
 
-  it('鯊魚的反光是亮綠色，在灰綠皮膚上看得出來', () => {
+  it('鯊魚的反光是亮綠色，在綠色皮膚上看得出來', () => {
     expect(chroma(PALETTE.sharkSheen)).toBeGreaterThanOrEqual(0.15);
     expect(hue(PALETTE.sharkSheen)).toBeGreaterThanOrEqual(125);
     expect(hue(PALETTE.sharkSheen)).toBeLessThanOrEqual(165);
@@ -92,10 +92,11 @@ describe('配色辨識度', () => {
     expect(oklab(PLAYER_COLORS[4])[0]).toBeGreaterThanOrEqual(0.6);
   });
 
-  it('鯊魚是看得出綠色、但不鮮豔的灰綠', () => {
-    // 彩度太低就只是灰色，太高就像玩具；OKLab 的綠色色相大約在 125 到 165 度
+  it('鯊魚是看得出綠色、但不螢光的綠', () => {
+    // 彩度太低就只是灰色，太高就像玩具；OKLab 的綠色色相大約在 125 到 165 度。
+    // 依使用者的參考圖重做後，上限從灰綠放寬到 0.14（參考圖本身就是飽和的綠）
     expect(chroma(PALETTE.shark)).toBeGreaterThanOrEqual(0.035);
-    expect(chroma(PALETTE.shark)).toBeLessThanOrEqual(0.07);
+    expect(chroma(PALETTE.shark)).toBeLessThanOrEqual(0.14);
     expect(hue(PALETTE.shark)).toBeGreaterThanOrEqual(125);
     expect(hue(PALETTE.shark)).toBeLessThanOrEqual(165);
   });
