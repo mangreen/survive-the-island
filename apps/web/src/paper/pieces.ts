@@ -471,6 +471,28 @@ export function ripple(rx: number, rz: number): THREE.BufferGeometry {
   return textured(water, 'water');
 }
 
+/**
+ * 海豚身體拉長 22%、尾巴拉長 40%：頭（x ≥ 0.3）不動，身體往後延伸，尾柄和尾鰭再多延伸一些。
+ * 外框先在 dolphin() 裡畫好，這裡只改 x。
+ */
+const DOLPHIN_BODY = 1.22;
+const DOLPHIN_TAIL = 1.4;
+function stretched(figure: THREE.BufferGeometry): THREE.BufferGeometry {
+  const [pivot, knee] = [0.3, -0.7];
+  const map = (x: number) =>
+    x >= pivot
+      ? x
+      : x >= knee
+        ? pivot + (x - pivot) * DOLPHIN_BODY
+        : pivot + (knee - pivot) * DOLPHIN_BODY + (x - knee) * DOLPHIN_TAIL;
+  const position = figure.getAttribute('position');
+  for (let i = 0; i < position.count; i++) position.setX(i, map(position.getX(i)));
+  position.needsUpdate = true;
+  figure.computeBoundingBox();
+  figure.computeBoundingSphere();
+  return figure;
+}
+
 /** 海豚：圓圓的額頭、短嘴、白肚一路爬到臉頰，尾巴細長。朝 +x；原點在身體中間的水面高度 */
 export function dolphin(): THREE.BufferGeometry {
   const body = card(
@@ -550,7 +572,7 @@ export function dolphin(): THREE.BufferGeometry {
   const eye = stripe(ellipse(0.55, 0.29, 0.032, 0.038, 14), PALETTE.ink, 0.25);
   const sparkle = stripe(ellipse(0.561, 0.303, 0.011, 0.013, 8), PALETTE.dolphinBelly, 0.255);
   const blush = stripe(ellipse(0.5, 0.2, 0.065, 0.04, 12), PALETTE.blush, 0.235);
-  return merge([body, belly, dorsal, tail, flipper, eye, sparkle, blush]);
+  return stretched(merge([body, belly, dorsal, tail, flipper, eye, sparkle, blush]));
 }
 
 /** 浮出和潛下時的水花圈 */

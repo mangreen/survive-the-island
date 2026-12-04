@@ -77,7 +77,7 @@ describe('紙紋標記', () => {
     expect(used(boat())).toEqual([]);
   });
 
-  it('生物腳下的水面跟海用同一種紙紋', () => {
-    expect(used(shark())).toEqual(['water']);
+  it('生物維持素面：腳下不墊水紋圈，否則會把沉在水裡的身體蓋住', () => {
+    expect(used(shark())).toEqual([]);
   });
 });
