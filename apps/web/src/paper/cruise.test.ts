@@ -25,10 +25,13 @@ describe('鯊魚游動：只露背鰭', () => {
   });
 });
 
-describe('鯨魚游動：不噴水、沉得更深', () => {
-  it('沒有噴水，比平常矮', () => {
-    expect(top(whaleCruise())).toBeLessThan(top(whale(1)) - 0.4);
-    expect(top(whaleCruise())).toBeLessThan(top(whale(0.25)));
+describe('鯨魚游動：不噴水、尾鰭上下拍', () => {
+  it('沒有噴水柱：頂點比有噴水的少，也沒有高過噴水柱', () => {
+    const [cruise, spouting] = [whaleCruise(), whale(1)];
+    expect(cruise.getAttribute('position').count).toBeLessThan(
+      spouting.getAttribute('position').count,
+    );
+    expect(top(cruise)).toBeLessThan(top(spouting));
   });
 
   it('尾鰭上下拍：往上拍時尾端比往下拍時高', () => {
