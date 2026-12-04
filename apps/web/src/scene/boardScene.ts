@@ -23,7 +23,7 @@ import {
   type VolcanoTimes,
   type WhirlpoolTimes,
 } from './motions';
-import { createSpectacles, type Ghost, type SeaCreature } from './spectacles';
+import { createSpectacles, type Ghost, type SeaCreature, type TravelPlan } from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -115,6 +115,16 @@ export interface BoardScene {
     cell: string;
     caught: readonly string[];
     times: { sink: number; rise: number; after: number };
+  }): void;
+  /**
+   * 人走、船航行、生物潛行（沒有攻擊）。要在重排盤面之前呼叫：
+   * 先拍下出發前的樣子，盤面排好後再拍到達的位置。
+   */
+  playTravel(show: {
+    trips: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
+      readonly via: readonly string[];
+      readonly creature?: SeaCreature;
+    })[];
   }): void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
@@ -553,6 +563,21 @@ export function createBoardScene(
         spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, () =>
           performers.veil([]),
         );
+      };
+    },
+    playTravel({ trips }) {
+      if (!motion) return;
+      const keys = trips.flatMap((trip) => [trip.key, ...trip.riders]);
+      const olds = ghostsOf(keys);
+      const moving = trips.map((trip) => trip.key);
+      // 真的先藏起來，演完才露面
+      performers.veil(keys);
+      const plans = trips.map((trip) => ({
+        ...trip,
+        via: trip.via.map((cell) => toWorld(toHex(cell))),
+      }));
+      pendingSurface = () => {
+        spectacles.travel(plans, olds, ghostsOf(moving), () => performers.veil([]));
       };
     },
     playVolcano({ cell, caught, times }) {

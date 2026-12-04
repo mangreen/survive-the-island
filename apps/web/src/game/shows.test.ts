@@ -60,6 +60,105 @@ describe('showFor', () => {
   });
 });
 
+describe('平常的移動', () => {
+  const boated = {
+    ...view,
+    explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'boat', boat: 1 } }],
+  } as unknown as PlayerView;
+
+  it('生物潛行牌：一個生物從這格潛到那格', () => {
+    const show = showFor(
+      [
+        { type: 'tilePlayed', cause: 'tile', player: 0, tile: 'sharkDive' },
+        { type: 'creatureMoved', cause: 'tile', creature: 'shark', id: 0, from: '1,1', to: '4,4' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'travel',
+      trips: [
+        {
+          key: 'creature:shark:0',
+          role: 'creature',
+          creature: 'shark',
+          dive: true,
+          via: [],
+          from: 'sea',
+          to: 'sea',
+          riders: [],
+        },
+      ],
+    });
+  });
+
+  it('骰子讓生物移動（不是潛行牌）：在海面游，不標潛行', () => {
+    const show = showFor(
+      [{ type: 'creatureMoved', cause: 'die', creature: 'whale', id: 1, from: '1,1', to: '2,1' }],
+      view,
+    );
+    expect(show).toMatchObject({
+      kind: 'travel',
+      trips: [{ key: 'creature:whale:1', role: 'creature', creature: 'whale', dive: false }],
+    });
+  });
+
+  it('船一步一步航行，載著的人跟著走；中途經過的格子記下來', () => {
+    const boatMoved = (from: string, to: string): GameEvent => ({
+      type: 'boatMoved',
+      cause: 'tile',
+      player: 0,
+      boatId: 1,
+      from,
+      to,
+    });
+    const show = showFor([boatMoved('0,0', '1,0'), boatMoved('1,0', '2,0')], boated);
+    expect(show).toMatchObject({
+      kind: 'travel',
+      trips: [{ key: 'boat:1', role: 'boat', via: ['1,0'], riders: ['explorer:3'] }],
+    });
+  });
+
+  it('人上船、落海：記下出發和抵達的形態', () => {
+    const onto = showFor(
+      [
+        {
+          type: 'explorerMoved',
+          cause: 'move',
+          player: 0,
+          explorerId: 3,
+          from: { kind: 'sea', cell: '2,0' },
+          to: { kind: 'boat', boat: 1 },
+        },
+      ],
+      boated,
+    );
+    expect(onto).toMatchObject({ trips: [{ role: 'explorer', from: 'sea', to: 'boat' }] });
+    const off = showFor(
+      [
+        {
+          type: 'explorerMoved',
+          cause: 'move',
+          player: 0,
+          explorerId: 3,
+          from: { kind: 'tile', cell: '2,1' },
+          to: { kind: 'sea', cell: '2,0' },
+        },
+      ],
+      view,
+    );
+    expect(off).toMatchObject({ trips: [{ from: 'land', to: 'sea' }] });
+  });
+
+  it('演出長度：潛行有潛下、游、浮上；多走幾格就更久', () => {
+    const swim = showFor(
+      [{ type: 'creatureMoved', cause: 'tile', creature: 'shark', id: 0, from: '1,1', to: '4,4' }],
+      view,
+    )!;
+    expect(showMillis(swim, false)).toBe(550 + 380 + 650);
+    expect(showMillis(swim, true)).toBeLessThan(showMillis(swim, false));
+  });
+});
+
 describe('翻開板塊的大場面', () => {
   const sunk: GameEvent = {
     type: 'tileSunk',
