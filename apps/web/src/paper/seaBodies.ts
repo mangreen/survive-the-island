@@ -1,14 +1,14 @@
 /**
  * 海裡的三種生物：鯊魚、鯨魚、海蛇。依使用者給的參考圖重做，都是完整的身體（頭、身、尾），朝 +x。
- * 座標是在放大 4 倍的參考圖上描的像素，換成世界座標之後水面在 y=0；
- * 水面以下的身體會漸漸偏向海水色（tintDepth），水面處沒有色差。
+ * 座標是在放大 4 倍的參考圖上描的像素，再依參考線把水面移到 y=0：水面以上的露出來，
+ * 水面以下被不透明的海面擋住；離開水面（躍出）時 `dry` 拿掉腳下的水紋圈。
  * 躍出水面、纏繞時再用 Bend 把整隻彎起來。
  */
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { addBend, bendGeometry, densify, type Bend } from './bend';
 import { card as rawCard, ellipse, merge, type Point } from './cut';
 import { PALETTE } from './palette';
-import { ribbon } from './pieces';
+import { ribbon, ripple } from './pieces';
 
 type Px = readonly [number, number];
 
@@ -35,26 +35,6 @@ function leanBack(figure: THREE.BufferGeometry): THREE.BufferGeometry {
   return figure;
 }
 
-const DEEP = new THREE.Color(PALETTE.seaDeep);
-/** 水面以下漸漸混入海水色：從水面 (y=0) 連續過渡，水面處完全沒有色差；最深處混入 mix 的比例 */
-export function tintDepth(
-  figure: THREE.BufferGeometry,
-  mix = 0.32,
-  depth = 2.2,
-): THREE.BufferGeometry {
-  const position = figure.getAttribute('position');
-  const colors = figure.getAttribute('color');
-  const c = new THREE.Color();
-  for (let i = 0; i < position.count; i++) {
-    const d = Math.min(1, Math.max(0, -position.getY(i) / depth));
-    if (d === 0) continue;
-    c.setRGB(colors.getX(i), colors.getY(i), colors.getZ(i)).lerp(DEEP, mix * d * d * (3 - 2 * d));
-    colors.setXYZ(i, c.r, c.g, c.b);
-  }
-  colors.needsUpdate = true;
-  return figure;
-}
-
 /** Catmull-Rom：把折線抹順，身體彎曲才不會一節一節 */
 function smooth(points: readonly Point[], per = 5): Point[] {
   const out: Point[] = [];
@@ -76,18 +56,28 @@ function smooth(points: readonly Point[], per = 5): Point[] {
   return out;
 }
 
-/** 彎好、染上水色、縮到合適大小。不再墊水紋圈：圈是不透明的，會把水下的身體蓋住 */
+/** 姿勢；dry 是整隻離開水面（躍出），這時腳下不墊水紋圈 */
+export interface Dress extends Bend {
+  readonly dry?: boolean;
+}
+
+/**
+ * 水面上下的比例照參考線：raise 是把身體往上抬多少（等於把水面往下移），
+ * 彎好、縮到合適大小，平常在腳下接上水面的紙紋圈（水面不跟著彎，不透明，擋住水下的身體）。
+ */
 function finish(
   figure: THREE.BufferGeometry,
-  bend: Bend,
+  { dry, ...bend }: Dress,
   size: number,
-  center = 0,
+  water: THREE.BufferGeometry,
+  center: number,
+  raise: number,
 ): THREE.BufferGeometry {
+  figure.translate(0, raise, 0);
   bendGeometry(figure, bend);
-  tintDepth(figure);
   figure.translate(-center, 0, 0);
   figure.scale(size, size, size);
-  return leanBack(figure);
+  return dry ? leanBack(figure) : merge([water, leanBack(figure)]);
 }
 
 // ───────────────────────── 鯊魚 ─────────────────────────
@@ -97,13 +87,13 @@ const sh = ([x, y]: Px): Point => [(x - SH.x0) / SH.s, (SH.y0 - y) / SH.s];
 const shapeOf = (px: readonly Px[]) => px.map(sh);
 
 /** 參考圖就是躍出水面的樣子：頭探出水面、身體彎成新月，所以平常的姿勢不再額外彎 */
-export const SHARK_REST: Bend = { arch: 0, pivot: 0, pitch: 0, lift: 0 };
+export const SHARK_REST: Dress = { arch: 0, pivot: 0, pitch: 0, lift: 0 };
 const SHARK_SIZE = 0.62;
 /** 身體的中心（水平方向） */
 const SHARK_CENTER = 0.1;
 
 /** bite 是下顎往上合的程度：0 張最開，0.62 合起來 */
-export function shark(bite = 0, pose: Bend = SHARK_REST): THREE.BufferGeometry {
+export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry {
   const gape = Math.max(0, 1 - bite / 0.62); // 1 全開、0 合起來
   const lip = (t: number): Px => [588 - 120 * t, 122 + 68 * t];
   const upperTeeth: Point[][] = Array.from({ length: 4 }, (_, i) => {
@@ -346,7 +336,7 @@ export function shark(bite = 0, pose: Bend = SHARK_REST): THREE.BufferGeometry {
       ),
     ),
   ];
-  return finish(merge(parts), pose, SHARK_SIZE, SHARK_CENTER);
+  return finish(merge(parts), pose, SHARK_SIZE, ripple(0.85, 0.42), SHARK_CENTER, 0.32);
 }
 
 // ───────────────────────── 鯨魚 ─────────────────────────
@@ -356,7 +346,7 @@ const wh = ([x, y]: Px): Point => [(x - WH.x0) / WH.s, (WH.y0 - y) / WH.s];
 const whapeOf = (px: readonly Px[]) => px.map(wh);
 
 /** 背貼著水面，整隻身體都在水下 */
-export const WHALE_REST: Bend = { arch: 0, pivot: 0, pitch: 0, lift: 0 };
+export const WHALE_REST: Dress = { arch: 0, pivot: 0, pitch: 0, lift: 0 };
 const WHALE_SIZE = 0.75;
 const WHALE_CENTER = -0.3;
 
@@ -423,7 +413,7 @@ function spoutOf(spray = 1, base: Point = [0.25, 0.52]): THREE.BufferGeometry {
 }
 
 /** spray 是水柱噴出的大小，1 是平常的樣子 */
-export function whale(spray = 1, pose: Bend = WHALE_REST): THREE.BufferGeometry {
+export function whale(spray = 1, pose: Dress = WHALE_REST): THREE.BufferGeometry {
   const pleats: Px[][] = [
     [
       [610, 415],
@@ -540,7 +530,7 @@ export function whale(spray = 1, pose: Bend = WHALE_REST): THREE.BufferGeometry 
     // 背上噴水
     spoutOf(spray, wh([505, 270])),
   ];
-  return finish(merge(parts), pose, WHALE_SIZE, WHALE_CENTER);
+  return finish(merge(parts), pose, WHALE_SIZE, ripple(0.9, 0.45), WHALE_CENTER, 0.53);
 }
 
 // ───────────────────────── 海蛇 ─────────────────────────
@@ -556,17 +546,22 @@ export interface SerpentPose {
   readonly tongue?: number;
   /** 水平彎多緊（曲率）；纏繞時越來越大，沒給就是靜靜浮在水面 */
   readonly curl?: number;
+  /** 整隻離開水面時不墊水紋圈 */
+  readonly dry?: boolean;
 }
 
 export const SERPENT_REST_CURL = 0;
-export const SERPENT_SIZE = 0.85;
+export const SERPENT_SIZE = 0.66;
 /** 身體的中心：彎的時候繞著這裡，圓心就在它的 +z 側 */
 const SERPENT_PIVOT = -0.9;
+/** 參考線：水面在身體下緣上面一點，背上的隆起大半露出水面 */
+const SERPENT_RAISE = 0.62;
 
 export function serpent({
   wave,
   tongue = 0,
   curl = SERPENT_REST_CURL,
+  dry = false,
 }: SerpentPose = {}): THREE.BufferGeometry {
   const centre = smooth(
     seapeOf([
@@ -744,11 +739,12 @@ export function serpent({
       position.setY(i, position.getY(i) + Math.sin(wave - x * 3.4) * 0.07 * sway);
     }
   }
+  figure.translate(0, SERPENT_RAISE, 0);
   bendGeometry(figure, { curl, pivot: SERPENT_PIVOT });
-  tintDepth(figure);
   figure.translate(-SERPENT_PIVOT, 0, 0);
   figure.scale(SERPENT_SIZE, SERPENT_SIZE, SERPENT_SIZE);
-  return leanBack(figure);
+  leanBack(figure);
+  return dry ? figure : merge([ripple(0.82, 0.42), figure]);
 }
 
 export { addBend };

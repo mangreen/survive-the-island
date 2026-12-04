@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
-import { dolphin, explorer, splash, type Habitat } from '../paper/pieces';
+import { DOLPHIN_SIZE, dolphin, explorer, splash, type Habitat } from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
@@ -94,7 +94,6 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 };
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
-const DOLPHIN_SIZE = 1.25;
 /** 探頭的海豚比游動的再小一點，才放得進一格的後方 */
 const PEEK_SIZE = 0.7;
 const CELL_CENTERS = CELLS.map(toWorld);

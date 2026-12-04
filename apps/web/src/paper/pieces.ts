@@ -575,5 +575,8 @@ export function dolphin(): THREE.BufferGeometry {
   return stretched(merge([body, belly, dorsal, tail, flipper, eye, sparkle, blush]));
 }
 
+/** 游動時海豚的倍率：加長後約 2.4 長，乘上它整隻不超過一格寬（2） */
+export const DOLPHIN_SIZE = 0.84;
+
 /** 浮出和潛下時的水花圈 */
 export const splash = (): THREE.BufferGeometry => ripple(0.9, 0.55);
