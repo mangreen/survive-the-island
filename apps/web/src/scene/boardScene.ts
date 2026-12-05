@@ -312,7 +312,12 @@ export function createBoardScene(
   const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
 
-  let pendingSurface: (() => void) | null = null;
+  /** 盤面重排好才能開演的演出；沒演就被新的蓋掉時，要把它藏起來的棋子放回去 */
+  let pendingSurface: { readonly run: () => void; readonly release: () => void } | null = null;
+  const defer = (run: () => void, release: () => void) => {
+    pendingSurface?.release();
+    pendingSurface = { run, release };
+  };
 
   function showLayout(layout: BoardLayout) {
     tileHeights.clear();
@@ -366,7 +371,7 @@ export function createBoardScene(
     // 冒出來的生物要等新盤面排好才拍得到
     const later = pendingSurface;
     pendingSurface = null;
-    later?.();
+    later?.run();
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -544,26 +549,27 @@ export function createBoardScene(
       const hunter = id === null ? [] : [`creature:${creature}:${id}`];
       const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
       // 真的那隻和落水的人先藏起來，演完才露面
-      performers.veil([...hunter, ...fallen]);
+      const release = performers.veil([...hunter, ...fallen]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
-      spectacles.attack(creature, route, ghosts, new Set(fallen), times, () => performers.veil([]));
+      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release);
     },
     playRepel({ creature, id, cell, times }) {
       if (!motion) return;
-      const ghosts = ghostsOf([`creature:${creature}:${id}`]);
-      spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, () => undefined);
+      const key = `creature:${creature}:${id}`;
+      const ghosts = ghostsOf([key]);
+      // 被打飛的那隻由替身演，真的那隻演完才露面
+      const release = performers.veil([key]);
+      spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
     },
     playSurface({ creature, id, cell, caught, times }) {
       if (!motion) return;
       const key = `creature:${creature}:${id}`;
       const old = ghostsOf([`tile:${cell}`, ...caught]);
-      performers.veil([key, ...caught]);
-      pendingSurface = () => {
+      const release = performers.veil([key, ...caught]);
+      defer(() => {
         const ghosts = [...old, ...ghostsOf([key])];
-        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, () =>
-          performers.veil([]),
-        );
-      };
+        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, release);
+      }, release);
     },
     playTravel({ trips }) {
       if (!motion) return;
@@ -571,14 +577,12 @@ export function createBoardScene(
       const olds = ghostsOf(keys);
       const moving = trips.map((trip) => trip.key);
       // 真的先藏起來，演完才露面
-      performers.veil(keys);
+      const release = performers.veil(keys);
       const plans = trips.map((trip) => ({
         ...trip,
         via: trip.via.map((cell) => toWorld(toHex(cell))),
       }));
-      pendingSurface = () => {
-        spectacles.travel(plans, olds, ghostsOf(moving), () => performers.veil([]));
-      };
+      defer(() => spectacles.travel(plans, olds, ghostsOf(moving), release), release);
     },
     playVolcano({ cell, caught, times }) {
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];

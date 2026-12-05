@@ -196,14 +196,16 @@ export function createPerformers(
   let riding: Riding | null = null;
   /** 這些棋子不畫（被火山蓋掉的人） */
   let concealed: ReadonlySet<string> = new Set();
-  /** 演出期間先藏起來的棋子，演完要放回去（演出裡用替身演） */
-  let veiled: ReadonlySet<string> = new Set();
+  /** 演出期間先藏起來的棋子（演出裡用替身演）。同一個棋子可能被兩段演出各藏一次，所以記次數 */
+  const veiled = new Map<string, number>();
+  const unseen = (key: string | undefined) =>
+    key !== undefined && (concealed.has(key) || veiled.has(key));
 
   function hide(extra: string | null) {
     if (concealed.size === 0 && veiled.size === 0 && extra === null) return;
     for (const actor of actors) {
       if (actor.key === undefined) continue;
-      if (actor.key !== extra && !concealed.has(actor.key) && !veiled.has(actor.key)) continue;
+      if (actor.key !== extra && !unseen(actor.key)) continue;
       actor.mesh.setMatrixAt(actor.index, HIDDEN);
       actor.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -311,16 +313,32 @@ export function createPerformers(
     conceal(keys: readonly string[]) {
       concealed = new Set(keys);
     },
-    /** 暫時藏起這些棋子；換一組或清空時，不在新名單裡的放回原位 */
+    /**
+     * 暫時藏起這些棋子（連被選到時的替身也藏），回傳「放回去」的函式。
+     * 每段演出只放回自己藏的；兩段演出重疊時，不會把對方還在演的棋子提早放出來。
+     */
     veil(keys: readonly string[]) {
-      const next = new Set(keys);
-      for (const actor of actors) {
-        if (actor.key === undefined || !veiled.has(actor.key)) continue;
-        if (next.has(actor.key) || concealed.has(actor.key)) continue;
-        actor.mesh.setMatrixAt(actor.index, actor.base);
-        actor.mesh.instanceMatrix.needsUpdate = true;
-      }
-      veiled = next;
+      const mine = [...new Set(keys)];
+      for (const key of mine) veiled.set(key, (veiled.get(key) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        for (const key of mine) {
+          const left = (veiled.get(key) ?? 1) - 1;
+          if (left > 0) {
+            veiled.set(key, left);
+            continue;
+          }
+          veiled.delete(key);
+          if (concealed.has(key)) continue;
+          for (const actor of actors) {
+            if (actor.key !== key) continue;
+            actor.mesh.setMatrixAt(actor.index, actor.base);
+            actor.mesh.instanceMatrix.needsUpdate = true;
+          }
+        }
+      };
     },
     ride(next: Ride) {
       endRide();
@@ -349,6 +367,11 @@ export function createPerformers(
         return tileMoves;
       }
       for (const { actor, pivot, motion: kind, stand } of roles) {
+        // 演出裡用替身演的棋子：真的那份和被選到時的替身都不畫
+        if (unseen(actor.key)) {
+          if (stand) stand.mesh.visible = false;
+          continue;
+        }
         const { roll, pitch, lift } = sway(kind, seconds);
         const wave = actor.bob === undefined ? 0 : Math.sin(seconds * 1.6 + actor.bob) * SEA_BOB;
         // 繞著中心傾斜，再抬高

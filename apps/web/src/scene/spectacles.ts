@@ -89,6 +89,8 @@ const span = (t: number, from: number, to: number) => clamp01((t - from) / (to -
 
 /** 鯊魚躍出後落水，整隻往下沉多深才完全看不見（鯊魚紙偶高約 1.9） */
 const SHARK_DEPTH = 2.6;
+/** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
+const WHALE_FLAP = 0.6;
 /** 鯊魚咬人的口數：開闔得快，每個被吃的人至少三口 */
 const bitesOf = (eaten: number) => Math.max(1, eaten) * 3;
 const BITES = [0, 0.2, 0.45, 0.62, 0.62, 0.45, 0.2, 0];
@@ -696,8 +698,10 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
     const waves = [0, 1, 2].map(() => liquid(ripple, sea));
-    if (kind !== 'whale') for (const wave of waves) wave.visible = false;
+    for (const wave of waves) wave.visible = false;
     const length = times.sink + times.rise + times.after;
+    // 鯊魚躍出後從這個時刻起落水
+    const fallFrom = times.sink * 0.6 + 0.8 * (times.sink + times.rise - times.sink * 0.6);
 
     return {
       group: own,
@@ -725,7 +729,6 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             const leap = span(u, 0.2, 0.8);
             const slope = Math.atan(4 * (1 - 2 * leap));
             // 碰到水面不停：沿著原本的方向繼續往下掉，一直掉到整隻沉進水裡才結束
-            const fallFrom = times.sink * 0.6 + 0.8 * (times.sink + times.rise - times.sink * 0.6);
             const plunge = span(elapsed, fallFrom, length);
             hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length, {
               // 鯊魚躍出整段都不墊水紋圈，落水時也不出現
@@ -750,8 +753,18 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             );
           }
         }
-        // 鯊魚躍出整段不要水紋圈；只有鯨魚頂出水面才有水紋
-        if (kind === 'whale') rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
+        if (kind === 'whale') {
+          rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
+        } else if (hunter) {
+          // 躍出的整段沒有水紋圈；落進海裡的那一下才濺出水紋，和被打飛落水一樣
+          const { start } = hunter;
+          waves.forEach((wave, i) => {
+            const t = (elapsed - (fallFrom + i * 120)) / 700;
+            wave.visible = t > 0 && t < 1;
+            wave.position.set(start.x + 0.7 - center.x, 0.05, start.z - center.z);
+            wave.scale.setScalar(0.4 + t * 1.8);
+          });
+        }
         return elapsed < length;
       },
     };
@@ -778,6 +791,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       mesh.visible = false;
       return mesh;
     };
+    const length = travelMillis(plans);
     const runs = plans.map((plan) => {
       const first = before.find((g) => g.key === plan.key);
       const last = after.find((g) => g.key === plan.key);
@@ -785,7 +799,12 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       const end = last?.start ?? start;
       const route = [{ x: start.x, z: start.z }, ...plan.via, { x: end.x, z: end.z }];
       const riders = before.filter((g) => plan.riders.includes(g.key));
-      const wake = Array.from({ length: plan.role === 'creature' && !plan.dive ? 5 : 0 }, ring);
+      // 海面上移動的都拖水紋：游動的生物、航行的船、在海裡游的人
+      const trails =
+        plan.role === 'boat' ||
+        (plan.role === 'creature' && !plan.dive) ||
+        (plan.role === 'explorer' && plan.from === 'sea' && plan.to !== 'land');
+      const wake = Array.from({ length: trails ? 5 : 0 }, ring);
       return { plan, first, last, start, end, route, riders, out: ring(), land: ring(), wake };
     });
     const pulse = (mesh: THREE.Mesh, at: Center, u: number, size = 1) => {
@@ -818,15 +837,8 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             first.mesh.geometry =
               kind === 'serpent'
                 ? frame('serpent', seconds * 12, {})
-                : frame(kind, 0, { cruise: true, flap: Math.sin(seconds * 7) * 0.3 });
+                : frame(kind, 0, { cruise: true, flap: Math.sin(seconds * 4) * WHALE_FLAP });
             moveGhost(first, at, spot.heading * (1 - easeInOut(tail)), 0, 1);
-            // 身後拖出一道道水紋
-            const age = times.leg * 1.2;
-            run.wake.forEach((mesh, k) => {
-              const bornAt = times.lead + (move - times.lead) * (k / run.wake.length);
-              const born = travelPose(plan.role, legs, bornAt, times).progress;
-              pulse(mesh, along(route, born), span(elapsed, bornAt, bornAt + age), 0.45);
-            });
           } else if (plan.role === 'creature' && plan.creature) {
             const kind = plan.creature;
             const wiggle = pose.phase === 'move' ? Math.sin(pose.progress * Math.PI * 6) * 0.3 : 0;
@@ -881,7 +893,23 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             );
           }
         }
-        return true;
+        // 身後拖出一道道水紋
+        for (const { plan, first, route, wake } of runs) {
+          if (!first) continue;
+          const role = plan.role === 'creature' && !plan.dive ? 'cruiser' : plan.role;
+          const legs = plan.via.length + 1;
+          const swimming = plan.from === 'sea' && plan.to === 'sea';
+          const { times } = plan;
+          const move = times.lead + times.leg * legs;
+          const size = plan.role === 'explorer' ? 0.3 : plan.role === 'boat' ? 0.55 : 0.45;
+          wake.forEach((mesh, k) => {
+            const bornAt = times.lead + (move - times.lead) * (k / wake.length);
+            const born = travelPose(role, legs, bornAt, times, swimming).progress;
+            pulse(mesh, along(route, born), span(elapsed, bornAt, bornAt + times.leg * 1.2), size);
+          });
+        }
+        // 演完要收掉，真的棋子才會露面；不然替身會一直留在終點
+        return elapsed < length;
       },
     };
   }
