@@ -91,6 +91,8 @@ const span = (t: number, from: number, to: number) => clamp01((t - from) / (to -
 const SHARK_DEPTH = 2.6;
 /** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
 const WHALE_FLAP = 1;
+/** 鯨魚游動時全身前後晃的角度（弧度） */
+const WHALE_ROCK = 0.1;
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /** 船頭該朝的方向：取前後一小段的平均，轉角處才不會一下子甩過去 */
@@ -872,7 +874,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
               kind === 'serpent'
                 ? frame('serpent', seconds * 12, {})
                 : frame(kind, 0, { cruise: true, flap: Math.sin(seconds * 4) * WHALE_FLAP });
-            moveGhost(first, at, spot.heading * (1 - easeInOut(tail)), 0, 1);
+            // 鯨魚游動時全身前後晃（抬頭低頭），跟尾鰭拍動同步但慢半拍
+            const rock = kind === 'whale' ? Math.sin(seconds * 4 - 0.8) * WHALE_ROCK : 0;
+            moveGhost(first, at, spot.heading * (1 - easeInOut(tail)), rock, 1);
           } else if (plan.role === 'creature' && plan.creature) {
             const kind = plan.creature;
             const wiggle = pose.phase === 'move' ? Math.sin(pose.progress * Math.PI * 6) * 0.3 : 0;
