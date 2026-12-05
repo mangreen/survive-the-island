@@ -20,8 +20,9 @@ export const PALETTE = {
   rockLight: '#c3b19c',
   rockShade: '#8f7c6e',
   rockDark: '#6f5f57',
-  wood: '#b9763f',
-  woodDark: '#8d5630',
+  /** 船身與棧橋的木頭：深一點的褐色，才不會和橘色人物混在一起 */
+  wood: '#8a5230',
+  woodDark: '#5b3620',
   // 生物顏色所有版本統一：海蛇紅、鯊魚綠、鯨魚藍、怪獸紫（怪獸模型到 Island 版才做）
   serpent: '#a22a3a',
   // 每種生物配一個鮮豔的重點色，只做點綴：背鰭和水柱是白底彩線，鯊魚是皮膚反光
@@ -57,16 +58,16 @@ export const PALETTE = {
   whirlOuter: '#3a7a8a',
   whirlMiddle: '#2b6174',
   whirlCore: '#1c4555',
-  flame: '#ff6a1f',
+  flame: '#ec4519',
   flameCore: '#ffd23f',
 } as const;
 
-/** 六位玩家的紙色：橘紅、亮藍、檸檬黃、薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */
+/** 六位玩家的紙色：橘、亮藍、檸檬黃、亮薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */
 export const PLAYER_COLORS = [
   '#ff7a12',
   '#3f95ff',
-  '#ffe600',
-  '#6fe3b4',
+  '#fff200',
+  '#33f0b0',
   '#b25ce0',
   '#ff7ab8',
 ] as const;
