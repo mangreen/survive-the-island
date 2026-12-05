@@ -91,8 +91,8 @@ const span = (t: number, from: number, to: number) => clamp01((t - from) / (to -
 const SHARK_DEPTH = 2.6;
 /** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
 const WHALE_FLAP = 1;
-/** 鯨魚游動時全身前後晃的角度（弧度） */
-const WHALE_ROCK = 0.1;
+/** 鯨魚游動時全身前後晃的角度（15 度） */
+const WHALE_ROCK = (15 * Math.PI) / 180;
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /** 船頭該朝的方向：取前後一小段的平均，轉角處才不會一下子甩過去 */

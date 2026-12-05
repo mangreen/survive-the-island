@@ -317,7 +317,7 @@ export function volcanoTimes(fast: boolean) {
 }
 
 /** 各生物動作的快慢（小於 1 比較快）：海蛇的游動和攻擊、鯊魚躍出原本偏慢 */
-const PACE = { serpentMove: 0.77, serpentAttack: 0.7, sharkLeap: 0.75 } as const;
+const PACE = { serpentMove: 0.8, serpentAttack: 0.65, sharkLeap: 0.75 } as const;
 
 export function attackTimes(fast: boolean, moved: boolean, creature?: Creature) {
   const { approach, strike, after } = SHOW_TIMES.attack;
