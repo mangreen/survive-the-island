@@ -32,18 +32,37 @@ const closest = (color: string, others: readonly string[]) =>
 const FOREST = [PALETTE.grass, PALETTE.leaf, PALETTE.leafDark];
 const SEA = [PALETTE.sea, PALETTE.seaDeep];
 /** 人物會站上去或漂在上面的底色 */
-const GROUND = [...FOREST, ...SEA, PALETTE.sand, PALETTE.sandLight, PALETTE.rockLight];
+const GROUND = [
+  ...FOREST,
+  ...SEA,
+  PALETTE.sand,
+  PALETTE.sandLight,
+  PALETTE.sandDark,
+  PALETTE.grassDry,
+  PALETTE.rock,
+  PALETTE.rockLight,
+  PALETTE.wood,
+  PALETTE.woodDark,
+];
 
 describe('配色辨識度', () => {
   it('六位玩家彼此分得開', () => {
     PLAYER_COLORS.forEach((color, i) => {
       const others = PLAYER_COLORS.filter((_, j) => j !== i);
-      expect(closest(color, others), color).toBeGreaterThanOrEqual(14);
+      expect(closest(color, others), color).toBeGreaterThanOrEqual(17);
     });
   });
 
-  it.each([...PLAYER_COLORS])('玩家色 %s 和地面、海面分得開', (color) => {
-    expect(closest(color, GROUND)).toBeGreaterThanOrEqual(11);
+  it.each([...PLAYER_COLORS])('玩家色 %s 和地面、海面、船身分得開', (color) => {
+    expect(closest(color, GROUND)).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each([...PLAYER_COLORS])('玩家色 %s 和船身差距夠大（人坐在船上看得出來）', (color) => {
+    expect(closest(color, [PALETTE.wood, PALETTE.woodDark])).toBeGreaterThanOrEqual(22);
+  });
+
+  it('橘色人物坐在營火旁分得出火焰', () => {
+    expect(distance(PLAYER_COLORS[0], PALETTE.flame)).toBeGreaterThanOrEqual(10);
   });
 
   it('海上生物和海面分得開', () => {
