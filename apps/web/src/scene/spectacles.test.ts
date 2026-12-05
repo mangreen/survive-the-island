@@ -116,3 +116,18 @@ describe('人游上安全島', () => {
     expect(ended()).toBe(1);
   });
 });
+
+describe('鯨魚游動', () => {
+  it('全身前後晃：游的途中身體一下抬頭一下低頭', () => {
+    const swim = plan({ dive: false, times: { lead: 0, leg: 1500, tail: 100 } });
+    const { spectacles, at } = run([swim], ['creature:whale:1']);
+    const [own] = spectacles.group.children as THREE.Group[];
+    const mesh = own!.children.find((child) => (child as THREE.Mesh).isMesh)!;
+    const pitches = [200, 450, 700, 950, 1200].map((ms) => {
+      at(ms);
+      return (mesh as THREE.Mesh).matrix.elements[1]!;
+    });
+    expect(Math.max(...pitches)).toBeGreaterThan(0.03);
+    expect(Math.min(...pitches)).toBeLessThan(-0.03);
+  });
+});
