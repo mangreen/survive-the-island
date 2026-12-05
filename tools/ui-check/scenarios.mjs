@@ -199,6 +199,7 @@ const TRAVELS = [
   'explorer-sea-boat',
   'explorer-land-boat',
   'explorer-sea-sea',
+  'explorer-safe',
 ];
 
 for (const name of [

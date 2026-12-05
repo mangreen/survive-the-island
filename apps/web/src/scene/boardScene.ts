@@ -582,7 +582,17 @@ export function createBoardScene(
         ...trip,
         via: trip.via.map((cell) => toWorld(toHex(cell))),
       }));
-      defer(() => spectacles.travel(plans, olds, ghostsOf(moving), release), release);
+      defer(() => {
+        const news = ghostsOf(moving);
+        // 游上安全島的人：爬上岸那一下要站起來，另外備一個站著的替身
+        const climbers = trips.flatMap((trip) => {
+          const arrived = news.find((g) => g.key === trip.key);
+          const color = actors.find((actor) => actor.key === trip.key)?.color;
+          if (trip.to !== 'safe' || !arrived || color === undefined) return [];
+          return [{ ...arrived, key: `${trip.key}#climb`, geometry: explorerShapes[color]!.land }];
+        });
+        spectacles.travel(plans, olds, [...news, ...climbers], release);
+      }, release);
     },
     playVolcano({ cell, caught, times }) {
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];

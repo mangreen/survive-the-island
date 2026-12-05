@@ -43,7 +43,7 @@ export interface BoardLayout {
     readonly whales: readonly number[];
   };
   /** 獲救者的紙色和上的是哪座島 */
-  readonly rescued?: readonly { player: number; isle: number }[];
+  readonly rescued?: readonly { player: number; isle: number; id?: number }[];
 }
 
 export interface Spot {
@@ -187,16 +187,16 @@ function camp(rescued: NonNullable<BoardLayout['rescued']>, y: number): PlacedPi
   for (const [isle, center] of CAMPS.entries()) {
     const people = rescued
       .filter((person) => person.isle === isle)
-      .map((person) => person.player)
-      .sort((a, b) => a - b);
+      .sort((a, b) => a.player - b.player);
     if (people.length === 0) continue;
     placed.push({ kind: 'flame', x: center.x, y, z: center.z, yaw: 0, scale: 1 });
-    people.forEach((player, i) => {
+    people.forEach(({ player, id }, i) => {
       const { dx, dz } = campSeat(i);
       placed.push({
         kind: 'explorer',
         player,
         habitat: 'camp',
+        key: explorerKey(id),
         x: center.x + dx,
         y,
         z: center.z + dz,

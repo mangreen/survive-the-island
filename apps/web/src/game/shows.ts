@@ -10,7 +10,8 @@ import type {
 } from '@sti/rules';
 
 /** 出發和抵達時的樣子：決定是跳、是游、是潛 */
-export type Footing = 'land' | 'sea' | 'boat';
+/** safe：上安全島（獲救） */
+export type Footing = 'land' | 'sea' | 'boat' | 'safe';
 
 /** 一個棋子從這裡走到那裡 */
 export interface Trip {
@@ -170,7 +171,7 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
 }
 
 const footing = (at: ExplorerAt | Destination): Footing =>
-  at.kind === 'sea' ? 'sea' : at.kind === 'boat' ? 'boat' : 'land';
+  at.kind === 'sea' ? 'sea' : at.kind === 'boat' ? 'boat' : at.kind === 'safe' ? 'safe' : 'land';
 
 /** 人走、船航行、生物游：這一步所有移動過的棋子，每個一段旅程 */
 function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null {
@@ -293,6 +294,8 @@ export const SHOW_TIMES = {
     boat: { lead: 0, leg: 560, tail: 200 },
     hop: { lead: 0, leg: 420, tail: 220 },
     swim: { lead: 0, leg: 520, tail: 220 },
+    /** 游上安全島：最後一段爬上岸，tail 是坐定後的歡呼 */
+    safe: { lead: 0, leg: 560, tail: 900 },
   },
 } as const;
 
@@ -313,9 +316,12 @@ export function volcanoTimes(fast: boolean) {
   return { sink: sink * rate, rise: rise * rate, erupt: erupt * rate };
 }
 
-export function attackTimes(fast: boolean, moved: boolean) {
+/** 各生物動作的快慢（小於 1 比較快）：海蛇的游動和攻擊、鯊魚躍出原本偏慢 */
+const PACE = { serpentMove: 0.7, serpentAttack: 0.7, sharkLeap: 0.75 } as const;
+
+export function attackTimes(fast: boolean, moved: boolean, creature?: Creature) {
   const { approach, strike, after } = SHOW_TIMES.attack;
-  const rate = fast ? FAST_RATE : 1;
+  const rate = (fast ? FAST_RATE : 1) * (creature === 'serpent' ? PACE.serpentAttack : 1);
   return { approach: moved ? approach * rate : 0, strike: strike * rate, after: after * rate };
 }
 
@@ -325,9 +331,9 @@ export function repelTimes(fast: boolean) {
   return { strike: strike * rate, after: after * rate };
 }
 
-export function surfaceTimes(fast: boolean) {
+export function surfaceTimes(fast: boolean, creature?: Creature) {
   const { sink, rise, after } = SHOW_TIMES.surface;
-  const rate = fast ? FAST_RATE : 1;
+  const rate = (fast ? FAST_RATE : 1) * (creature === 'shark' ? PACE.sharkLeap : 1);
   return { sink: sink * rate, rise: rise * rate, after: after * rate };
 }
 
@@ -339,7 +345,7 @@ export interface TripTimes {
 
 /** 這一段旅程各階段多長；人在水裡游得慢一點 */
 export function tripTimes(trip: Trip, fast: boolean): TripTimes {
-  const { creature, cruise, boat, hop, swim } = SHOW_TIMES.travel;
+  const { creature, cruise, boat, hop, swim, safe } = SHOW_TIMES.travel;
   const base =
     trip.role === 'creature'
       ? trip.dive
@@ -347,10 +353,13 @@ export function tripTimes(trip: Trip, fast: boolean): TripTimes {
         : cruise
       : trip.role === 'boat'
         ? boat
-        : trip.from === 'sea' && trip.to === 'sea'
-          ? swim
-          : hop;
-  const rate = fast ? FAST_RATE : 1;
+        : trip.to === 'safe'
+          ? safe
+          : trip.from === 'sea' && trip.to === 'sea'
+            ? swim
+            : hop;
+  const rate =
+    (fast ? FAST_RATE : 1) * (trip.creature === 'serpent' && !trip.dive ? PACE.serpentMove : 1);
   return { lead: base.lead * rate, leg: base.leg * rate, tail: base.tail * rate };
 }
 
@@ -377,11 +386,11 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'volcano':
       return sum(volcanoTimes(fast));
     case 'attack':
-      return sum(attackTimes(fast, show.path.length > 1));
+      return sum(attackTimes(fast, show.path.length > 1, show.creature));
     case 'repel':
       return sum(repelTimes(fast));
     case 'surface':
-      return sum(surfaceTimes(fast));
+      return sum(surfaceTimes(fast, show.creature));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }

@@ -190,12 +190,12 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
     } else if (show.kind === 'volcano') {
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
     } else if (show.kind === 'attack') {
-      const times = attackTimes(showFast, show.path.length > 1);
+      const times = attackTimes(showFast, show.path.length > 1, show.creature);
       scene.playAttack({ ...show, times });
     } else if (show.kind === 'repel') {
       scene.playRepel({ ...show, times: repelTimes(showFast) });
     } else if (show.kind === 'surface') {
-      scene.playSurface({ ...show, times: surfaceTimes(showFast) });
+      scene.playSurface({ ...show, times: surfaceTimes(showFast, show.creature) });
     } else if (show.kind === 'travel') {
       scene.playTravel({
         trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),

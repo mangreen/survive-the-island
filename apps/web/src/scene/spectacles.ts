@@ -70,8 +70,8 @@ export interface TravelPlan {
   readonly dive?: boolean;
   /** 途中經過的格子中心 */
   readonly via: readonly Center[];
-  readonly from: 'land' | 'sea' | 'boat';
-  readonly to: 'land' | 'sea' | 'boat';
+  readonly from: 'land' | 'sea' | 'boat' | 'safe';
+  readonly to: 'land' | 'sea' | 'boat' | 'safe';
   /** 船載著一起走的人物（explorer:3） */
   readonly riders: readonly string[];
   readonly times: TravelTimes;
@@ -90,7 +90,22 @@ const span = (t: number, from: number, to: number) => clamp01((t - from) / (to -
 /** 鯊魚躍出後落水，整隻往下沉多深才完全看不見（鯊魚紙偶高約 1.9） */
 const SHARK_DEPTH = 2.6;
 /** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
-const WHALE_FLAP = 0.6;
+const WHALE_FLAP = 1;
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** 船頭該朝的方向：取前後一小段的平均，轉角處才不會一下子甩過去 */
+function bowHeading(route: readonly Center[], progress: number) {
+  const spread = 0.04;
+  let sx = 0;
+  let sz = 0;
+  for (const p of [progress - spread, progress, progress + spread]) {
+    const { heading } = along(route, p);
+    sx += Math.cos(heading);
+    sz += Math.sin(heading);
+  }
+  return Math.atan2(sz, sx);
+}
+
 /** 鯊魚咬人的口數：開闔得快，每個被吃的人至少三口 */
 const bitesOf = (eaten: number) => Math.max(1, eaten) * 3;
 const BITES = [0, 0.2, 0.45, 0.62, 0.62, 0.45, 0.2, 0];
@@ -799,13 +814,27 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       const end = last?.start ?? start;
       const route = [{ x: start.x, z: start.z }, ...plan.via, { x: end.x, z: end.z }];
       const riders = before.filter((g) => plan.riders.includes(g.key));
+      // 游到安全島：游泳 → 站起來爬上岸 → 坐在營地。爬上岸時換成站著的紙偶
+      const climb = after.find((g) => g.key === `${plan.key}#climb`);
       // 海面上移動的都拖水紋：游動的生物、航行的船、在海裡游的人
       const trails =
         plan.role === 'boat' ||
         (plan.role === 'creature' && !plan.dive) ||
         (plan.role === 'explorer' && plan.from === 'sea' && plan.to !== 'land');
       const wake = Array.from({ length: trails ? 5 : 0 }, ring);
-      return { plan, first, last, start, end, route, riders, out: ring(), land: ring(), wake };
+      return {
+        plan,
+        first,
+        last,
+        climb,
+        start,
+        end,
+        route,
+        riders,
+        out: ring(),
+        land: ring(),
+        wake,
+      };
     });
     const pulse = (mesh: THREE.Mesh, at: Center, u: number, size = 1) => {
       mesh.visible = u > 0 && u < 1;
@@ -817,8 +846,13 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       group: own,
       update(elapsed) {
         for (const run of runs) {
-          const { plan, first, last, start, end, route, riders, out, land } = run;
-          const role = plan.role === 'creature' && !plan.dive ? 'cruiser' : plan.role;
+          const { plan, first, last, climb, start, end, route, riders, out, land } = run;
+          const role =
+            plan.role === 'creature' && !plan.dive
+              ? 'cruiser'
+              : plan.role === 'explorer' && plan.to === 'safe'
+                ? 'rescue'
+                : plan.role;
           if (!first) continue;
           const { times } = plan;
           const legs = plan.via.length + 1;
@@ -857,17 +891,53 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.lead), 0.9);
             pulse(land, { x: end.x, z: end.z }, span(elapsed, move, move + times.tail), 0.9);
           } else if (plan.role === 'boat') {
-            moveGhost(first, at, 0, pose.tilt, 1);
+            // 船頭朝著前進的方向：出發時從原本的角度轉過去，到了再轉回來
+            const baseYaw = Math.atan2(first.base.elements[8]!, first.base.elements[0]!);
+            const swing =
+              easeInOut(span(elapsed, 0, times.leg * 0.35)) *
+              (1 - easeInOut(span(elapsed, move, move + times.tail)));
+            const turn = angleDiff(bowHeading(route, pose.progress), baseYaw) * swing;
+            moveGhost(first, at, turn, pose.tilt, 1);
+            const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
             for (const rider of riders) {
-              const { x, y, z } = rider.start;
+              // 載的人跟著船一起轉：相對船心的位置繞著船轉
+              const dx = rider.start.x - start.x;
+              const dz = rider.start.z - start.z;
               moveGhost(
                 rider,
-                { x: x + (at.x - start.x), y: y + pose.lift, z: z + (at.z - start.z) },
-                0,
+                {
+                  x: at.x + dx * cos + dz * sin,
+                  y: rider.start.y + pose.lift,
+                  z: at.z - dx * sin + dz * cos,
+                },
+                turn,
                 pose.tilt,
                 1,
               );
             }
+          } else if (plan.to === 'safe' && last) {
+            // 人游向安全島：游泳 → 站起來爬上岸 → 歡呼 → 坐在營地
+            const lastLeg = pose.phase !== 'lead' && pose.progress >= (legs - 1) / legs - 1e-9;
+            const climbing = lastLeg && (pose.phase !== 'move' || pose.legPhase >= 0.4);
+            const cheer = pose.phase === 'tail' ? span(elapsed, move, move + times.tail) : 0;
+            const seated = pose.phase === 'done' || cheer >= 0.75;
+            const standing = climb ?? last;
+            for (const g of [first, standing, last]) g.mesh.visible = false;
+            if (seated) {
+              moveGhost(last, { ...at, y: base }, 0, 0, 1);
+            } else if (climbing) {
+              moveGhost(standing, at, 0, 0, 1);
+            } else {
+              moveGhost(first, at, 0, 0, 1);
+            }
+            // 下水時水花、爬上岸時水花
+            pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.leg * 0.8), 0.5);
+            pulse(
+              land,
+              { x: end.x, z: end.z },
+              span(elapsed, times.lead + times.leg * (legs - 0.6), times.lead + times.leg * legs),
+              0.5,
+            );
           } else {
             // 人：中途換成新的紙偶（跳上岸、下水、上船時形態不一樣）
             const swap = !!last && last !== first && pose.progress >= 0.5;
@@ -896,7 +966,12 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         // 身後拖出一道道水紋
         for (const { plan, first, route, wake } of runs) {
           if (!first) continue;
-          const role = plan.role === 'creature' && !plan.dive ? 'cruiser' : plan.role;
+          const role =
+            plan.role === 'creature' && !plan.dive
+              ? 'cruiser'
+              : plan.role === 'explorer' && plan.to === 'safe'
+                ? 'rescue'
+                : plan.role;
           const legs = plan.via.length + 1;
           const swimming = plan.from === 'sea' && plan.to === 'sea';
           const { times } = plan;

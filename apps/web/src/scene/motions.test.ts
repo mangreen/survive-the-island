@@ -191,6 +191,24 @@ describe('travelPose', () => {
     expect(travelPose('cruiser', 1, 700, swim).phase).toBe('done');
   });
 
+  it('游向安全島：前面輕輕起伏，最後一段爬上岸跳得較高，上岸後歡呼再落定', () => {
+    const rescue = { lead: 0, leg: 500, tail: 900 };
+    const swimBob = Math.max(
+      ...[50, 125, 250, 375].map((at) => travelPose('rescue', 2, at, rescue).lift),
+    );
+    const climb = Math.max(
+      ...[550, 625, 750, 875].map((at) => travelPose('rescue', 2, at, rescue).lift),
+    );
+    expect(climb).toBeGreaterThan(swimBob * 3);
+    expect(travelPose('rescue', 2, 1000, rescue).progress).toBeCloseTo(1, 5);
+    const cheers = [1100, 1250, 1400].map((at) => travelPose('rescue', 2, at, rescue));
+    expect(cheers.every((pose) => pose.phase === 'tail')).toBe(true);
+    expect(Math.max(...cheers.map((pose) => pose.lift))).toBeGreaterThan(0.1);
+    const end = travelPose('rescue', 2, 1900, rescue);
+    expect(end.phase).toBe('done');
+    expect(end.lift).toBe(0);
+  });
+
   it('生物：先潛下去、水下游過去、再浮上來', () => {
     expect(travelPose('creature', 1, 0, times).lift).toBeCloseTo(0, 5);
     const diving = travelPose('creature', 1, 250, times);

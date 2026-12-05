@@ -349,6 +349,9 @@ export interface TravelPose {
 const DIVE_DEPTH = 1.3;
 const HOP_HEIGHT = 0.38;
 const SWIM_BOB = 0.035;
+/** 爬上安全島那一跳的高度、上岸後歡呼的跳高 */
+const CLIMB_HEIGHT = 0.5;
+const CHEER_HEIGHT = 0.22;
 
 /**
  * 一個棋子走一趟的姿勢（純計算）。elapsed 和 times 同單位。
@@ -356,7 +359,7 @@ const SWIM_BOB = 0.035;
  * 人：一格一跳（在水裡游的只是輕輕起伏）。
  */
 export function travelPose(
-  role: 'explorer' | 'boat' | 'creature' | 'cruiser',
+  role: 'explorer' | 'boat' | 'creature' | 'cruiser' | 'rescue',
   legs: number,
   elapsed: number,
   times: TravelTimes,
@@ -411,6 +414,16 @@ export function travelPose(
         legPhase,
       };
     }
+    if (role === 'rescue') {
+      // 游向安全島：前面幾段輕輕起伏，最後一段爬上岸（跳得高一點）
+      return {
+        progress: (leg + ease(legPhase)) / legs,
+        lift: Math.sin(legPhase * Math.PI) * (leg === legs - 1 ? CLIMB_HEIGHT : SWIM_BOB),
+        tilt: 0,
+        phase: 'move',
+        legPhase,
+      };
+    }
     return {
       // 人一格一格地走：每一段各自從 0 走到 1
       progress: (leg + ease(legPhase)) / legs,
@@ -426,6 +439,16 @@ export function travelPose(
       progress: 1,
       lift: -DIVE_DEPTH * (1 - ease(u)),
       tilt: 0.4 * (1 - ease(u)),
+      phase: 'tail',
+      legPhase: 1,
+    };
+  }
+  if (role === 'rescue') {
+    // 上岸後原地歡呼：連跳幾下，越跳越小
+    return {
+      progress: 1,
+      lift: Math.abs(Math.sin(u * Math.PI * 3)) * CHEER_HEIGHT * (1 - u * 0.5),
+      tilt: 0,
       phase: 'tail',
       legPhase: 1,
     };
