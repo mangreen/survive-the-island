@@ -334,7 +334,7 @@ describe('生物的場面', () => {
 });
 
 describe('演出節奏', () => {
-  it('海蛇的游動和攻擊、鯊魚躍出都比原本快', () => {
+  it('海蛇攻擊、鯊魚躍出比原本快；游動速度以鯊魚為基準', () => {
     expect(attackTimes(false, true, 'serpent').strike).toBeLessThan(
       attackTimes(false, true).strike,
     );
@@ -355,6 +355,21 @@ describe('演出節奏', () => {
         },
         false,
       );
-    expect(cruise('serpent').leg).toBeLessThan(cruise('whale').leg);
+    // 游動速度以鯊魚為基準：海蛇慢 6%，鯨魚比海蛇再慢 6%
+    const shark = tripTimes(
+      {
+        key: 's',
+        role: 'creature',
+        creature: 'shark',
+        dive: false,
+        via: [],
+        from: 'sea',
+        to: 'sea',
+        riders: [],
+      },
+      false,
+    ).leg;
+    expect(shark / cruise('serpent').leg).toBeCloseTo(0.94, 5);
+    expect(cruise('serpent').leg / cruise('whale').leg).toBeCloseTo(0.94, 5);
   });
 });

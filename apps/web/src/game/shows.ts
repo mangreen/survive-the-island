@@ -316,8 +316,15 @@ export function volcanoTimes(fast: boolean) {
   return { sink: sink * rate, rise: rise * rate, erupt: erupt * rate };
 }
 
-/** 各生物動作的快慢（小於 1 比較快）：海蛇的游動和攻擊、鯊魚躍出原本偏慢 */
-const PACE = { serpentMove: 0.8, serpentAttack: 0.65, sharkLeap: 0.75 } as const;
+/** 海面上游動的快慢以鯊魚為基準：海蛇比鯊魚慢 6%，鯨魚比海蛇慢 6% */
+const SLOWER = 0.94;
+/** 各生物動作的時間倍率（小於 1 比較快）：海蛇的攻擊、鯊魚躍出原本偏慢 */
+const PACE = {
+  serpentMove: 1 / SLOWER,
+  whaleMove: 1 / SLOWER ** 2,
+  serpentAttack: 0.6,
+  sharkLeap: 0.75,
+} as const;
 
 export function attackTimes(fast: boolean, moved: boolean, creature?: Creature) {
   const { approach, strike, after } = SHOW_TIMES.attack;
@@ -358,8 +365,14 @@ export function tripTimes(trip: Trip, fast: boolean): TripTimes {
           : trip.from === 'sea' && trip.to === 'sea'
             ? swim
             : hop;
-  const rate =
-    (fast ? FAST_RATE : 1) * (trip.creature === 'serpent' && !trip.dive ? PACE.serpentMove : 1);
+  const pace = trip.dive
+    ? 1
+    : trip.creature === 'serpent'
+      ? PACE.serpentMove
+      : trip.creature === 'whale'
+        ? PACE.whaleMove
+        : 1;
+  const rate = (fast ? FAST_RATE : 1) * pace;
   return { lead: base.lead * rate, leg: base.leg * rate, tail: base.tail * rate };
 }
 
