@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, PlayerView } from '@sti/rules';
-import { holdMillis, showFor, showMillis } from './shows';
+import { attackTimes, holdMillis, showFor, showMillis, surfaceTimes, tripTimes } from './shows';
 
 const view = {
   explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'sea', cell: '2,0' } }],
@@ -116,6 +116,27 @@ describe('平常的移動', () => {
       kind: 'travel',
       trips: [{ key: 'boat:1', role: 'boat', via: ['1,0'], riders: ['explorer:3'] }],
     });
+  });
+
+  it('游上安全島（獲救）：抵達形態是 safe，用比較長的收尾', () => {
+    const show = showFor(
+      [
+        {
+          type: 'explorerMoved',
+          cause: 'move',
+          player: 0,
+          explorerId: 3,
+          from: { kind: 'sea', cell: '2,0' },
+          to: { kind: 'safe' },
+        },
+      ],
+      view,
+    );
+    expect(show).toMatchObject({ trips: [{ role: 'explorer', from: 'sea', to: 'safe' }] });
+    const trip = (show as Extract<NonNullable<typeof show>, { kind: 'travel' }>).trips[0]!;
+    expect(tripTimes(trip, false).tail).toBeGreaterThan(
+      tripTimes({ ...trip, to: 'sea' }, false).tail,
+    );
   });
 
   it('人上船、落海：記下出發和抵達的形態', () => {
@@ -309,5 +330,31 @@ describe('生物的場面', () => {
       view,
     );
     expect(show?.kind).toBe('whirlpool');
+  });
+});
+
+describe('演出節奏', () => {
+  it('海蛇的游動和攻擊、鯊魚躍出都比原本快', () => {
+    expect(attackTimes(false, true, 'serpent').strike).toBeLessThan(
+      attackTimes(false, true).strike,
+    );
+    expect(attackTimes(false, true, 'shark').strike).toBe(attackTimes(false, true).strike);
+    expect(surfaceTimes(false, 'shark').rise).toBeLessThan(surfaceTimes(false).rise);
+    expect(surfaceTimes(false, 'whale').rise).toBe(surfaceTimes(false).rise);
+    const cruise = (creature: 'serpent' | 'whale') =>
+      tripTimes(
+        {
+          key: 'c',
+          role: 'creature',
+          creature,
+          dive: false,
+          via: [],
+          from: 'sea',
+          to: 'sea',
+          riders: [],
+        },
+        false,
+      );
+    expect(cruise('serpent').leg).toBeLessThan(cruise('whale').leg);
   });
 });
