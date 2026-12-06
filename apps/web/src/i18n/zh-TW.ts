@@ -44,6 +44,20 @@ const roomSettings: RoomSettingText = {
       two: { label: '各兩色', effect: '每人 20 個人物，場面更熱鬧。' },
     },
   },
+  placement: {
+    title: '放人物順序',
+    options: {
+      linear: { label: '一般順序', effect: '依座位輪流放。' },
+      snake: { label: 'Z 字順序', effect: '去程順放、回程倒放，後手較公平。' },
+    },
+  },
+  seating: {
+    title: '座位與顏色',
+    options: {
+      random: { label: '隨機分配', effect: '開局抽出順序與顏色。' },
+      fixed: { label: '固定', effect: '你坐第一位，顏色依座位。' },
+    },
+  },
 };
 
 export const zhTW = {
@@ -86,8 +100,8 @@ export const zhTW = {
     opponentsHelp: '含你共 2 到 6 人；人越多，船和地越搶手。',
     opponentCount: (count: number) => `${count} 個`,
     start: '開始遊戲',
-    startHelp: '你是第一位玩家，其他座位由電腦操作。進度會自動存在這台裝置。',
-    noSaveHelp: '你是第一位玩家，其他座位由電腦操作。這個瀏覽器不能存檔，離開後進度會消失。',
+    startHelp: '你是真人玩家，其他座位由電腦操作。進度會自動存在這台裝置。',
+    noSaveHelp: '你是真人玩家，其他座位由電腦操作。這個瀏覽器不能存檔，離開後進度會消失。',
     brokenSave: '上一局的存檔和目前版本不合，沒辦法接續。開新局會換成新的存檔。',
     resume: '繼續上一局',
     offlineReady: '遊戲檔案已存在這台裝置，斷網也能玩。',

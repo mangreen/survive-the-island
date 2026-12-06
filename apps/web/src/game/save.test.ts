@@ -80,6 +80,40 @@ const visible = (session: Session) =>
     creaturesSteered: true,
   }).map((item) => (item.kind === 'turn' ? `回合 ${item.player}` : `${item.no} ${item.lines}`));
 
+describe('單機存檔：隨機座位與顏色', () => {
+  it('真人不在第一位、有顏色排列和 Z 字置放時，存了讀得回來', () => {
+    const room = createRoom({
+      settings: { ...settings(3), placement: 'snake', colorOrder: [2, 0, 1] },
+      seed: [1, 2, 3, 4],
+      botSeed: 5,
+      seats: ['bot', 'bot', 'human'],
+    });
+    const store = memoryStore();
+    keepSave(room, store);
+    const loaded = loadSave(store);
+    if (loaded.kind !== 'ready') throw new Error(loaded.kind);
+    expect(loaded.room.view(2)).toEqual(room.view(2));
+    expect(loaded.room.view(2).you).toBe(2);
+    expect(loaded.room.record().setup.settings).toMatchObject({ colorOrder: [2, 0, 1] });
+  });
+
+  it('座位被改成真人不在存檔記的位置時當作壞檔', () => {
+    const room = createRoom({
+      settings: settings(3),
+      seed: [1, 2, 3, 4],
+      botSeed: 5,
+      seats: ['bot', 'human', 'bot'],
+    });
+    const store = memoryStore();
+    keepSave(room, store);
+    const saved = JSON.parse(store.items.get(SAVE_KEY)!) as {
+      record: { setup: { seats: string[] } };
+    };
+    saved.record.setup.seats = ['bot', 'bot', 'bot'];
+    expect(decodeSave(JSON.stringify(saved)).kind).toBe('broken');
+  });
+});
+
 describe('單機存檔', () => {
   it('接續後盤面相同，遊戲紀錄和編號照原樣補回', () => {
     const { room, session, store, walked } = startSaved(160);

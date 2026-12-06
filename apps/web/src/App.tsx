@@ -13,7 +13,7 @@ type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
   /** round 每開一局加一，讓遊戲畫面整個重建，不留上一局的選擇 */
-  | { kind: 'game'; session: Session; settings: GameSettings; round: number };
+  | { kind: 'game'; session: Session; settings: GameSettings; shuffle: boolean; round: number };
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'setup' });
@@ -25,8 +25,8 @@ export function App() {
     setSaved(loadSave());
     setScreen({ kind: 'setup' });
   };
-  const start = (settings: GameSettings, round: number) =>
-    setScreen({ kind: 'game', session: startSolo(settings), settings, round });
+  const start = (settings: GameSettings, shuffle: boolean, round: number) =>
+    setScreen({ kind: 'game', session: startSolo(settings, shuffle), settings, shuffle, round });
 
   if (screen.kind === 'prototype') return <PrototypeScreen onBack={back} />;
   if (screen.kind === 'game') {
@@ -36,7 +36,7 @@ export function App() {
         session={screen.session}
         onLeave={back}
         // 重玩沿用這一局的設定；接續的局和開局畫面目前選的可能不同
-        onRestart={() => start(screen.settings, screen.round + 1)}
+        onRestart={() => start(screen.settings, screen.shuffle, screen.round + 1)}
       />
     );
   }
@@ -51,9 +51,13 @@ export function App() {
       onResume={() => {
         if (saved.kind !== 'ready') return;
         const { settings } = saved.room.record().setup;
-        setScreen({ kind: 'game', session: openSolo(saved), settings, round: 0 });
+        // 接續的局有顏色排列，代表當初開了隨機分配；重玩時要不要再抽照這個
+        const shuffle = settings.colorOrder !== undefined;
+        setScreen({ kind: 'game', session: openSolo(saved), settings, shuffle, round: 0 });
       }}
-      onStart={() => start(gameSettings(choice.room, choice.opponents + 1), 0)}
+      onStart={() =>
+        start(gameSettings(choice.room, choice.opponents + 1), choice.room.seating === 'random', 0)
+      }
       onPrototype={() => setScreen({ kind: 'prototype' })}
     />
   );

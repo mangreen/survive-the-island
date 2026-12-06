@@ -14,6 +14,16 @@ export interface GameSettings {
   readonly sinking: 'player' | 'nature';
   /** SET-9：2 人各執兩色 */
   readonly twoColors: boolean;
+  /**
+   * 開局放人物的順序：`linear` 依座位輪流（預設）；`snake` 是 Z 字，
+   * 去程順著放、回程倒著放（3 人：0 1 2 2 1 0 0 1 2…），後手比較不吃虧。省略就是 `linear`。
+   */
+  readonly placement?: 'linear' | 'snake';
+  /**
+   * 各顏色欄位對應的顏色，是 0…（顏色數 - 1）的排列；欄位依座位排（玩家 p 的第 i 色是
+   * 第 p × 每人色數 + i 欄）。省略就是座位順序，即玩家 p 拿顏色 p。拿來隨機分配顏色。
+   */
+  readonly colorOrder?: readonly ColorId[];
 }
 
 export type TurnPhase = {

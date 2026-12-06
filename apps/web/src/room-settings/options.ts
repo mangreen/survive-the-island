@@ -10,6 +10,10 @@ export const ROOM_SETTINGS = {
   sinking: { options: ['player', 'nature'], defaultValue: 'player' },
   /** 只有 2 人局能選 */
   colors: { options: ['one', 'two'], defaultValue: 'one' },
+  /** 開局放人物的順序 */
+  placement: { options: ['linear', 'snake'], defaultValue: 'linear' },
+  /** 座位順序與顏色是否開局隨機抽（不影響規則，只決定 `newGame` 怎麼排座位） */
+  seating: { options: ['random', 'fixed'], defaultValue: 'random' },
 } as const;
 
 export type RoomSettingId = keyof typeof ROOM_SETTINGS;
@@ -30,5 +34,6 @@ export function gameSettings(selection: RoomSelection, playerCount: number): Gam
     creatures: selection.creatures,
     sinking: selection.sinking,
     twoColors: playerCount === 2 && selection.colors === 'two',
+    placement: selection.placement,
   };
 }
