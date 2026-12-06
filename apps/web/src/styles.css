@@ -908,12 +908,6 @@ button:disabled {
   -webkit-text-stroke: 2px #1b1209;
 }
 
-/* 人物的編號框線改成白色，和船、生物的深色框線一眼分得出來 */
-.subject-numbers span.person {
-  -webkit-text-stroke: 2px #fff;
-  text-shadow: 0 0 2px #1b1209;
-}
-
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;
