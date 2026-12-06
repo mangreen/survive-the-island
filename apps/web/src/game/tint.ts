@@ -7,10 +7,10 @@ import type { Subject } from './choices';
  * （可選綠 #4dff3a、目標紅 #ff3b1f）都拉開，`tint.test.ts` 用 OKLab 色差把關。
  */
 export const TINTS = {
-  boat: '#7a4a1f',
-  serpent: '#d4143a',
-  shark: '#14a04a',
-  whale: '#2a3fd6',
+  boat: '#5e3a1c',
+  serpent: '#b3121f',
+  shark: '#0f7a35',
+  whale: '#1b2fb0',
 } as const;
 
 /**
