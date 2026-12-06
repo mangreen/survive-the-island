@@ -908,6 +908,11 @@ button:disabled {
   -webkit-text-stroke: 2px #1b1209;
 }
 
+/* 船和生物的代表色偏深，用奶白描邊才讀得出來；人物的亮色用深色描邊 */
+.subject-numbers span:not(.person) {
+  -webkit-text-stroke: 2px #fff3d6;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;
