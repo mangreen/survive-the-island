@@ -20,6 +20,11 @@ export function samePlace(view: PlayerView, subjects: readonly Subject[]): boole
   return new Set(places).size <= 1;
 }
 
+/** 同類棋子依清單順序的編號（從 1 開始）；清單上的名字和棋盤上的編號牌都用它 */
+export function subjectNumber(all: readonly Subject[], subject: Subject): number {
+  return all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
+}
+
 /** 棋子在清單裡的名字；同類的依清單順序編號。brief 時人物不寫所在地 */
 export function subjectLabel(
   view: PlayerView,
@@ -28,8 +33,7 @@ export function subjectLabel(
   brief = false,
 ): string {
   const text = t.game.subjects;
-  const number =
-    all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
+  const number = subjectNumber(all, subject);
   switch (subject.kind) {
     case 'value': {
       const supply = view.unplaced.find((entry) => entry.color === subject.color);
@@ -49,13 +53,6 @@ export function subjectLabel(
     case 'cell':
       return '';
   }
-}
-
-/** 棋子的紙色；船和生物沒有 */
-export function subjectColor(view: PlayerView, subject: Subject): number | null {
-  if (subject.kind === 'value') return subject.color;
-  if (subject.kind !== 'explorer') return null;
-  return view.explorers.find((e) => e.id === subject.id)!.color;
 }
 
 /** steps 是要花的移動步數；不花步數的動作給 null */
