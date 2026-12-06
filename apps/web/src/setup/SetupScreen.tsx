@@ -89,7 +89,7 @@ export function SetupScreen(props: Props) {
         )}
         <button
           type="button"
-          className={resumable ? undefined : 'primary'}
+          className={!resumable ? 'primary' : replacing ? 'confirm' : undefined}
           onClick={() => (resumable && !replacing ? setReplacing(true) : onStart())}
         >
           {!resumable ? text.start : replacing ? text.replaceYes : text.newGame}

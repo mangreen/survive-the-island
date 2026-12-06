@@ -5,26 +5,25 @@ import { CAMPS, CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../boar
 import { textured } from '../paper/cut';
 import {
   createGrainTexture,
+  WATER_OPACITY,
   createPaperMaterial,
+  createWaterMaterial,
   createStrengthTexture,
   createSurfaceTexture,
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
-import {
-  TILE_TOP,
-  TILE_YAW,
-  boat,
-  flame,
-  explorerForms,
-  serpent,
-  shark,
-  tile,
-  whale,
-} from '../paper/pieces';
+import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
-import { SEA_BOB, type DolphinTimes, type VolcanoTimes, type WhirlpoolTimes } from './motions';
-import { createSpectacles, type Ghost } from './spectacles';
+import {
+  SEA_BOB,
+  type ClashTimes,
+  type DolphinTimes,
+  type VolcanoTimes,
+  type WhirlpoolTimes,
+} from './motions';
+import { createSpectacles, type Ghost, type SeaCreature, type TravelPlan } from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -91,6 +90,42 @@ export interface BoardScene {
   playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
   /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
   playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
+  /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
+  playAttack(show: {
+    creature: SeaCreature;
+    id: number | null;
+    cell: string;
+    path: readonly string[];
+    wrecked: readonly string[];
+    eaten: readonly string[];
+    fallen: readonly string[];
+    times: ClashTimes;
+  }): void;
+  /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
+  playRepel(show: {
+    creature: SeaCreature;
+    id: number;
+    cell: string;
+    times: { strike: number; after: number };
+  }): void;
+  /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
+  playSurface(show: {
+    creature: 'shark' | 'whale';
+    id: number;
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; rise: number; after: number };
+  }): void;
+  /**
+   * 人走、船航行、生物潛行（沒有攻擊）。要在重排盤面之前呼叫：
+   * 先拍下出發前的樣子，盤面排好後再拍到達的位置。
+   */
+  playTravel(show: {
+    trips: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
+      readonly via: readonly string[];
+      readonly creature?: SeaCreature;
+    })[];
+  }): void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -185,9 +220,12 @@ export function createBoardScene(
   const seaTexture = createSeaTexture();
   const sea = new THREE.Mesh(
     textured(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), 'water'),
-    createPaperMaterial({ map: seaTexture }, seaDetail),
+    createPaperMaterial({ map: seaTexture, transparent: true, opacity: WATER_OPACITY }, seaDetail),
   );
   sea.receiveShadow = true;
+  // 海面是半透明的，要在所有半透明的東西（框線、選取圈）之前畫
+  sea.renderOrder = -10;
+  const water = createWaterMaterial(grain, landDetail);
   const isles = new THREE.Mesh(safeIsles(), paper);
   isles.castShadow = isles.receiveShadow = true;
   scene.add(sea, isles);
@@ -220,10 +258,10 @@ export function createBoardScene(
       new THREE.Vector3(scale, scale, scale),
     );
 
-  const performers = createPerformers(paper, explorerShapes);
+  const performers = createPerformers(paper, water, explorerShapes);
   scene.add(performers.group);
   let actors: Actor[] = [];
-  const spectacles = createSpectacles(paper);
+  const spectacles = createSpectacles(paper, water);
   scene.add(spectacles.group);
 
   /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
@@ -231,7 +269,8 @@ export function createBoardScene(
     const wanted = new Set(keys);
     return actors
       .filter((actor) => actor.key !== undefined && wanted.has(actor.key))
-      .map(({ mesh, base, kind }) => ({
+      .map(({ mesh, base, kind, key }) => ({
+        key: key!,
         geometry: mesh.geometry,
         base: base.clone(),
         isTile: kind === 'tile',
@@ -248,7 +287,11 @@ export function createBoardScene(
 
   function instances(geometry: THREE.BufferGeometry, spots: readonly Drawn[]) {
     const matrices = spots.map(matrixOf);
-    const mesh = new THREE.InstancedMesh(geometry, paper, matrices.length);
+    const mesh = new THREE.InstancedMesh(
+      geometry,
+      geometry.groups.length > 0 ? [paper, water] : paper,
+      matrices.length,
+    );
     matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
@@ -268,6 +311,13 @@ export function createBoardScene(
     tileHeights.get(place) ?? (isleOfPlace(place) === null ? MARK_HEIGHT.sea : MARK_HEIGHT.isle);
   const markLayer = createMarkLayer(markHeight);
   scene.add(markLayer.group);
+
+  /** 盤面重排好才能開演的演出；沒演就被新的蓋掉時，要把它藏起來的棋子放回去 */
+  let pendingSurface: { readonly run: () => void; readonly release: () => void } | null = null;
+  const defer = (run: () => void, release: () => void) => {
+    pendingSurface?.release();
+    pendingSurface = { run, release };
+  };
 
   function showLayout(layout: BoardLayout) {
     tileHeights.clear();
@@ -318,6 +368,10 @@ export function createBoardScene(
     }
     for (const [geometry, spots] of batches) instances(geometry, spots);
     performers.place(actors);
+    // 冒出來的生物要等新盤面排好才拍得到
+    const later = pendingSurface;
+    pendingSurface = null;
+    later?.run();
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -490,6 +544,56 @@ export function createBoardScene(
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
     },
+    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, times }) {
+      if (!motion) return;
+      const hunter = id === null ? [] : [`creature:${creature}:${id}`];
+      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
+      // 真的那隻和落水的人先藏起來，演完才露面
+      const release = performers.veil([...hunter, ...fallen]);
+      const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
+      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release);
+    },
+    playRepel({ creature, id, cell, times }) {
+      if (!motion) return;
+      const key = `creature:${creature}:${id}`;
+      const ghosts = ghostsOf([key]);
+      // 被打飛的那隻由替身演，真的那隻演完才露面
+      const release = performers.veil([key]);
+      spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
+    },
+    playSurface({ creature, id, cell, caught, times }) {
+      if (!motion) return;
+      const key = `creature:${creature}:${id}`;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      const release = performers.veil([key, ...caught]);
+      defer(() => {
+        const ghosts = [...old, ...ghostsOf([key])];
+        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, release);
+      }, release);
+    },
+    playTravel({ trips }) {
+      if (!motion) return;
+      const keys = trips.flatMap((trip) => [trip.key, ...trip.riders]);
+      const olds = ghostsOf(keys);
+      const moving = trips.map((trip) => trip.key);
+      // 真的先藏起來，演完才露面
+      const release = performers.veil(keys);
+      const plans = trips.map((trip) => ({
+        ...trip,
+        via: trip.via.map((cell) => toWorld(toHex(cell))),
+      }));
+      defer(() => {
+        const news = ghostsOf(moving);
+        // 游上安全島的人：爬上岸那一下要站起來，另外備一個站著的替身
+        const climbers = trips.flatMap((trip) => {
+          const arrived = news.find((g) => g.key === trip.key);
+          const color = actors.find((actor) => actor.key === trip.key)?.color;
+          if (trip.to !== 'safe' || !arrived || color === undefined) return [];
+          return [{ ...arrived, key: `${trip.key}#climb`, geometry: explorerShapes[color]!.land }];
+        });
+        spectacles.travel(plans, olds, [...news, ...climbers], release);
+      }, release);
+    },
     playVolcano({ cell, caught, times }) {
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
       performers.conceal(caught);
@@ -621,6 +725,7 @@ export function createBoardScene(
       sea.material.dispose();
       seaTexture.dispose();
       paper.dispose();
+      water.dispose();
       grain.dispose();
       surfaceTexture.dispose();
       strengthTexture.dispose();

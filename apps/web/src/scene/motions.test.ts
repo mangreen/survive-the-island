@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   PEEK_RISE_MS,
+  along,
+  arc,
+  clashPose,
   dolphinPose,
   ejecta,
   frameAt,
   peekPose,
   sway,
   swirl,
+  travelPose,
   volcanoPose,
   whirlpoolPose,
 } from './motions';
@@ -69,6 +73,13 @@ describe('dolphinPose', () => {
 });
 
 describe('提示動作', () => {
+  it('rock 輕輕搖但不離水', () => {
+    const moves = [0, 0.3, 0.7, 1.1].map((t) => sway('rock', t));
+    expect(moves.every((m) => m.lift === 0)).toBe(true);
+    expect(Math.max(...moves.map((m) => Math.abs(m.roll)))).toBeGreaterThan(0.03);
+    expect(Math.max(...moves.map((m) => Math.abs(m.roll)))).toBeLessThanOrEqual(0.1);
+  });
+
   it('still 完全不動', () => {
     expect(sway('still', 1.23)).toEqual({ roll: 0, pitch: 0, lift: 0 });
   });
@@ -131,5 +142,102 @@ describe('火山爆發', () => {
     expect(ejecta(0, 0, -2)).toBeNull();
     expect(ejecta(0, 1400, -2)?.y).toBeGreaterThan(-2);
     expect(ejecta(0, 5000, -2)).toBeNull();
+  });
+});
+
+describe('生物場面的時間軸', () => {
+  const times = { approach: 1000, strike: 2000, after: 500 };
+
+  it('依序是游過去、動手、收尾、結束', () => {
+    expect(clashPose(0, times)).toMatchObject({ phase: 'approach', glide: 0 });
+    expect(clashPose(1000, times)).toMatchObject({ phase: 'strike', glide: 1, strike: 0 });
+    expect(clashPose(2000, times)).toMatchObject({ phase: 'strike', strike: 0.5 });
+    expect(clashPose(3200, times)).toMatchObject({ phase: 'after', strike: 1 });
+    expect(clashPose(3500, times).phase).toBe('done');
+  });
+
+  it('沒有游過去的段落時，一開始就在動手', () => {
+    expect(clashPose(0, { ...times, approach: 0 })).toMatchObject({ phase: 'strike', glide: 1 });
+  });
+
+  it('沿路徑走：經過每個點，方向跟著轉', () => {
+    const route = [
+      { x: 0, z: 0 },
+      { x: 2, z: 0 },
+      { x: 2, z: 2 },
+    ];
+    expect(along(route, 0)).toMatchObject({ x: 0, z: 0 });
+    expect(along(route, 0.5)).toMatchObject({ x: 2, z: 0 });
+    expect(along(route, 0.75)).toMatchObject({ x: 2, z: 1 });
+    expect(along(route, 0.25).heading).toBeCloseTo(0);
+    expect(along(route, 0.75).heading).toBeCloseTo(-Math.PI / 2);
+    expect(along([{ x: 1, z: 1 }], 0.5)).toMatchObject({ x: 1, z: 1 });
+  });
+
+  it('拋物線在兩端是 0、中間是 1', () => {
+    expect([arc(0), arc(0.5), arc(1)]).toEqual([0, 1, 0]);
+  });
+});
+
+describe('travelPose', () => {
+  const times = { lead: 500, leg: 400, tail: 600 };
+
+  it('在海面游動的生物：不潛水，高度幾乎不變，走完整段', () => {
+    const swim = { lead: 0, leg: 500, tail: 200 };
+    for (const at of [0, 100, 250, 400, 600, 699]) {
+      expect(Math.abs(travelPose('cruiser', 1, at, swim).lift)).toBeLessThan(0.05);
+    }
+    expect(travelPose('cruiser', 1, 250, swim).progress).toBeCloseTo(0.5, 5);
+    expect(travelPose('cruiser', 1, 700, swim).phase).toBe('done');
+  });
+
+  it('游向安全島：前面輕輕起伏，最後一段爬上岸跳得較高，上岸後歡呼再落定', () => {
+    const rescue = { lead: 0, leg: 500, tail: 900 };
+    const swimBob = Math.max(
+      ...[50, 125, 250, 375].map((at) => travelPose('rescue', 2, at, rescue).lift),
+    );
+    const climb = Math.max(
+      ...[550, 625, 750, 875].map((at) => travelPose('rescue', 2, at, rescue).lift),
+    );
+    expect(climb).toBeGreaterThan(swimBob * 3);
+    expect(travelPose('rescue', 2, 1000, rescue).progress).toBeCloseTo(1, 5);
+    const cheers = [1100, 1250, 1400].map((at) => travelPose('rescue', 2, at, rescue));
+    expect(cheers.every((pose) => pose.phase === 'tail')).toBe(true);
+    expect(Math.max(...cheers.map((pose) => pose.lift))).toBeGreaterThan(0.1);
+    const end = travelPose('rescue', 2, 1900, rescue);
+    expect(end.phase).toBe('done');
+    expect(end.lift).toBe(0);
+  });
+
+  it('生物：先潛下去、水下游過去、再浮上來', () => {
+    expect(travelPose('creature', 1, 0, times).lift).toBeCloseTo(0, 5);
+    const diving = travelPose('creature', 1, 250, times);
+    expect(diving.phase).toBe('lead');
+    expect(diving.lift).toBeLessThan(-0.3);
+    expect(diving.tilt).toBeLessThan(0);
+    const under = travelPose('creature', 1, 700, times);
+    expect(under.phase).toBe('move');
+    expect(under.lift).toBeLessThan(-1);
+    const rising = travelPose('creature', 1, 1200, times);
+    expect(rising.phase).toBe('tail');
+    expect(rising.lift).toBeGreaterThan(-1.3);
+    expect(rising.progress).toBe(1);
+    expect(travelPose('creature', 1, 1500, times).phase).toBe('done');
+  });
+
+  it('人：一格跳一次，跳起來高、落地回到 0；游泳只輕輕起伏', () => {
+    const t = { lead: 0, leg: 400, tail: 200 };
+    expect(travelPose('explorer', 2, 200, t).lift).toBeGreaterThan(0.3);
+    expect(travelPose('explorer', 2, 400, t).lift).toBeCloseTo(0, 5);
+    expect(travelPose('explorer', 2, 200, t, true).lift).toBeLessThan(0.05);
+    expect(travelPose('explorer', 2, 400, t).progress).toBeCloseTo(0.5, 5);
+  });
+
+  it('船：平順往前，沒有跳起來，到了慢慢停穩', () => {
+    const t = { lead: 0, leg: 500, tail: 300 };
+    const mid = travelPose('boat', 1, 250, t);
+    expect(mid.progress).toBeCloseTo(0.5, 5);
+    expect(Math.abs(mid.lift)).toBeLessThan(0.05);
+    expect(travelPose('boat', 1, 799, t).progress).toBe(1);
   });
 });

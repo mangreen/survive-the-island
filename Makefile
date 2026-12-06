@@ -17,14 +17,17 @@ dev:
 	if [ $$status -ne 130 ]; then exit $$status; fi
 
 # 正式版用另一個埠：service worker 依網址分開，才不會讓快取蓋掉 5173 的開發伺服器
+# - 直接呼叫 vite，不經過 pnpm：Ctrl+C 時 pnpm 會多印一大段 ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL
+# - BROWSER=none：容器裡沒有瀏覽器，按 o 不會再報 xdg-open 錯誤（請自己在瀏覽器開網址）
+# - Ctrl+C 結束（130）是正常操作，不當成錯誤
 preview:
 	docker compose build web
-	@echo "正式版：http://localhost:4173（按 Ctrl+C 結束）"
+	@echo "正式版：http://localhost:4173（請自己在瀏覽器打開；按 Ctrl+C 結束）"
 	@trap 'exit 0' INT; \
-	docker compose run --rm --no-deps -p 127.0.0.1:4173:4173 web \
-		sh -c 'pnpm --filter @sti/web build && pnpm --filter @sti/web preview --host 0.0.0.0 --port 4173 --strictPort'; \
+	docker compose run --rm --no-deps -e BROWSER=none -p 127.0.0.1:4173:4173 web \
+		sh -c 'pnpm --filter @sti/web build && cd apps/web && exec ./node_modules/.bin/vite preview --host 0.0.0.0 --port 4173 --strictPort'; \
 	status=$$?; \
-	if [ $$status -ne 130 ]; then exit $$status; fi
+	if [ $$status -ne 130 ] && [ $$status -ne 0 ]; then exit $$status; fi
 
 down:
 	docker compose down

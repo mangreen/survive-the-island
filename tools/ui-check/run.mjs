@@ -110,13 +110,16 @@ const layoutProblems = () => {
     return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden';
   };
   const small = [...document.querySelectorAll(inGame ? '.game button' : 'button')].filter((el) => {
-    const box = el.getBoundingClientRect();
-    return seen(el) && !el.closest('details:not([open])') && Math.min(box.width, box.height) < 43.5;
+    // 用版面尺寸量：按下去的瞬間會縮小一點，但點得到的範圍不變
+    return (
+      seen(el) &&
+      !el.closest('details:not([open])') &&
+      Math.min(el.offsetWidth, el.offsetHeight) < 43.5
+    );
   });
   if (small.length > 0) {
     const sample = small.slice(0, 3).map((el) => {
-      const box = el.getBoundingClientRect();
-      return `${el.textContent.trim()} ${Math.round(box.width)}×${Math.round(box.height)}`;
+      return `${el.textContent.trim()} ${el.offsetWidth}×${el.offsetHeight}`;
     });
     found.push(`觸控目標不到 44px：${sample.join('、')}`);
   }

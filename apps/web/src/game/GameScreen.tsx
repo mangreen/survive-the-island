@@ -12,6 +12,7 @@ import { HandRow } from './HandRow';
 import { logItems, type LogItem } from './log';
 import {
   NOTHING,
+  cancelSelection,
   boardChoices,
   tapCell,
   type Board,
@@ -22,10 +23,22 @@ import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
+import { tieBreak } from './result';
 import { StepBadges } from './StepBadges';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
-import { SHOW_TIMES, dieTimes, showFor, volcanoTimes, whirlpoolTimes } from './shows';
+import {
+  SHOW_TIMES,
+  attackTimes,
+  dieTimes,
+  repelTimes,
+  showFor,
+  surfaceTimes,
+  tripTimes,
+  volcanoTimes,
+  whirlpoolTimes,
+  type Show,
+} from './shows';
 import { useShow } from './useShow';
 
 const ignoreStats = () => {};
@@ -176,6 +189,17 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
+    } else if (show.kind === 'attack') {
+      const times = attackTimes(showFast, show.path.length > 1, show.creature);
+      scene.playAttack({ ...show, times });
+    } else if (show.kind === 'repel') {
+      scene.playRepel({ ...show, times: repelTimes(showFast) });
+    } else if (show.kind === 'surface') {
+      scene.playSurface({ ...show, times: surfaceTimes(showFast, show.creature) });
+    } else if (show.kind === 'travel') {
+      scene.playTravel({
+        trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),
+      });
     }
   }, [scene, show, showFast, step]);
 
@@ -242,6 +266,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const urgent =
     view.phase.kind === 'turn' && (view.phase.step === 'defend' || view.phase.step === 'board');
   const picking = board.selected !== null && board.selected.kind !== 'cell';
+  const backOut = cancelSelection(board, selection);
 
   // 有決定要按時，說明和按鈕放在同一張卡片；開始點棋盤後收起說明，讓出視野
   const deciding = open && dockButtons.size > 0;
@@ -270,10 +295,30 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   // 結果卡可以先收起來看盤面（火山就在底下）
   const [peeking, setPeeking] = useState(false);
 
+  function bannerFor(shown: Show): string | null {
+    const shows = text.show;
+    switch (shown.kind) {
+      case 'die':
+      case 'travel':
+        return null;
+      case 'attack': {
+        const { creature, wrecked, eaten } = shown;
+        if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
+        return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
+      }
+      case 'repel':
+        return shows.repel(text.creatures[shown.creature]);
+      case 'surface':
+        return shows.surface(inline(shown.player), text.creatures[shown.creature]);
+      default:
+        return shows[shown.kind](inline(shown.player));
+    }
+  }
+
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
-  const banner =
-    show && show.kind !== 'die' && busy ? text.show[show.kind](inline(show.player)) : null;
+  const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
+  const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
     <header className="turn-status">
@@ -376,8 +421,8 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
                 {label}
               </button>
             ))}
-            {picking && !target && (
-              <button type="button" onClick={() => select({ ...NOTHING, tool: selection.tool })}>
+            {picking && !target && backOut && (
+              <button type="button" onClick={() => select(backOut)}>
                 {text.cancel}
               </button>
             )}
@@ -408,9 +453,14 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
           <div className="result">
             {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
+            {tie.kind !== 'none' && <p>{text.tie[tie.kind]}</p>}
             <ol>
               {over.standings.map((s) => (
-                <li key={s.player}>{text.standing(name(s.player), s.score, s.rescued)}</li>
+                <li key={s.player}>
+                  {tie.kind === 'turns' && tie.compared.has(s.player)
+                    ? text.standingTurns(name(s.player), s.score, s.rescued, s.turns)
+                    : text.standing(name(s.player), s.score, s.rescued)}
+                </li>
               ))}
             </ol>
             <button type="button" onClick={() => setPeeking(true)}>

@@ -1,0 +1,133 @@
+/** 每種演出演完都要收掉替身並通知放回真的棋子（殘影不能留在盤面上） */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { createSpectacles, travelMillis, type Ghost, type TravelPlan } from './spectacles';
+
+const ghost = (key: string, x: number): Ghost => ({
+  key,
+  geometry: new THREE.BoxGeometry(),
+  base: new THREE.Matrix4().makeTranslation(x, 0, 0),
+  isTile: false,
+});
+
+const plan = (patch: Partial<TravelPlan>): TravelPlan => ({
+  key: 'creature:whale:1',
+  role: 'creature',
+  creature: 'whale',
+  via: [],
+  from: 'sea',
+  to: 'sea',
+  riders: [],
+  times: { lead: 100, leg: 200, tail: 100 },
+  ...patch,
+});
+
+/** 不是生物的棋子（人、船）：沒有 creature 欄位 */
+const noCreature = (patch: Partial<TravelPlan>): TravelPlan => {
+  const full: { -readonly [K in keyof TravelPlan]?: TravelPlan[K] } = plan(patch);
+  delete full.creature;
+  return full as TravelPlan;
+};
+
+function run(
+  plans: readonly TravelPlan[],
+  keys: readonly string[],
+  arrivals: readonly string[] = keys,
+) {
+  const paper = new THREE.MeshBasicMaterial();
+  const spectacles = createSpectacles(paper, paper);
+  let ended = 0;
+  spectacles.travel(
+    plans,
+    keys.map((key) => ghost(key, 0)),
+    arrivals.map((key) => ghost(key, 4)),
+    () => ended++,
+  );
+  const at = (ms: number) => spectacles.update(100 + ms / 1000, true);
+  spectacles.update(100, true);
+  return { spectacles, at, ended: () => ended };
+}
+
+describe('移動演出演完要收乾淨', () => {
+  for (const [name, patch, key] of [
+    ['海面游動的生物', { dive: false }, 'creature:whale:1'],
+    ['潛行的生物', { dive: true }, 'creature:whale:1'],
+    ['船', { role: 'boat', creature: undefined, key: 'boat:1' }, 'boat:1'],
+    ['人', { role: 'explorer', creature: undefined, key: 'explorer:0' }, 'explorer:0'],
+  ] as const) {
+    it(`${name}：演到一半替身還在，演完收掉並放回真的`, () => {
+      const plans = [plan(patch as Partial<TravelPlan>)];
+      const { spectacles, at, ended } = run(plans, [key]);
+      const length = travelMillis(plans);
+      at(length / 2);
+      expect(spectacles.group.children.length).toBe(1);
+      expect(ended()).toBe(0);
+      at(length + 50);
+      expect(spectacles.group.children.length).toBe(0);
+      expect(ended()).toBe(1);
+    });
+  }
+});
+
+describe('船航行時船頭朝前', () => {
+  const yawOf = (mesh: THREE.Object3D) => {
+    const m = (mesh as THREE.Mesh).matrix.elements;
+    return Math.atan2(m[8]!, m[0]!);
+  };
+  const boat = noCreature({ role: 'boat', key: 'boat:1', via: [{ x: 2, z: 3 }] });
+
+  it('航行中朝著前進的方向，載的人跟著轉；出發前和到了之後回到原本的角度', () => {
+    const { spectacles, at } = run([boat], ['boat:1']);
+    at(100);
+    const [own] = spectacles.group.children as THREE.Group[];
+    const mesh = own!.children.find((child) => (child as THREE.Mesh).isMesh)!;
+    // 第一段從 (0,0) 往 (2,3)：朝向 -atan2(3,2)
+    expect(yawOf(mesh)).toBeLessThan(-0.3);
+    at(0);
+    expect(Math.abs(yawOf(mesh))).toBeLessThan(0.01);
+    at(travelMillis([boat]) + 1);
+  });
+});
+
+describe('人游上安全島', () => {
+  it('游泳、爬上岸、坐下三種樣子輪流出現，每個時刻只有一個替身看得到，演完收乾淨', () => {
+    const rescue = noCreature({
+      role: 'explorer',
+      key: 'explorer:0',
+      from: 'sea',
+      to: 'safe',
+      via: [{ x: 1, z: 0 }],
+      times: { lead: 0, leg: 300, tail: 600 },
+    });
+    const { spectacles, at, ended } = run(
+      [rescue],
+      ['explorer:0'],
+      ['explorer:0', 'explorer:0#climb'],
+    );
+    const [own] = spectacles.group.children as THREE.Group[];
+    const meshes = () => own!.children.filter((child) => (child as THREE.Mesh).isMesh);
+    const shown = () => meshes().filter((mesh) => mesh.visible).length;
+    for (const ms of [0, 150, 450, 550, 700, 900, 1100]) {
+      at(ms);
+      expect(shown()).toBe(1);
+    }
+    at(travelMillis([rescue]) + 50);
+    expect(spectacles.group.children.length).toBe(0);
+    expect(ended()).toBe(1);
+  });
+});
+
+describe('鯨魚游動', () => {
+  it('全身前後晃：游的途中身體一下抬頭一下低頭', () => {
+    const swim = plan({ dive: false, times: { lead: 0, leg: 1500, tail: 100 } });
+    const { spectacles, at } = run([swim], ['creature:whale:1']);
+    const [own] = spectacles.group.children as THREE.Group[];
+    const mesh = own!.children.find((child) => (child as THREE.Mesh).isMesh)!;
+    const pitches = [200, 450, 700, 950, 1200].map((ms) => {
+      at(ms);
+      return (mesh as THREE.Mesh).matrix.elements[1]!;
+    });
+    expect(Math.max(...pitches)).toBeGreaterThan(0.03);
+    expect(Math.min(...pitches)).toBeLessThan(-0.03);
+  });
+});

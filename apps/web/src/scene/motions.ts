@@ -10,7 +10,7 @@ export interface Sway {
 /** 海上棋子隨海浪起伏的幅度 */
 export const SEA_BOB = 0.035;
 
-export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'still';
+export type SwayKind = 'boat' | 'tile' | 'hop' | 'float' | 'rock' | 'still';
 
 /** 整個棋子一起動的部分 */
 export function sway(kind: SwayKind, seconds: number): Sway {
@@ -27,6 +27,13 @@ export function sway(kind: SwayKind, seconds: number): Sway {
       return { roll: 0, pitch: 0, lift: Math.abs(Math.sin(seconds * 5)) * 0.14 };
     case 'float':
       return { roll: Math.sin(seconds * 5) * 0.16, pitch: 0, lift: 0.06 };
+    case 'rock':
+      // 鯨魚、鯊魚被選到：不離水，只在水面上輕輕左右搖、前後點頭
+      return {
+        roll: Math.sin(seconds * 4.5) * 0.07,
+        pitch: Math.sin(seconds * 3.2 + 1) * 0.05,
+        lift: 0,
+      };
     case 'still':
       return { roll: 0, pitch: 0, lift: 0 };
   }
@@ -261,3 +268,199 @@ export function ejecta(i: number, elapsed: number, floor: number): Point3 | null
   const y = up * t - 5.5 * t * t;
   return y < floor ? null : { x: Math.cos(angle) * out * t, y, z: Math.sin(angle) * out * t };
 }
+
+export interface ClashTimes {
+  /** 游向目標；沒有移動就是 0 */
+  readonly approach: number;
+  readonly strike: number;
+  readonly after: number;
+}
+
+export interface ClashPose {
+  readonly phase: 'approach' | 'strike' | 'after' | 'done';
+  /** 游到哪了，0 到 1 */
+  readonly glide: number;
+  /** 攻擊（或被擊退、冒出來）進行到哪，0 到 1 */
+  readonly strike: number;
+  readonly after: number;
+}
+
+/** 三段式的場面：游過去 → 動手 → 收尾。approach 是 0 時直接從動手開始 */
+export function clashPose(elapsed: number, times: ClashTimes): ClashPose {
+  const strikeAt = times.approach;
+  const afterAt = strikeAt + times.strike;
+  const glide = times.approach === 0 ? 1 : clamp01(elapsed / times.approach);
+  const strike = clamp01((elapsed - strikeAt) / times.strike);
+  const after = times.after === 0 ? 1 : clamp01((elapsed - afterAt) / times.after);
+  const phase =
+    elapsed < strikeAt
+      ? 'approach'
+      : elapsed < afterAt
+        ? 'strike'
+        : elapsed < afterAt + times.after
+          ? 'after'
+          : 'done';
+  return { phase, glide, strike, after };
+}
+
+/** 拋物線：t 從 0 到 1，中間最高 */
+export const arc = (t: number): number => 4 * clamp01(t) * (1 - clamp01(t));
+
+/** 沿著一串點走到 t（0 到 1）；heading 是此刻前進的方向（弧度，繞 Y 軸，面向 +x 時為 0） */
+export function along(
+  points: readonly { x: number; z: number }[],
+  t: number,
+): { x: number; z: number; heading: number } {
+  const last = points.length - 1;
+  if (last <= 0) return { ...points[0]!, heading: 0 };
+  const at = clamp01(t) * last;
+  const i = Math.min(last - 1, Math.floor(at));
+  const a = points[i]!;
+  const b = points[i + 1]!;
+  const f = at - i;
+  return {
+    x: a.x + (b.x - a.x) * f,
+    z: a.z + (b.z - a.z) * f,
+    heading: -Math.atan2(b.z - a.z, b.x - a.x),
+  };
+}
+
+export interface TravelTimes {
+  /** 出發前的準備：生物潛下去 */
+  readonly lead: number;
+  /** 每一段（一格）的時間 */
+  readonly leg: number;
+  /** 到了之後的收尾：生物浮上來、人和船停穩 */
+  readonly tail: number;
+}
+
+export interface TravelPose {
+  /** 沿整條路線走了多少，0 到 1（起點到終點，中間的格子平分） */
+  readonly progress: number;
+  /** 離開原本高度多少：跳起來是正的，潛在水下是負的 */
+  readonly lift: number;
+  /** 正的是抬頭（繞 z 軸）；船是左右晃的角度 */
+  readonly tilt: number;
+  readonly phase: 'lead' | 'move' | 'tail' | 'done';
+  /** 在這一段的第幾成（人一格一跳用）；0 到 1 */
+  readonly legPhase: number;
+}
+
+const DIVE_DEPTH = 1.3;
+const HOP_HEIGHT = 0.38;
+const SWIM_BOB = 0.035;
+/** 爬上安全島那一跳的高度、上岸後歡呼的跳高 */
+const CLIMB_HEIGHT = 0.5;
+const CHEER_HEIGHT = 0.22;
+
+/**
+ * 一個棋子走一趟的姿勢（純計算）。elapsed 和 times 同單位。
+ * 生物：先潛下去、水下游過去、再浮上來；船：平順地航行、晃動、到了慢慢停穩；
+ * 人：一格一跳（在水裡游的只是輕輕起伏）。
+ */
+export function travelPose(
+  role: 'explorer' | 'boat' | 'creature' | 'cruiser' | 'rescue',
+  legs: number,
+  elapsed: number,
+  times: TravelTimes,
+  swimming = false,
+): TravelPose {
+  const move = times.leg * legs;
+  const total = times.lead + move + times.tail;
+  if (elapsed >= total) {
+    return { progress: 1, lift: 0, tilt: 0, phase: 'done', legPhase: 1 };
+  }
+  if (elapsed < times.lead) {
+    const u = ease(clamp01(elapsed / times.lead));
+    return {
+      progress: 0,
+      lift: role === 'creature' ? -DIVE_DEPTH * u : 0,
+      tilt: role === 'creature' ? -0.5 * Math.sin(u * Math.PI * 0.5) : 0,
+      phase: 'lead',
+      legPhase: 0,
+    };
+  }
+  if (elapsed < times.lead + move) {
+    const t = (elapsed - times.lead) / move;
+    const at = t * legs;
+    const leg = Math.min(legs - 1, Math.floor(at));
+    const legPhase = at - leg;
+    if (role === 'creature') {
+      return {
+        progress: ease(t),
+        lift: -DIVE_DEPTH + Math.sin(t * Math.PI * 4) * 0.05,
+        tilt: 0,
+        phase: 'move',
+        legPhase,
+      };
+    }
+    if (role === 'cruiser') {
+      // 在海面上游：不潛水，平順地加速、減速，輕輕上下起伏
+      return {
+        progress: ease(t),
+        lift: Math.sin(t * Math.PI * 5) * 0.015,
+        tilt: 0,
+        phase: 'move',
+        legPhase,
+      };
+    }
+    if (role === 'boat') {
+      const swell = Math.sin(t * Math.PI);
+      return {
+        progress: ease(t),
+        lift: Math.sin(t * Math.PI * 6) * 0.02,
+        tilt: Math.sin(t * Math.PI * 7) * 0.13 * swell,
+        phase: 'move',
+        legPhase,
+      };
+    }
+    if (role === 'rescue') {
+      // 游向安全島：前面幾段輕輕起伏，最後一段爬上岸（跳得高一點）
+      return {
+        progress: (leg + ease(legPhase)) / legs,
+        lift: Math.sin(legPhase * Math.PI) * (leg === legs - 1 ? CLIMB_HEIGHT : SWIM_BOB),
+        tilt: 0,
+        phase: 'move',
+        legPhase,
+      };
+    }
+    return {
+      // 人一格一格地走：每一段各自從 0 走到 1
+      progress: (leg + ease(legPhase)) / legs,
+      lift: Math.sin(legPhase * Math.PI) * (swimming ? SWIM_BOB : HOP_HEIGHT),
+      tilt: 0,
+      phase: 'move',
+      legPhase,
+    };
+  }
+  const u = clamp01((elapsed - times.lead - move) / times.tail);
+  if (role === 'creature') {
+    return {
+      progress: 1,
+      lift: -DIVE_DEPTH * (1 - ease(u)),
+      tilt: 0.4 * (1 - ease(u)),
+      phase: 'tail',
+      legPhase: 1,
+    };
+  }
+  if (role === 'rescue') {
+    // 上岸後原地歡呼：連跳幾下，越跳越小
+    return {
+      progress: 1,
+      lift: Math.abs(Math.sin(u * Math.PI * 3)) * CHEER_HEIGHT * (1 - u * 0.5),
+      tilt: 0,
+      phase: 'tail',
+      legPhase: 1,
+    };
+  }
+  const settle = (1 - u) * Math.sin(u * Math.PI * 4);
+  return {
+    progress: 1,
+    lift: role === 'explorer' ? 0 : settle * 0.02,
+    tilt: role === 'boat' ? settle * 0.1 : 0,
+    phase: 'tail',
+    legPhase: 1,
+  };
+}
+
+export { ease as easeInOut };

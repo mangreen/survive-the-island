@@ -20,27 +20,33 @@ export const PALETTE = {
   rockLight: '#c3b19c',
   rockShade: '#8f7c6e',
   rockDark: '#6f5f57',
-  wood: '#b9763f',
-  woodDark: '#8d5630',
+  /** 船身與棧橋的木頭：深一點的褐色，才不會和橘色人物混在一起 */
+  wood: '#8a5230',
+  woodDark: '#5b3620',
   // 生物顏色所有版本統一：海蛇紅、鯊魚綠、鯨魚藍、怪獸紫（怪獸模型到 Island 版才做）
-  serpent: '#8c1f2f',
+  serpent: '#a22a3a',
   // 每種生物配一個鮮豔的重點色，只做點綴：背鰭和水柱是白底彩線，鯊魚是皮膚反光
   finWhite: '#fbf6ea',
   serpentStripe: '#f5142c',
   serpentEye: '#f4ead2',
-  // 淺灰綠身體、深一點的背、灰白肚子：像真鯊魚上深下淺，又認得出是綠色生物
-  shark: '#96b88e',
-  sharkBack: '#64855d',
-  sharkBelly: '#e6e8da',
+  // 綠色身體、深一點的背鰭、灰白肚子：像真鯊魚上深下淺，又認得出是綠色生物
+  shark: '#6fa652',
+  sharkBack: '#4a7d52',
+  sharkFin: '#4d7f56',
+  sharkFinDark: '#2f5a40',
+  sharkBelly: '#aebfb6',
   sharkSheen: '#8cf56a',
   sharkMouth: '#8c2b33',
-  whale: '#27408f',
+  whale: '#2b46a5',
+  whaleBelly: '#e8ece9',
+  whalePleat: '#a9bccb',
+  whaleFlipper: '#22398a',
   whaleStripe: '#0a7cff',
   belly: '#e6e0cf',
-  // 海豚是來幫忙的：明亮的天青灰，和深藍的鯨魚、灰綠的鯊魚分得開
+  // 海豚是來幫忙的：明亮的天青灰，和深藍的鯨魚、綠色的鯊魚分得開
   dolphin: '#a9dcf2',
   dolphinBelly: '#f1f6f2',
-  blush: '#f59aa0',
+  blush: '#f4a3a0',
   skin: '#f0c9a0',
   // 火山：一層層由深到淺的焦褐岩紙，岩漿用紅橘黃三層
   volcanoRock: '#5d4038',
@@ -52,16 +58,16 @@ export const PALETTE = {
   whirlOuter: '#3a7a8a',
   whirlMiddle: '#2b6174',
   whirlCore: '#1c4555',
-  flame: '#ff6a1f',
+  flame: '#ec4519',
   flameCore: '#ffd23f',
 } as const;
 
-/** 六位玩家的紙色：橘紅、亮藍、檸檬黃、薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */
+/** 六位玩家的紙色：橘、亮藍、檸檬黃、亮薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */
 export const PLAYER_COLORS = [
   '#ff7a12',
   '#3f95ff',
-  '#ffe600',
-  '#6fe3b4',
+  '#fff200',
+  '#33f0b0',
   '#b25ce0',
   '#ff7ab8',
 ] as const;
