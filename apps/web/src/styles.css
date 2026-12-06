@@ -890,6 +890,24 @@ button:disabled {
   background: #123d0c;
 }
 
+/* 還沒選棋子時，可選棋子頭上的編號：顏色是棋子的代表色，深色描邊讓它在沙地和海上都讀得到 */
+.subject-numbers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.subject-numbers span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-weight: 900;
+  text-align: center;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3.5px #1b1209;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;

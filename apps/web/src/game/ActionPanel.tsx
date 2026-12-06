@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Action, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
-import { edgeStyle } from './edge';
+import { edgeOf } from './edge';
 import { isleOfPlace } from '../scene/marks';
 import { NOTHING, nextTarget, type Board, type Selection, type Subject } from './choices';
 import { HandRow } from './HandRow';
-import { promptText, subjectColor, subjectLabel } from './labels';
+import { promptText, subjectLabel } from './labels';
+import { subjectTint } from './tint';
 
 interface Props {
   /** 回合狀態，固定在面板最上面 */
@@ -28,12 +29,12 @@ export function SubjectButton(props: {
   prefix?: string;
   brief?: boolean;
 }) {
-  const color = subjectColor(props.view, props.subject);
+  const color = subjectTint(props.view, props.subject);
   return (
     <button
       type="button"
       className={color === null ? undefined : 'edge'}
-      style={color === null ? undefined : edgeStyle([color])}
+      style={color === null ? undefined : edgeOf([color])}
       aria-pressed={props.pressed}
       onClick={props.onClick}
     >

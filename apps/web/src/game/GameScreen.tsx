@@ -25,8 +25,10 @@ import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
 import { tieBreak } from './result';
 import { StepBadges } from './StepBadges';
+import { SubjectNumbers } from './SubjectNumbers';
 import { TargetNumbers } from './TargetNumbers';
-import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
+import { subjectTint } from './tint';
+import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from './labels';
 import type { Session } from './session';
 import {
   SHOW_TIMES,
@@ -401,6 +403,24 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
               {text.close}
             </button>
           </CellMenu>
+        )}
+        {open && scene && !chooser && !board.selected && (
+          <SubjectNumbers
+            scene={scene}
+            subjects={board.subjects.flatMap((subject) => {
+              const color = subjectTint(view, subject);
+              return subject.cell === null || color === null || subject.kind === 'value'
+                ? []
+                : [
+                    {
+                      key: subject.key,
+                      cell: subject.cell,
+                      number: subjectNumber(board.subjects, subject),
+                      color,
+                    },
+                  ];
+            })}
+          />
         )}
         {open && scene && !chooser && (
           <TargetNumbers

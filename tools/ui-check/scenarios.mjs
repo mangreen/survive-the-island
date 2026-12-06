@@ -158,6 +158,7 @@ export const SCENARIOS = {
     async run({ page, press, shot, note }) {
       const pieces = page.locator('.actions .piece-list button');
       await pieces.first().waitFor({ state: 'attached' });
+      await shot('start');
       let best = { index: 0, badges: 0 };
       const total = await pieces.count();
       for (let index = 0; index < total; index++) {
