@@ -20,12 +20,14 @@ dev:
 # - 直接呼叫 vite，不經過 pnpm：Ctrl+C 時 pnpm 會多印一大段 ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL
 # - BROWSER=none：容器裡沒有瀏覽器，按 o 不會再報 xdg-open 錯誤（請自己在瀏覽器開網址）
 # - Ctrl+C 結束（130）是正常操作，不當成錯誤
+# - 容器裡第一個程序（PID 1）收到 Ctrl+C 時，沒有自己處理訊號就會被忽略，所以不能讓 vite 直接當 PID 1：
+#   由 sh 當 PID 1 並用 trap 接住 INT／TERM，收到就結束，容器跟著停
 preview:
 	docker compose build web
 	@echo "正式版：http://localhost:4173（請自己在瀏覽器打開；按 Ctrl+C 結束）"
 	@trap 'exit 0' INT; \
 	docker compose run --rm --no-deps -e BROWSER=none -p 127.0.0.1:4173:4173 web \
-		sh -c 'pnpm --filter @sti/web build && cd apps/web && exec ./node_modules/.bin/vite preview --host 0.0.0.0 --port 4173 --strictPort'; \
+		sh -c 'trap "exit 130" INT TERM; pnpm --filter @sti/web build || exit $$?; cd apps/web; ./node_modules/.bin/vite preview --host 0.0.0.0 --port 4173 --strictPort & wait $$!'; \
 	status=$$?; \
 	if [ $$status -ne 130 ] && [ $$status -ne 0 ]; then exit $$status; fi
 
