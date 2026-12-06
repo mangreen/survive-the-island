@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
 import { openSolo, startSolo } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
 import { canSave, loadSave } from './game/save';
+import { offlineStore } from './offline';
 import type { Session } from './game/session';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { DEFAULT_SELECTION, gameSettings } from './room-settings/options';
@@ -19,6 +20,7 @@ export function App() {
   const [choice, setChoice] = useState<SetupChoice>({ opponents: 3, room: DEFAULT_SELECTION });
   // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
   const [saved, setSaved] = useState(loadSave);
+  const offline = useSyncExternalStore(offlineStore.subscribe, offlineStore.get);
   const back = () => {
     setSaved(loadSave());
     setScreen({ kind: 'setup' });
@@ -45,6 +47,7 @@ export function App() {
       saved={saved.kind}
       savedPlayers={saved.kind === 'ready' ? saved.room.seats.length : 0}
       canSave={canSave()}
+      offline={offline}
       onResume={() => {
         if (saved.kind !== 'ready') return;
         const { settings } = saved.room.record().setup;

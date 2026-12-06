@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Loaded } from '../game/save';
+import type { OfflineState } from '../offline';
 import { t } from '../i18n';
 import { RoomSettingsHelp } from '../room-settings/RoomSettingsHelp';
 import type { RoomSelection } from '../room-settings/options';
@@ -18,6 +19,7 @@ interface Props {
   readonly saved: Loaded['kind'];
   readonly savedPlayers: number;
   readonly canSave: boolean;
+  readonly offline: OfflineState;
   readonly onResume: () => void;
   readonly onStart: () => void;
   readonly onPrototype: () => void;
@@ -43,6 +45,16 @@ export function SetupScreen(props: Props) {
       <div className="setup-body">
         <h1>{t.appTitle}</h1>
         <p>{text.subtitle}</p>
+        {props.offline.update ? (
+          <div className="update" role="status">
+            <p>{text.updateReady}</p>
+            <button type="button" onClick={props.offline.update}>
+              {text.updateNow}
+            </button>
+          </div>
+        ) : (
+          props.offline.ready && <p className="offline-note">{text.offlineReady}</p>
+        )}
 
         <fieldset className="opponents" aria-describedby="opponents-help">
           <legend>{text.opponents}</legend>
