@@ -417,6 +417,7 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
                       cell: subject.cell,
                       number: subjectNumber(board.subjects, subject),
                       color,
+                      person: subject.kind === 'explorer',
                     },
                   ];
             })}
