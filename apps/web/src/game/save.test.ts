@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { logItems } from './log';
 import { SAVE_KEY, decodeSave, keepSave, loadSave } from './save';
 import { createLocalSession, type Session, type Timers } from './session';
+import { settle } from './testing';
 
 function memoryStore(initial?: string) {
   const items = new Map<string, string>(initial === undefined ? [] : [[SAVE_KEY, initial]]);
@@ -22,10 +23,11 @@ function manualTimers() {
     set: (run) => (job = run),
     clear: () => (job = null),
   };
-  const tick = () => {
+  const tick = async () => {
     const run = job;
     job = null;
     run?.();
+    await settle();
     return run !== null;
   };
   return { timers, tick };
@@ -40,12 +42,12 @@ const newRoom = () =>
   });
 
 /** 玩 turns 步；真人能一次走好幾格時就一次走完，和畫面上的操作一樣 */
-function play(room: Room, session: Session, tick: () => boolean, turns: number) {
+async function play(room: Room, session: Session, tick: () => Promise<boolean>, turns: number) {
   const random = createRandom([9, 8, 7, 6]);
   let walked = 0;
   for (let i = 0; i < turns && room.actor() !== null; i++) {
     if (room.actor() !== 0) {
-      tick();
+      await tick();
       continue;
     }
     const far = session.getSnapshot().routes.find((route) => route.steps.length > 1);
@@ -55,11 +57,12 @@ function play(room: Room, session: Session, tick: () => boolean, turns: number) 
     } else {
       session.submit(chooseAction(room.view(0), room.actions(0), random));
     }
+    await settle();
   }
   return walked;
 }
 
-function startSaved(turns: number) {
+async function startSaved(turns: number) {
   const room = newRoom();
   const store = memoryStore();
   const clock = manualTimers();
@@ -68,7 +71,7 @@ function startSaved(turns: number) {
   });
   session.subscribe(() => {});
   keepSave(room, store);
-  const walked = play(room, session, clock.tick, turns);
+  const walked = await play(room, session, clock.tick, turns);
   return { room, session, store, walked };
 }
 
@@ -115,8 +118,8 @@ describe('單機存檔：隨機座位與顏色', () => {
 });
 
 describe('單機存檔', () => {
-  it('接續後盤面相同，遊戲紀錄和編號照原樣補回', () => {
-    const { room, session, store, walked } = startSaved(160);
+  it('接續後盤面相同，遊戲紀錄和編號照原樣補回', async () => {
+    const { room, session, store, walked } = await startSaved(160);
     // 要真的走過一次多格，才測得到紀錄合併
     expect(walked).toBeGreaterThan(0);
     const loaded = loadSave(store);
@@ -129,15 +132,16 @@ describe('單機存檔', () => {
     expect(resumed.getSnapshot().events).toEqual([]);
   });
 
-  it('打完就刪掉存檔', () => {
-    const { room, store } = startSaved(5000);
+  it('打完就刪掉存檔', async () => {
+    const { room, store } = await startSaved(5000);
     expect(room.actor()).toBeNull();
     expect(store.items.size).toBe(0);
   });
 
-  it('沒有存檔、內容壞掉、版本不同、重播出不同盤面，各自分得出來', () => {
+  it('沒有存檔、內容壞掉、版本不同、重播出不同盤面，各自分得出來', async () => {
     expect(decodeSave(null).kind).toBe('none');
-    const text = startSaved(30).store.items.get(SAVE_KEY)!;
+    const { store } = await startSaved(30);
+    const text = store.items.get(SAVE_KEY)!;
     const data = JSON.parse(text) as { version: number; check: number };
     expect(decodeSave(text).kind).toBe('ready');
     expect(decodeSave('{壞掉').kind).toBe('broken');
