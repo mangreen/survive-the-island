@@ -2,14 +2,12 @@
  * 單機對局自動存在這個瀏覽器：開局設定加動作日誌，讀回時重播出整局和遊戲紀錄。
  * 存檔裡有亂數種子，翻瀏覽器資料看得到背面；單機只騙得到自己。
  */
-import { createRoom, type GameRecord, type Room } from '@sti/room';
+import { createRoom, type GameRecord, type Room, type Seat } from '@sti/room';
 import type { PlayerId, PlayerView } from '@sti/rules';
 import type { LogStep } from './log';
 
 export const SAVE_KEY = 'survive-the-island.solo';
 const VERSION = 1;
-/** 單機時真人固定坐第一個座位 */
-const VIEWER: PlayerId = 0;
 
 export interface Replayed {
   readonly room: Room;
@@ -24,12 +22,18 @@ export type Loaded =
 
 export type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+/** 真人坐哪個座位（開局可能隨機抽座位；舊存檔都是第一位） */
+export function viewerOf(seats: readonly Seat[]): PlayerId {
+  return Math.max(0, seats.indexOf('human'));
+}
+
 export function replay(record: GameRecord): Replayed {
   const history: LogStep[] = [];
   let held = 0;
+  const viewer = viewerOf(record.setup.seats);
   const room = createRoom(record.setup, record.actions, (events, view) => {
     // 手牌多了代表自己收下一片板塊（加在最後面）
-    const { hand } = view(VIEWER);
+    const { hand } = view(viewer);
     const gained = hand.length > held ? hand.at(-1) : undefined;
     held = hand.length;
     history.push({ step: history.length + 1, events, ...(gained ? { gained } : {}) });
@@ -52,8 +56,9 @@ export function decodeSave(text: string | null): Loaded {
     const saved = JSON.parse(text) as { version: number; check: number; record: GameRecord };
     if (saved.version !== VERSION) return { kind: 'broken' };
     const game = replay(saved.record);
-    const same = fingerprint(game.room.view(VIEWER)) === saved.check;
-    if (!same || game.room.seats[VIEWER] !== 'human') return { kind: 'broken' };
+    const viewer = viewerOf(saved.record.setup.seats);
+    const same = fingerprint(game.room.view(viewer)) === saved.check;
+    if (!same || game.room.seats[viewer] !== 'human') return { kind: 'broken' };
     return { kind: 'ready', ...game };
   } catch {
     return { kind: 'broken' };
@@ -84,8 +89,9 @@ export function keepSave(room: Room, store: Store | null = browserStore()): void
       store?.removeItem(SAVE_KEY);
       return;
     }
-    const check = fingerprint(room.view(VIEWER));
-    store?.setItem(SAVE_KEY, JSON.stringify({ version: VERSION, check, record: room.record() }));
+    const record = room.record();
+    const check = fingerprint(room.view(viewerOf(record.setup.seats)));
+    store?.setItem(SAVE_KEY, JSON.stringify({ version: VERSION, check, record }));
   } catch {
     // 存不進去（空間滿了或被封鎖）不影響這局
   }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { colorsOf } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
 import { edgeStyle } from './edge';
@@ -72,14 +73,10 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
 function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
   const text = t.game;
   const acting = playerToAct(view);
-  const colorsPerPlayer = view.settings.twoColors ? 2 : 1;
   return (
     <ul className="players" aria-label={text.players}>
       {view.handCounts.map((cards, player: PlayerId) => {
-        const colors = Array.from(
-          { length: colorsPerPlayer },
-          (_, i) => player * colorsPerPlayer + i,
-        );
+        const colors = colorsOf(view.settings, player);
         const mine = view.explorers.filter((e) => e.owner === player);
         const waiting = colors.reduce((sum, color) => sum + (view.unplacedCounts[color] ?? 0), 0);
         return (
@@ -119,7 +116,9 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
-  const name: NameOf = (player) => (player === view.you ? text.you : text.computer(player));
+  // 電腦依座位順序編號，跳過自己：真人不一定坐第一位
+  const name: NameOf = (player) =>
+    player === view.you ? text.you : text.computer(player < view.you ? player + 1 : player);
   const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);

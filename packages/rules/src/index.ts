@@ -14,4 +14,5 @@ export {
 } from './tiles';
 export { moveRoutes, type Route } from './routes';
 export type * from './types';
+export { colorsOf } from './setup';
 export { viewFor, type PlayerView } from './view';
