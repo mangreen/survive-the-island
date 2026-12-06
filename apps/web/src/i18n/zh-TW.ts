@@ -196,7 +196,6 @@ export const zhTW = {
     menuTitle: '要在這裡做什麼？',
     switchTo: '改選 ',
     decisions: '現在可以按的按鈕',
-    pickFromList: (n: number) => `用清單選棋子（${n}）`,
     boarders: (names: string) => `上船：${names}`,
     you: '你',
     rescued: (n: number) => `上岸 ${n}`,

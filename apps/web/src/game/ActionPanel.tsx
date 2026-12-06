@@ -103,10 +103,9 @@ export function ActionPanel(props: Props) {
       )}
 
       {!placing && pieces.length > 0 && (
-        <details className="piece-list">
-          <summary>{text.pickFromList(pieces.length)}</summary>
+        <div className="piece-list">
           <div className="chips wrap">{chips}</div>
-        </details>
+        </div>
       )}
 
       {/* 放人物的階段還不會有手牌 */}

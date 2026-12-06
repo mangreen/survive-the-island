@@ -676,8 +676,15 @@ button:disabled {
     font-size: 0.75rem;
   }
 
+  /* 色塊改成按鈕上方的一條色帶：空間小也看得出是哪個顏色的玩家 */
+  .chips.values button {
+    flex-direction: column;
+    gap: 3px;
+  }
+
   .chips.values .swatch {
-    display: none;
+    width: 70%;
+    height: 7px;
   }
 
   .value-label {
@@ -691,16 +698,39 @@ button:disabled {
   }
 }
 
+/* 棋子清單直接展開。面板高度固定時用剩下的空間，放不下就在清單裡捲動，上面的提示和目標切換不動 */
 .piece-list {
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-height: 48px;
+  overflow-y: auto;
 }
 
-.piece-list summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 0.875rem;
-  cursor: pointer;
+@media (orientation: landscape) and (max-height: 499px) {
+  .piece-list .chips.wrap {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+  }
+
+  .piece-list .chips button {
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 599px) {
+  .piece-list .chips.wrap {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .piece-list .chips button {
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
+  }
 }
 
 .popup,
@@ -1080,8 +1110,14 @@ button:disabled {
     font-size: 0.75rem;
   }
 
+  .chips.values button {
+    flex-direction: column;
+    gap: 3px;
+  }
+
   .chips.values .swatch {
-    display: none;
+    width: 70%;
+    height: 7px;
   }
 }
 
