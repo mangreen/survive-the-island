@@ -185,8 +185,9 @@ export const zhTW = {
       creature: (name: string, n: number) => `${name} ${n}`,
     },
     places: { beach: '沙灘', forest: '森林', mountain: '山', sea: '海中', boat: '船上' },
-    safeTarget: '目標：安全島',
+    safeIsle: '安全島',
     previousTarget: '上一個目標',
+    jumpToTarget: '跳到指定目標（棋盤上的綠色編號）',
     nextTarget: '下一個目標',
     targetCount: (at: number, total: number) =>
       at > 0 ? `目標 ${at}／${total}` : `有 ${total} 個位置可選`,

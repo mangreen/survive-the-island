@@ -646,6 +646,16 @@ button:disabled {
   white-space: nowrap;
 }
 
+.chips .count select {
+  min-height: 44px;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1px solid #cdbf9f;
+  border-radius: 8px;
+}
+
 .chips.wrap {
   flex-wrap: wrap;
   overflow-x: visible;
@@ -674,17 +684,6 @@ button:disabled {
   .game .actions .chips.values button {
     padding-inline: 0;
     font-size: 0.75rem;
-  }
-
-  /* 色塊改成按鈕上方的一條色帶：空間小也看得出是哪個顏色的玩家 */
-  .chips.values button {
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .chips.values .swatch {
-    width: 70%;
-    height: 7px;
   }
 
   .value-label {
@@ -865,6 +864,32 @@ button:disabled {
   text-align: center;
 }
 
+/* 可選目標的編號：綠底（和可選框線同色）在格子左上，和白底的步數牌分開 */
+.target-numbers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.target-numbers span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 2px;
+  color: #123d0c;
+  background: #4dff3a;
+  border: 1.5px solid #123d0c;
+  border-radius: 4px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.target-numbers span.current {
+  color: #4dff3a;
+  background: #123d0c;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;
@@ -928,11 +953,26 @@ button:disabled {
   box-shadow: 2px 3px 0 rgb(58 42 32 / 35%);
 }
 
-.swatch {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
+/* 玩家顏色：用元素左邊的一條色帶表示（--edge 是單色或兩色漸層），不另外佔一格空間 */
+.edge {
+  position: relative;
+  overflow: hidden;
+}
+
+.edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+  background: var(--edge);
+}
+
+.chips button.edge {
+  padding-left: 10px;
+}
+
+.players li.edge {
+  padding-left: 14px;
 }
 
 .result {
@@ -1108,16 +1148,6 @@ button:disabled {
   .game .actions .chips.values button {
     padding-inline: 0;
     font-size: 0.75rem;
-  }
-
-  .chips.values button {
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  .chips.values .swatch {
-    width: 70%;
-    height: 7px;
   }
 }
 

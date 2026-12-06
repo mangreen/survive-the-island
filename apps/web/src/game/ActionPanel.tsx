@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Action, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
-import { PLAYER_COLORS } from '../paper/palette';
+import { edgeStyle } from './edge';
 import { isleOfPlace } from '../scene/marks';
 import { NOTHING, nextTarget, type Board, type Selection, type Subject } from './choices';
 import { HandRow } from './HandRow';
@@ -30,9 +30,14 @@ export function SubjectButton(props: {
 }) {
   const color = subjectColor(props.view, props.subject);
   return (
-    <button type="button" aria-pressed={props.pressed} onClick={props.onClick}>
+    <button
+      type="button"
+      className={color === null ? undefined : 'edge'}
+      style={color === null ? undefined : edgeStyle([color])}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+    >
       {props.prefix}
-      {color !== null && <span className="swatch" style={{ background: PLAYER_COLORS[color] }} />}
       {props.subject.kind === 'value' ? (
         // 分成兩段：手機直向時上下排，六個分值才能放成一列
         <span className="value-label">
@@ -86,12 +91,26 @@ export function ActionPanel(props: Props) {
           >
             ◀
           </button>
-          <span className="count" aria-live="polite">
-            {selection.target && isleOfPlace(selection.target) !== null
-              ? text.safeTarget
-              : text.targetCount(at, targets.length)}
+          {/* 棋盤上的綠色編號就是這裡的號碼：看到號碼直接在清單選，不用一格一格切 */}
+          <label className="count">
+            <select
+              aria-label={text.jumpToTarget}
+              value={at}
+              onChange={(event) => {
+                const next = targets[Number(event.target.value) - 1];
+                if (next !== undefined) onSelect({ ...selection, target: next });
+              }}
+            >
+              {at === 0 && <option value={0}>{text.targetCount(0, targets.length)}</option>}
+              {targets.map((target, i) => (
+                <option key={target} value={i + 1}>
+                  {text.targetCount(i + 1, targets.length)}
+                  {isleOfPlace(target) !== null && `・${text.safeIsle}`}
+                </option>
+              ))}
+            </select>
             {cost !== undefined && `・${text.stepCost(cost)}`}
-          </span>
+          </label>
           <button
             type="button"
             aria-label={text.nextTarget}
