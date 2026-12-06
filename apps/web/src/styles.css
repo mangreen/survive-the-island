@@ -646,6 +646,16 @@ button:disabled {
   white-space: nowrap;
 }
 
+.chips .count select {
+  min-height: 44px;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1px solid #cdbf9f;
+  border-radius: 8px;
+}
+
 .chips.wrap {
   flex-wrap: wrap;
   overflow-x: visible;
@@ -676,10 +686,6 @@ button:disabled {
     font-size: 0.75rem;
   }
 
-  .chips.values .swatch {
-    display: none;
-  }
-
   .value-label {
     display: flex;
     flex-direction: column;
@@ -691,16 +697,39 @@ button:disabled {
   }
 }
 
+/* 棋子清單直接展開。面板高度固定時用剩下的空間，放不下就在清單裡捲動，上面的提示和目標切換不動 */
 .piece-list {
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-height: 48px;
+  overflow-y: auto;
 }
 
-.piece-list summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 0.875rem;
-  cursor: pointer;
+@media (orientation: landscape) and (max-height: 499px) {
+  .piece-list .chips.wrap {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+  }
+
+  .piece-list .chips button {
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 599px) {
+  .piece-list .chips.wrap {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .piece-list .chips button {
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
+  }
 }
 
 .popup,
@@ -835,6 +864,32 @@ button:disabled {
   text-align: center;
 }
 
+/* 可選目標的編號：綠底（和可選框線同色）在格子左上，和白底的步數牌分開 */
+.target-numbers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.target-numbers span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 2px;
+  color: #123d0c;
+  background: #4dff3a;
+  border: 1.5px solid #123d0c;
+  border-radius: 4px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.target-numbers span.current {
+  color: #4dff3a;
+  background: #123d0c;
+}
+
 /* 只有按鈕本身擋住棋盤，按鈕之間的空白仍可拖曳和點格子 */
 .dock {
   position: absolute;
@@ -898,11 +953,26 @@ button:disabled {
   box-shadow: 2px 3px 0 rgb(58 42 32 / 35%);
 }
 
-.swatch {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--ink);
-  border-radius: 3px;
+/* 玩家顏色：用元素左邊的一條色帶表示（--edge 是單色或兩色漸層），不另外佔一格空間 */
+.edge {
+  position: relative;
+  overflow: hidden;
+}
+
+.edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+  background: var(--edge);
+}
+
+.chips button.edge {
+  padding-left: 10px;
+}
+
+.players li.edge {
+  padding-left: 14px;
 }
 
 .result {
@@ -1078,10 +1148,6 @@ button:disabled {
   .game .actions .chips.values button {
     padding-inline: 0;
     font-size: 0.75rem;
-  }
-
-  .chips.values .swatch {
-    display: none;
   }
 }
 

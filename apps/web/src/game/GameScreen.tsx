@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
-import { PLAYER_COLORS } from '../paper/palette';
+import { edgeStyle } from './edge';
 import { Stage } from '../scene/Stage';
 import type { BoardScene } from '../scene/boardScene';
 import { NO_MARKS, type Marks } from '../scene/marks';
@@ -25,6 +25,7 @@ import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
 import { tieBreak } from './result';
 import { StepBadges } from './StepBadges';
+import { TargetNumbers } from './TargetNumbers';
 import { buttonLabel, confirmLabel, promptText, samePlace } from './labels';
 import type { Session } from './session';
 import {
@@ -80,13 +81,13 @@ function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
         const mine = view.explorers.filter((e) => e.owner === player);
         const waiting = colors.reduce((sum, color) => sum + (view.unplacedCounts[color] ?? 0), 0);
         return (
-          <li key={player} aria-current={acting === player ? 'true' : undefined}>
-            <strong>
-              {colors.map((color) => (
-                <span key={color} className="swatch" style={{ background: PLAYER_COLORS[color] }} />
-              ))}
-              {name(player)}
-            </strong>
+          <li
+            key={player}
+            className="edge"
+            style={edgeStyle(colors)}
+            aria-current={acting === player ? 'true' : undefined}
+          >
+            <strong>{name(player)}</strong>
             <span>
               {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
               {waiting > 0
@@ -400,6 +401,13 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
               {text.close}
             </button>
           </CellMenu>
+        )}
+        {open && scene && !chooser && (
+          <TargetNumbers
+            scene={scene}
+            targets={board.selected && board.targets.length > 1 ? board.targets : []}
+            current={selection.target}
+          />
         )}
         {open && scene && !chooser && <StepBadges scene={scene} costs={board.costs} />}
         {open && (deciding || (picking && !target)) && (
