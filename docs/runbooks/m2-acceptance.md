@@ -53,5 +53,5 @@ make preview    # http://localhost:4173，Ctrl+C 應乾淨結束
 - [x] 手機實機操作手感（2026-12-07 擁有者回報 OK）
 - [x] Mac 幀率：目測 OK、沒有卡頓（2026-12-07 擁有者回報；**沒有量測數字**）
 - [x] Mac `make check` 通過（2026-12-07：規則 324、房間 17、網頁 270 個測試，格式、lint、型別、建置都過）
-- [ ] Mac `make preview` 按 Ctrl+C 能乾淨結束：2026-12-07 回報按了結束不了，已在 PR #52 修（vite 不再當容器 PID 1），**待你在 Mac 重測**
+- [x] Mac `make preview` 按 Ctrl+C 能乾淨結束（2026-12-07：舊版結束不了，PR #52 修好後擁有者回報通過；`o`＋Enter 沒有反應是設計如此，容器裡沒有瀏覽器，請自己開 http://localhost:4173）
 - [ ] 同意把 `m2-offline-play` 併入 `main`
