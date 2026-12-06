@@ -1,35 +1,40 @@
-/** M0 效能原型的 three.js 場景。React 只透過 BoardScene 介面控制它。 */
+/** 棋盤的 three.js 場景。React 只透過 BoardScene 介面控制它。 */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CELLS, HEX_RADIUS, hexKey, toWorld, type Hex, type Terrain } from '../board/atlantis';
+import { CAMPS, CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
 import { textured } from '../paper/cut';
 import {
   createGrainTexture,
+  WATER_OPACITY,
   createPaperMaterial,
+  createWaterMaterial,
   createStrengthTexture,
   createSurfaceTexture,
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
-import {
-  EXPLORER_ON_TILE,
-  TILE_TOP,
-  TILE_YAW,
-  boat,
-  explorerForms,
-  serpent,
-  shark,
-  tile,
-  whale,
-  type Habitat,
-} from '../paper/pieces';
+import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
+import {
+  SEA_BOB,
+  type ClashTimes,
+  type DolphinTimes,
+  type VolcanoTimes,
+  type WhirlpoolTimes,
+} from './motions';
+import { createSpectacles, type Ghost, type SeaCreature, type TravelPlan } from './spectacles';
+import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
-import { safeIsles } from './isles';
+import { ISLE_TOP, safeIsles } from './isles';
+import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
+import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
+import { createTapTracker } from './tap';
+import { toHex } from './viewLayout';
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -56,12 +61,85 @@ export interface RenderInfo {
   readonly devicePixelRatio: number;
 }
 
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+  /** canvas 目前的大小 */
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface BoardScene {
   setQuality(quality: Quality): void;
+  /** 效能原型的示範擺法 */
   setLoad(load: Load): void;
+  showLayout(layout: BoardLayout): void;
+  showMarks(marks: Marks): void;
+  /** 讓這些棋子或板塊做提示動作（explorer:3、boat:1、creature:shark:0、tile:格子） */
+  perform(keys: readonly string[]): void;
+  /** 打海豚牌選到人物時，海豚先浮出來在旁邊探頭；null 是收起來 */
+  peekDolphin(explorer: number | null): void;
+  /** 海豚浮出來，載著人沿路徑游到終點 */
+  rideDolphin(ride: {
+    explorer: number;
+    color: number;
+    path: readonly string[];
+    times: DolphinTimes;
+  }): void;
+  /** 大漩渦捲走東西。要在重排盤面之前呼叫，才拍得到被捲走的棋子 */
+  playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
+  /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
+  playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
+  /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
+  playAttack(show: {
+    creature: SeaCreature;
+    id: number | null;
+    cell: string;
+    path: readonly string[];
+    wrecked: readonly string[];
+    eaten: readonly string[];
+    fallen: readonly string[];
+    times: ClashTimes;
+  }): void;
+  /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
+  playRepel(show: {
+    creature: SeaCreature;
+    id: number;
+    cell: string;
+    times: { strike: number; after: number };
+  }): void;
+  /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
+  playSurface(show: {
+    creature: 'shark' | 'whale';
+    id: number;
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; rise: number; after: number };
+  }): void;
+  /**
+   * 人走、船航行、生物潛行（沒有攻擊）。要在重排盤面之前呼叫：
+   * 先拍下出發前的樣子，盤面排好後再拍到達的位置。
+   */
+  playTravel(show: {
+    trips: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
+      readonly via: readonly string[];
+      readonly creature?: SeaCreature;
+    })[];
+  }): void;
+  /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
+  onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
   setMotion(enabled: boolean): void;
   resetView(): void;
+  /** 取景時畫面下方要空出多少 CSS px 給浮在上面的按鈕 */
+  reserveBottom(pixels: number): void;
+  /**
+   * 某一格或營地現在在畫面上的位置（相對 canvas 左上角，CSS px）。
+   * towardViewer 是從格子中央往鏡頭方向挪多少，單位是格子半徑
+   */
+  screenPoint(place: string, towardViewer?: number): ScreenPoint;
+  /** 鏡頭或畫面大小改變時呼叫；回傳取消訂閱 */
+  onViewChange(listener: () => void): () => void;
   /** 先暖機再取樣。分頁被隱藏會讓結果失真，此時 reject。 */
   measure(warmupMs: number, sampleMs: number): Promise<RenderStats>;
   info(): RenderInfo;
@@ -71,7 +149,18 @@ export interface BoardScene {
 interface Floating {
   readonly mesh: THREE.InstancedMesh;
   readonly bases: THREE.Matrix4[];
+  /** 起伏的相位；undefined 的那幾個不動（站在陸上） */
+  readonly phases: readonly (number | undefined)[];
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
+/** 點擊位置換算成格子時用的高度，約是板塊表面 */
+const TAP_PLANE = new THREE.Plane(UP, -0.2);
+
+/** 鏡頭要把整個棋盤和四個營地框進畫面，營地才點得到；往外多留一些，島上的草地和樹才看得到 */
+const CAMP_POINTS = CAMPS.map(
+  ({ x, z }) => new THREE.Vector3(x + Math.sign(x) * 2, 0.3, z + Math.sign(z) * 1.6),
+);
 
 const BOARD_POINTS = CELLS.flatMap((hex) => {
   const { x, z } = toWorld(hex);
@@ -82,9 +171,6 @@ const BOARD_POINTS = CELLS.flatMap((hex) => {
     new THREE.Vector3(x, 0.6, z + HEX_RADIUS),
   ];
 });
-
-/** 漂在海上的棋子離海面的高度 */
-const SEA_PIECE_Y = 0.1;
 
 export function createBoardScene(
   canvas: HTMLCanvasElement,
@@ -134,9 +220,12 @@ export function createBoardScene(
   const seaTexture = createSeaTexture();
   const sea = new THREE.Mesh(
     textured(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), 'water'),
-    createPaperMaterial({ map: seaTexture }, seaDetail),
+    createPaperMaterial({ map: seaTexture, transparent: true, opacity: WATER_OPACITY }, seaDetail),
   );
   sea.receiveShadow = true;
+  // 海面是半透明的，要在所有半透明的東西（框線、選取圈）之前畫
+  sea.renderOrder = -10;
+  const water = createWaterMaterial(grain, landDetail);
   const isles = new THREE.Mesh(safeIsles(), paper);
   isles.castShadow = isles.receiveShadow = true;
   scene.add(sea, isles);
@@ -150,37 +239,94 @@ export function createBoardScene(
     TERRAINS.map((terrain) => [terrain, Array.from({ length: 4 }, () => tile(terrain, rng))]),
   );
   const explorerShapes = PLAYER_COLORS.map((color) => explorerForms(color));
-  const boatShape = boat();
-  const serpentShape = serpent();
-  const sharkShape = shark();
-  const whaleShape = whale();
+  const seaShapes = {
+    boat: boat(),
+    serpent: serpent(),
+    shark: shark(),
+    whale: whale(),
+    flame: flame(),
+  };
 
   const pieces = new THREE.Group();
   scene.add(pieces);
   let floating: Floating[] = [];
 
-  function instances(geometry: THREE.BufferGeometry, matrices: THREE.Matrix4[], floats = false) {
-    if (matrices.length === 0) return;
-    const mesh = new THREE.InstancedMesh(geometry, paper, matrices.length);
+  const matrixOf = ({ x, y, z, yaw, scale }: Spot) =>
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+      new THREE.Vector3(scale, scale, scale),
+    );
+
+  const performers = createPerformers(paper, water, explorerShapes);
+  scene.add(performers.group);
+  let actors: Actor[] = [];
+  const spectacles = createSpectacles(paper, water);
+  scene.add(spectacles.group);
+
+  /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
+  const ghostsOf = (keys: readonly string[]): Ghost[] => {
+    const wanted = new Set(keys);
+    return actors
+      .filter((actor) => actor.key !== undefined && wanted.has(actor.key))
+      .map(({ mesh, base, kind, key }) => ({
+        key: key!,
+        geometry: mesh.geometry,
+        base: base.clone(),
+        isTile: kind === 'tile',
+      }));
+  };
+
+  type Drawn = Spot & {
+    bob?: number;
+    key?: string | undefined;
+    on?: string | undefined;
+    role: Actor['kind'];
+    color?: number;
+  };
+
+  function instances(geometry: THREE.BufferGeometry, spots: readonly Drawn[]) {
+    const matrices = spots.map(matrixOf);
+    const mesh = new THREE.InstancedMesh(
+      geometry,
+      geometry.groups.length > 0 ? [paper, water] : paper,
+      matrices.length,
+    );
     matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     pieces.add(mesh);
-    if (floats) floating.push({ mesh, bases: matrices });
+    spots.forEach(({ bob, key, on, role, color }, index) => {
+      if (key === undefined && on === undefined) return;
+      actors.push({ mesh, index, base: matrices[index]!, bob, key, on, kind: role, color });
+    });
+    const phases = spots.map((spot) => spot.bob);
+    if (phases.some((phase) => phase !== undefined)) {
+      floating.push({ mesh, bases: matrices, phases });
+    }
   }
 
-  const at = (x: number, y: number, z: number, yaw = 0, size = 1) =>
-    new THREE.Matrix4().compose(
-      new THREE.Vector3(x, y, z),
-      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw),
-      new THREE.Vector3(size, size, size),
-    );
+  const tileHeights = new Map<string, number>();
+  const markHeight = (place: string) =>
+    tileHeights.get(place) ?? (isleOfPlace(place) === null ? MARK_HEIGHT.sea : MARK_HEIGHT.isle);
+  const markLayer = createMarkLayer(markHeight);
+  scene.add(markLayer.group);
 
-  function buildPieces(load: Load) {
+  /** 盤面重排好才能開演的演出；沒演就被新的蓋掉時，要把它藏起來的棋子放回去 */
+  let pendingSurface: { readonly run: () => void; readonly release: () => void } | null = null;
+  const defer = (run: () => void, release: () => void) => {
+    pendingSurface?.release();
+    pendingSurface = { run, release };
+  };
+
+  function showLayout(layout: BoardLayout) {
+    tileHeights.clear();
+    for (const { hex, terrain } of layout.tiles) {
+      tileHeights.set(hexKey(hex), TILE_TOP[terrain] + MARK_HEIGHT.aboveTile);
+    }
     for (const child of pieces.children) (child as THREE.InstancedMesh).dispose();
     pieces.clear();
     floating = [];
-    const layout = demoLayout(load, 2026);
     const occupied = new Set(
       [
         ...layout.explorers.map(({ hex }) => hex),
@@ -192,60 +338,40 @@ export function createBoardScene(
     );
     strengthData.set(createStrengthData(CELLS, occupied));
     strengthTexture.needsUpdate = true;
-    const placeRng = createRng(99);
 
-    const tileMatrices = new Map<THREE.BufferGeometry, THREE.Matrix4[]>();
-    const heights = new Map<string, number>();
+    actors = [];
+    const batches = new Map<THREE.BufferGeometry, Drawn[]>();
+    const add = (geometry: THREE.BufferGeometry, spot: Drawn) => {
+      const list = batches.get(geometry);
+      if (list) list.push(spot);
+      else batches.set(geometry, [spot]);
+    };
     for (const { hex, terrain } of layout.tiles) {
       const variants = tileVariants.get(terrain)!;
-      const geometry = variants[Math.floor(placeRng() * variants.length)]!;
+      // 版本由格子決定，別的板塊沉掉時這片不會換樣子
+      const geometry = variants[Math.floor(jitter(`tile ${hexKey(hex)}`) * variants.length)]!;
       const { x, z } = toWorld(hex);
-      const list = tileMatrices.get(geometry) ?? [];
-      list.push(at(x, 0, z, TILE_YAW));
-      tileMatrices.set(geometry, list);
-      heights.set(`${hex.c},${hex.r}`, TILE_TOP[terrain]);
+      const key = `tile:${hexKey(hex)}`;
+      add(geometry, { x, y: 0, z, yaw: TILE_YAW, scale: 1, key, role: 'tile' });
     }
-    for (const [geometry, matrices] of tileMatrices) instances(geometry, matrices);
-
-    const byPlayer = PLAYER_COLORS.map((): Record<Habitat, THREE.Matrix4[]> => ({
-      land: [],
-      sea: [],
-    }));
-    for (const { hex, player, onTile } of layout.explorers) {
-      const { x, z } = toWorld(hex);
-      const { offsetZ, scale, yawRange } = EXPLORER_ON_TILE;
-      const yaw = (placeRng() - 0.5) * 2 * yawRange;
-      if (onTile) {
-        // 站在板塊前半部，避免被樹和山擋住
-        const y = heights.get(`${hex.c},${hex.r}`) ?? 0;
-        byPlayer[player]!.land.push(at(x, y, z + offsetZ, yaw, scale));
+    for (const piece of arrange(layout, { tileTop: TILE_TOP, isleTop: ISLE_TOP })) {
+      const geometry =
+        piece.kind === 'explorer'
+          ? explorerShapes[piece.player]![piece.habitat]
+          : seaShapes[piece.kind];
+      if (piece.kind === 'explorer') {
+        const role = piece.habitat === 'camp' ? 'still' : piece.habitat;
+        add(geometry, { ...piece, role, color: piece.player });
       } else {
-        byPlayer[player]!.sea.push(at(x, SEA_PIECE_Y, z, yaw, scale));
+        add(geometry, { ...piece, role: piece.kind === 'flame' ? 'still' : piece.kind });
       }
     }
-    byPlayer.forEach(({ land, sea }, i) => {
-      instances(explorerShapes[i]!.land, land);
-      instances(explorerShapes[i]!.sea, sea, true);
-    });
-
-    const seaPieces = (
-      geometry: THREE.BufferGeometry,
-      hexes: readonly Hex[],
-      spin: number,
-      size: number,
-    ) =>
-      instances(
-        geometry,
-        hexes.map((hex) => {
-          const { x, z } = toWorld(hex);
-          return at(x, SEA_PIECE_Y, z, (placeRng() - 0.5) * spin, size);
-        }),
-        true,
-      );
-    seaPieces(boatShape, layout.boats, Math.PI * 2, 1);
-    seaPieces(serpentShape, layout.serpents, 0.7, 1.3);
-    seaPieces(sharkShape, layout.sharks, 0.7, 1.15);
-    seaPieces(whaleShape, layout.whales, 0.7, 1.05);
+    for (const [geometry, spots] of batches) instances(geometry, spots);
+    performers.place(actors);
+    // 冒出來的生物要等新盤面排好才拍得到
+    const later = pendingSurface;
+    pendingSurface = null;
+    later?.run();
   }
 
   const controls = new OrbitControls(camera, canvas);
@@ -261,22 +387,36 @@ export function createBoardScene(
     clamped.z = THREE.MathUtils.clamp(clamped.z, -10, 10);
     camera.position.add(clamped.clone().sub(controls.target));
     controls.target.copy(clamped);
+    viewChanged();
   });
 
   let quality: Quality = 'high';
   let width = 1;
   let height = 1;
 
+  let bottomReserve = 0;
+  const viewListeners = new Set<() => void>();
+  const viewChanged = () => {
+    for (const listener of viewListeners) listener();
+  };
+
   function resetView() {
     camera.aspect = width / height;
     // 直向畫面把鏡頭抬高，多用一點上下空間
     const elevation = camera.aspect < 1 ? 66 : 56;
     const margin = 0.01;
-    const { distance, target } = fitCamera(camera, BOARD_POINTS, elevation, margin);
+    const { distance, target } = fitCamera(
+      camera,
+      [...BOARD_POINTS, ...CAMP_POINTS],
+      elevation,
+      margin,
+      Math.min(0.3, bottomReserve / height),
+    );
     controls.target.copy(target);
     controls.minDistance = distance * 0.3;
     controls.maxDistance = distance * 1.15;
     controls.update();
+    viewChanged();
   }
 
   function applySurfaceDetail() {
@@ -299,14 +439,42 @@ export function createBoardScene(
   });
   observer.observe(canvas.parentElement ?? canvas);
 
+  let tapHandler: ((cell: string) => void) | null = null;
+  const raycaster = new THREE.Raycaster();
+  const hit = new THREE.Vector3();
+  const tracker = createTapTracker((clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(TAP_PLANE, hit)) return;
+    const cell = cellAtPoint(hit.x, hit.z);
+    const isle = cell ? null : isleAtPoint(hit.x, hit.z);
+    const place = cell ?? (isle === null ? null : islePlace(isle));
+    if (place) tapHandler?.(place);
+  });
+  const listeners: readonly [string, (event: PointerEvent) => void][] = [
+    ['pointerdown', tracker.down],
+    ['pointermove', tracker.move],
+    ['pointerup', tracker.up],
+    ['pointercancel', tracker.cancel],
+  ];
+  for (const [type, listener] of listeners) {
+    canvas.addEventListener(type, listener as (event: Event) => void);
+  }
+
   let motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const bob = new THREE.Matrix4();
   const moved = new THREE.Matrix4();
 
   function animate(seconds: number) {
-    for (const { mesh, bases } of floating) {
+    for (const { mesh, bases, phases } of floating) {
       bases.forEach((base, i) => {
-        const offset = motion ? Math.sin(seconds * 1.6 + i * 1.7) * 0.035 : 0;
+        const phase = phases[i];
+        if (phase === undefined) return;
+        const offset = motion ? Math.sin(seconds * 1.6 + phase) * SEA_BOB : 0;
         bob.makeTranslation(0, offset, 0);
         mesh.setMatrixAt(i, moved.multiplyMatrices(bob, base));
       });
@@ -325,6 +493,8 @@ export function createBoardScene(
     const elapsed = last ? now - last : 0;
     last = now;
     animate(now / 1000);
+    markLayer.follow(performers.update(now / 1000, motion));
+    spectacles.update(now / 1000, motion);
     controls.update();
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -344,7 +514,6 @@ export function createBoardScene(
   }
 
   applySurfaceDetail();
-  buildPieces('start');
   frame = requestAnimationFrame(render);
 
   let abortMeasure: (() => void) | null = null;
@@ -362,7 +531,103 @@ export function createBoardScene(
       }
       applySize();
     },
-    setLoad: buildPieces,
+    setLoad: (load) => showLayout(demoLayout(load, 2026)),
+    showLayout,
+    showMarks: markLayer.show,
+    perform: performers.perform,
+    peekDolphin: (explorer) => performers.peek(explorer === null ? null : `explorer:${explorer}`),
+    rideDolphin({ path, ...ride }) {
+      if (motion) performers.ride({ ...ride, path: path.map((cell) => toWorld(toHex(cell))) });
+    },
+    playWhirlpool({ cell, swallowed, times }) {
+      if (!motion) return;
+      const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
+      spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
+    },
+    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, times }) {
+      if (!motion) return;
+      const hunter = id === null ? [] : [`creature:${creature}:${id}`];
+      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
+      // 真的那隻和落水的人先藏起來，演完才露面
+      const release = performers.veil([...hunter, ...fallen]);
+      const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
+      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release);
+    },
+    playRepel({ creature, id, cell, times }) {
+      if (!motion) return;
+      const key = `creature:${creature}:${id}`;
+      const ghosts = ghostsOf([key]);
+      // 被打飛的那隻由替身演，真的那隻演完才露面
+      const release = performers.veil([key]);
+      spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
+    },
+    playSurface({ creature, id, cell, caught, times }) {
+      if (!motion) return;
+      const key = `creature:${creature}:${id}`;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      const release = performers.veil([key, ...caught]);
+      defer(() => {
+        const ghosts = [...old, ...ghostsOf([key])];
+        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, release);
+      }, release);
+    },
+    playTravel({ trips }) {
+      if (!motion) return;
+      const keys = trips.flatMap((trip) => [trip.key, ...trip.riders]);
+      const olds = ghostsOf(keys);
+      const moving = trips.map((trip) => trip.key);
+      // 真的先藏起來，演完才露面
+      const release = performers.veil(keys);
+      const plans = trips.map((trip) => ({
+        ...trip,
+        via: trip.via.map((cell) => toWorld(toHex(cell))),
+      }));
+      defer(() => {
+        const news = ghostsOf(moving);
+        // 游上安全島的人：爬上岸那一下要站起來，另外備一個站著的替身
+        const climbers = trips.flatMap((trip) => {
+          const arrived = news.find((g) => g.key === trip.key);
+          const color = actors.find((actor) => actor.key === trip.key)?.color;
+          if (trip.to !== 'safe' || !arrived || color === undefined) return [];
+          return [{ ...arrived, key: `${trip.key}#climb`, geometry: explorerShapes[color]!.land }];
+        });
+        spectacles.travel(plans, olds, [...news, ...climbers], release);
+      }, release);
+    },
+    playVolcano({ cell, caught, times }) {
+      const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
+      performers.conceal(caught);
+      spectacles.volcano(toWorld(toHex(cell)), ghosts, times);
+    },
+    reserveBottom(pixels) {
+      if (pixels === bottomReserve) return;
+      bottomReserve = pixels;
+      resetView();
+    },
+    screenPoint(place, towardViewer = 0) {
+      const isle = isleOfPlace(place);
+      const { x, z } = isle === null ? toWorld(toHex(place)) : CAMPS[isle]!;
+      camera.updateMatrixWorld();
+      const nudge = new THREE.Vector3()
+        .subVectors(camera.position, controls.target)
+        .setY(0)
+        .normalize()
+        .multiplyScalar(towardViewer * HEX_RADIUS);
+      const point = new THREE.Vector3(x, markHeight(place), z).add(nudge).project(camera);
+      return {
+        x: ((point.x + 1) / 2) * width,
+        y: ((1 - point.y) / 2) * height,
+        width,
+        height,
+      };
+    },
+    onViewChange(listener) {
+      viewListeners.add(listener);
+      return () => void viewListeners.delete(listener);
+    },
+    onCellTap(handler) {
+      tapHandler = handler;
+    },
     setGrid(visible) {
       if (visible && !gridMesh) {
         gridMesh = new THREE.Mesh(
@@ -437,13 +702,16 @@ export function createBoardScene(
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
+      for (const [type, listener] of listeners) {
+        canvas.removeEventListener(type, listener as (event: Event) => void);
+      }
+      markLayer.dispose();
+      performers.dispose();
+      spectacles.dispose();
       const geometries = [
         ...[...tileVariants.values()].flat(),
-        ...explorerShapes.flatMap(({ land, sea }) => [land, sea]),
-        boatShape,
-        serpentShape,
-        sharkShape,
-        whaleShape,
+        ...explorerShapes.flatMap(({ land, sea, camp }) => [land, sea, camp]),
+        ...Object.values(seaShapes),
         sea.geometry,
         isles.geometry,
       ];
@@ -457,6 +725,7 @@ export function createBoardScene(
       sea.material.dispose();
       seaTexture.dispose();
       paper.dispose();
+      water.dispose();
       grain.dispose();
       surfaceTexture.dispose();
       strengthTexture.dispose();

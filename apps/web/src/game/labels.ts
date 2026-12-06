@@ -1,0 +1,143 @@
+/** 操作面板上每個選項的文字。 */
+import type { Action, HandKind, PlayerView } from '@sti/rules';
+import { t } from '../i18n';
+import type { Subject } from './choices';
+import type { NameOf } from './describe';
+
+/** 人物現在在哪裡（地形、船上、海中） */
+export function explorerPlace(view: PlayerView, id: number): string {
+  const { at } = view.explorers.find((e) => e.id === id)!;
+  const places = t.game.places;
+  if (at.kind === 'tile') return places[view.tiles.find((tile) => tile.cell === at.cell)!.terrain];
+  return at.kind === 'boat' ? places.boat : places.sea;
+}
+
+/** 這幾個棋子裡的人物是不是都在同一種地方；是的話小選單裡不用重複寫 */
+export function samePlace(view: PlayerView, subjects: readonly Subject[]): boolean {
+  const places = subjects.flatMap((s) =>
+    s.kind === 'explorer' ? [explorerPlace(view, s.id)] : [],
+  );
+  return new Set(places).size <= 1;
+}
+
+/** 同類棋子依清單順序的編號（從 1 開始）；清單上的名字和棋盤上的編號牌都用它 */
+export function subjectNumber(all: readonly Subject[], subject: Subject): number {
+  return all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
+}
+
+/** 棋子在清單裡的名字；同類的依清單順序編號。brief 時人物不寫所在地 */
+export function subjectLabel(
+  view: PlayerView,
+  subject: Subject,
+  all: readonly Subject[],
+  brief = false,
+): string {
+  const text = t.game.subjects;
+  const number = subjectNumber(all, subject);
+  switch (subject.kind) {
+    case 'value': {
+      const supply = view.unplaced.find((entry) => entry.color === subject.color);
+      const left = supply?.values.filter((value) => value === subject.value).length ?? 0;
+      return text.value(subject.value, left);
+    }
+    case 'explorer':
+      return brief
+        ? text.explorerBrief(number)
+        : text.explorer(number, explorerPlace(view, subject.id));
+    case 'boat': {
+      const crew = view.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === subject.id);
+      return text.boat(number, crew.length);
+    }
+    case 'creature':
+      return text.creature(t.game.creatures[subject.creature], number);
+    case 'cell':
+      return '';
+  }
+}
+
+/** steps 是要花的移動步數；不花步數的動作給 null */
+export function confirmLabel(action: Action, steps: number | null = null): string {
+  const label = confirmVerb(action);
+  return steps === null ? label : t.game.confirmSteps(label, steps);
+}
+
+function confirmVerb(action: Action): string {
+  const text = t.game.confirm;
+  switch (action.type) {
+    case 'moveExplorer':
+      if (action.to.kind === 'safe') return text.rescue;
+      return action.to.kind === 'boat'
+        ? text.board
+        : action.to.kind === 'sea'
+          ? text.swim
+          : text.walk;
+    case 'playDolphin':
+      return text.swim;
+    case 'moveBoat':
+    case 'playBoatMove':
+      return text.sail;
+    case 'sinkTile':
+      return text.sink;
+    case 'moveCreature':
+    case 'playDive':
+      return text.creature;
+    default:
+      return text.place;
+  }
+}
+
+/** 這張手牌現在能不能打；不能的話說明原因 */
+export function cardStatus(view: PlayerView, card: HandKind, usable: boolean): string {
+  const text = t.game.cardStatus;
+  if (usable) return text.usable;
+  if (card === 'sharkDefense' || card === 'whaleDefense') return text[card];
+  const { phase } = view;
+  const myPlay = phase.kind === 'turn' && phase.step === 'play' && phase.player === view.you;
+  if (!myPlay) return text.notNow;
+  if (card === 'dolphin') return text.noSwimmer;
+  if (card === 'boatMove') return text.noBoat;
+  return text.noDive;
+}
+
+export function buttonLabel(
+  view: PlayerView,
+  action: Action,
+  name: NameOf,
+  { canDefend, canPlay }: { canDefend: boolean; canPlay: boolean },
+): string {
+  if (action.type === 'chooseBoarders') {
+    const owners = action.explorers.map((id) =>
+      name(view.explorers.find((e) => e.id === id)!.owner),
+    );
+    return t.game.boarders(owners.join('、'));
+  }
+  if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
+  if (action.type === 'skipPlay' && !canPlay) return t.game.buttons.carryOn;
+  return t.game.buttons[action.type as keyof typeof t.game.buttons];
+}
+
+export function promptText(view: PlayerView, actions: readonly Action[]): string {
+  const text = t.game.prompts;
+  const { phase } = view;
+  if (phase.kind === 'over') return '';
+  if (phase.kind === 'placeExplorers') {
+    const total = view.unplaced.reduce((sum, entry) => sum + entry.values.length, 0);
+    return text.placeExplorers(total);
+  }
+  if (phase.kind === 'placeBoats') return text.placeBoats;
+  const has = (type: Action['type']) => actions.some((a) => a.type === type);
+  switch (phase.step) {
+    case 'creature':
+      return has('creatureRandom')
+        ? text.creatureNature
+        : text.creature(t.game.creatures[phase.die]);
+    case 'defend':
+      return (has('defend') ? text.defend : text.defendNoTile)(t.game.creatures[phase.die]);
+    case 'sink':
+      return has('sinkRandom') ? text.sinkNature : text.sink;
+    case 'play':
+      return actions.length > 1 ? text.play : text.playNothing;
+    default:
+      return text[phase.step];
+  }
+}

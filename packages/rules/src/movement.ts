@@ -1,5 +1,5 @@
 /** 回合中的移動：人物、船，以及移動途中遇到的生物。 */
-import { SAFE_ISLES, hexKey, isCell, neighbors, type CellKey } from './board';
+import { isCell, isleOf, neighbors, type CellKey } from './board';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import type {
   Action,
@@ -16,9 +16,6 @@ type MoveExplorer = Extract<Action, { type: 'moveExplorer' }>;
 type MoveBoat = Extract<Action, { type: 'moveBoat' }>;
 
 const BOAT_CAPACITY = 3;
-
-/** 安全島旁可以上岸的格子 */
-const LANDINGS: ReadonlySet<CellKey> = new Set(SAFE_ISLES.flat().map(hexKey));
 
 const adjacent = (from: CellKey, to: CellKey): boolean => neighbors(from).includes(to);
 
@@ -67,7 +64,7 @@ function destinationProblem(
       return crewOf(state, boat.id).length < BOAT_CAPACITY ? null : 'boat-full';
     }
     case 'safe':
-      return from.kind !== 'tile' && LANDINGS.has(here) ? null : 'not-landing';
+      return from.kind !== 'tile' && isleOf(here) !== undefined ? null : 'not-landing';
     default:
       return 'unknown-cell';
   }
@@ -136,11 +133,12 @@ export function moveExplorer(
 
   if (to.kind === 'sea') {
     effects.swim(id, to.cell);
+  } else if (to.kind === 'safe') {
+    const isle = isleOf(cellOf(state, from)!)!;
+    effects.put(id, { kind: 'safe', isle });
+    effects.events.push({ type: 'explorerRescued', cause: 'move', explorerId: id, isle });
   } else {
     effects.put(id, to);
-    if (to.kind === 'safe') {
-      effects.events.push({ type: 'explorerRescued', cause: 'move', explorerId: id });
-    }
     if (to.kind === 'boat') {
       // MOVE-17、MOVE-18：上到海蛇或鯨魚旁的空船，立刻受攻擊
       const boat = boatOf(effects.state(), to.boat)!;
@@ -188,30 +186,43 @@ export function endMove(state: GameState, phase: TurnPhase): ActionResult {
   };
 }
 
+/** 一個人物現在合法的單步移動 */
+export function explorerMoves(state: GameState, phase: TurnPhase, id: number): MoveExplorer[] {
+  const mover = state.explorers[id];
+  const here = mover && cellOf(state, mover.at);
+  if (here === undefined) return [];
+  const destinations: Destination[] = [
+    ...[here, ...neighbors(here)].flatMap((cell): Destination[] => [
+      { kind: 'tile', cell },
+      { kind: 'sea', cell },
+    ]),
+    ...state.boats.map((boat): Destination => ({ kind: 'boat', boat: boat.id })),
+    { kind: 'safe' },
+  ];
+  return destinations
+    .map((to): MoveExplorer => ({
+      type: 'moveExplorer',
+      player: phase.player,
+      explorer: id,
+      to,
+    }))
+    .filter((action) => explorerProblem(state, phase, action) === null);
+}
+
+/** 一艘船現在合法的單步移動 */
+export function boatMoves(state: GameState, phase: TurnPhase, id: number): MoveBoat[] {
+  const boat = boatOf(state, id);
+  if (!boat) return [];
+  return neighbors(boat.cell)
+    .map((cell): MoveBoat => ({ type: 'moveBoat', player: phase.player, boat: id, cell }))
+    .filter((action) => boatProblem(state, action) === null);
+}
+
 /** 移動步驟目前所有合法的動作；判斷和套用動作用同一套規則 */
 export function moveActions(state: GameState, phase: TurnPhase): Action[] {
-  const { player } = phase;
-  const toBoats = state.boats.map((boat): Destination => ({ kind: 'boat', boat: boat.id }));
-  const explorers = state.explorers.flatMap(({ id, at }) => {
-    const here = cellOf(state, at);
-    if (here === undefined) return [];
-    const cells = [here, ...neighbors(here)];
-    const destinations: Destination[] = [
-      ...cells.flatMap((cell): Destination[] => [
-        { kind: 'tile', cell },
-        { kind: 'sea', cell },
-      ]),
-      ...toBoats,
-      { kind: 'safe' },
-    ];
-    return destinations
-      .map((to): MoveExplorer => ({ type: 'moveExplorer', player, explorer: id, to }))
-      .filter((action) => explorerProblem(state, phase, action) === null);
-  });
-  const boats = state.boats.flatMap((boat) =>
-    neighbors(boat.cell)
-      .map((cell): MoveBoat => ({ type: 'moveBoat', player, boat: boat.id, cell }))
-      .filter((action) => boatProblem(state, action) === null),
-  );
-  return [...explorers, ...boats, { type: 'endMove', player }];
+  return [
+    ...state.explorers.flatMap(({ id }) => explorerMoves(state, phase, id)),
+    ...state.boats.flatMap(({ id }) => boatMoves(state, phase, id)),
+    { type: 'endMove', player: phase.player },
+  ];
 }

@@ -14,13 +14,22 @@
 |---|---|---|
 | 開發伺服器 | `make dev` | `pnpm install && pnpm dev` |
 | 完整檢查（提交前必跑） | `make check` | `pnpm check` |
+| 正式版預覽（試斷網，埠 4173） | `make preview` | `pnpm --filter @sti/web build && pnpm --filter @sti/web preview` |
 
 `check` 依序跑 format、lint、型別檢查、測試、build。
+
+| 沙盒工具（省時間和 token） | 用途 |
+|---|---|
+| `node tools/quiet-check.mjs` | 和 `pnpm check` 同樣的步驟，每步只印一行，失敗才印細節 |
+| `node tools/ui-check/run.mjs [情境…]` | 固定局面在五個驗收尺寸走一段操作，每個尺寸一行，截圖拼成一張總覽圖 |
+
+`ui-check` 用沙盒已裝好的 playwright（不是專案依賴，CI 不跑）。
 
 ## 結構
 
 - `apps/web/`：前端（Vite、React HUD、three.js 場景）
 - `packages/rules/`：規則引擎（不依賴任何執行期套件）
+- `packages/room/`：房間與電腦對手。和引擎一樣不碰畫面、網路、時間和 `Math.random`；電腦只拿它座位的畫面資料和合法動作
 - `docs/adr/`：重大且不易逆轉的決策
 - `docs/runbooks/`：可重複的操作步驟
 - `.claude/skills/papercraft/`：引入並固定版本的美術方法（見其 `VENDORED.md`）
@@ -66,6 +75,13 @@
 ## 驗證與回報
 
 - 只有實際跑過並看到結果的檢查才能說通過。
+- 驗證要分層，花費配合風險：
+  - 規則、流程、隱藏資訊用 Vitest（含隨機整局），不靠在瀏覽器打整局。
+  - 改畫面時跑 `ui-check` 相關的情境；新的互動就加一個情境或固定局面，不寫一次性腳本。
+  - 先看文字結果，總覽圖看一次；有疑問才開單張截圖。
+  - 瀏覽器整局對局只在里程碑驗收前，或改到整局流程又沒有別的方法驗證時跑，一次一個尺寸。
+  - 長時間的指令直接等它結束，不反覆輪詢。
+  - `ui-check` 降低了繪圖頻率，不能用來判斷幀率或動畫順不順。
 - 分開回報：沙盒已驗證／需要擁有者在真機測／未測。「改好了」不等於「測過了」。
 - 修 bug 要加回歸測試；不為了讓 CI 變綠而放寬正確的斷言。
 - 不清楚的規則先暫訂並標記，平衡測試後再評估。

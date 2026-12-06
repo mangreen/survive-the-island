@@ -11,7 +11,7 @@ const FAR = '8,0';
 const FAR2 = '10,0';
 
 const inSea = (cell: string): ExplorerAt => ({ kind: 'sea', cell });
-const safe: ExplorerAt = { kind: 'safe' };
+const safe: ExplorerAt = { kind: 'safe', isle: 0 };
 const tiles: Record<string, Tile> = { [LAND]: { terrain: 'beach', back: 'dolphin' } };
 const go: Action = { type: 'creatureRandom', player: 0 };
 

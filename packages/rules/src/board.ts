@@ -76,6 +76,13 @@ export const SAFE_ISLES: readonly (readonly [Hex, Hex])[] = (
   { c: 10 * sx, r: 4 * sz },
 ]);
 
+const LANDING_ISLE: ReadonlyMap<CellKey, number> = new Map(
+  SAFE_ISLES.flatMap((pair, isle) => pair.map((hex) => [hexKey(hex), isle] as const)),
+);
+
+/** 這一格能上哪座安全島；不是上岸格回傳 undefined */
+export const isleOf = (cell: CellKey): number | undefined => LANDING_ISLE.get(cell);
+
 /** 開局的 5 隻海蛇位置 */
 export const SERPENT_STARTS: readonly Hex[] = [
   { c: -9, r: -5 },

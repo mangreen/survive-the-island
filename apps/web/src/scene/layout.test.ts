@@ -1,0 +1,151 @@
+import { applyAction, createGame, createRandom, viewFor } from '@sti/rules';
+import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
+import { describe, expect, it } from 'vitest';
+import { toWorld } from '../board/atlantis';
+import { demoLayout } from './demoLayout';
+import { arrange, jitter, shareCell, shareTile, type BoardLayout } from './layout';
+import { CAMPS, CAMP_RADIUS, CELLS, HEX_RADIUS, hexKey } from '../board/atlantis';
+import { cellAtPoint, isleAtPoint } from './layout';
+import { viewLayout } from './viewLayout';
+
+const HEIGHTS = { tileTop: { beach: 0.2, forest: 0.3, mountain: 0.4 }, isleTop: 0.1 };
+
+const EMPTY: BoardLayout = {
+  tiles: [],
+  explorers: [],
+  boats: [],
+  serpents: [],
+  sharks: [],
+  whales: [],
+};
+
+const spotKey = ({ x, z }: { x: number; z: number }) => `${x.toFixed(3)} ${z.toFixed(3)}`;
+
+describe('arrange', () => {
+  it('同一格的東西不會放在同一點', () => {
+    for (const share of [shareCell, shareTile]) {
+      for (let count = 2; count <= 12; count++) {
+        const spots = Array.from({ length: count }, (_, i) => share(i, count));
+        expect(new Set(spots.map((s) => spotKey({ x: s.dx, z: s.dz }))).size).toBe(count);
+        // 不能跑到隔壁格
+        for (const s of spots) expect(Math.hypot(s.dx, s.dz)).toBeLessThan(0.9);
+      }
+    }
+  });
+
+  it('單獨一個海上棋子放在格子正中間', () => {
+    const hex = { c: 3, r: 1 };
+    const [piece] = arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS);
+    expect(spotKey(piece!)).toBe(spotKey(toWorld(hex)));
+  });
+
+  it('坐船的人跟著船起伏，三個座位分開', () => {
+    const hex = { c: 2, r: 2 };
+    const rider = { hex, player: 0, onTile: false, boat: 0 };
+    const pieces = arrange({ ...EMPTY, boats: [hex], explorers: [rider, rider, rider] }, HEIGHTS);
+    const boat = pieces.find((p) => p.kind === 'boat')!;
+    const riders = pieces.filter((p) => p.kind === 'explorer');
+    expect(riders.map((p) => p.bob)).toEqual([boat.bob, boat.bob, boat.bob]);
+    expect(new Set(riders.map(spotKey)).size).toBe(3);
+  });
+
+  it('別格有變動時，沒動的棋子位置和轉向不變', () => {
+    const layout = demoLayout('full', 4);
+    const before = arrange(layout, HEIGHTS);
+    const after = arrange({ ...layout, whales: layout.whales.slice(1) }, HEIGHTS);
+    const gone = toWorld(layout.whales[0]!);
+    const untouched = before.filter((p) => Math.hypot(p.x - gone.x, p.z - gone.z) > 1);
+    expect(untouched.length).toBeGreaterThan(50);
+    for (const piece of untouched) expect(after).toContainEqual(piece);
+  });
+
+  it('jitter 固定且落在 0 到 1', () => {
+    expect(jitter('a')).toBe(jitter('a'));
+    for (const text of ['', 'a', 'boat 1,2 0']) {
+      expect(jitter(text)).toBeGreaterThanOrEqual(0);
+      expect(jitter(text)).toBeLessThan(1);
+    }
+  });
+});
+
+describe('安全島營地', () => {
+  const near = (piece: { x: number; z: number }, isle: number) =>
+    Math.hypot(piece.x - CAMPS[isle]!.x, piece.z - CAMPS[isle]!.z);
+  const rescued = (isle: number, players: number[]) => players.map((player) => ({ player, isle }));
+
+  // 回歸：曾經用紙色決定放哪座島，右下上岸的人出現在左上
+  it.each([0, 1, 2, 3])('在 %i 號島上岸的人只出現在那座島，和紙色無關', (isle) => {
+    const pieces = arrange({ ...EMPTY, rescued: rescued(isle, [0, 1, 2, 3, 4, 5]) }, HEIGHTS);
+    const people = pieces.filter((p) => p.kind === 'explorer');
+    expect(people).toHaveLength(6);
+    for (const person of people) {
+      expect(near(person, isle)).toBeLessThan(CAMP_RADIUS + 0.3);
+      expect(person).toMatchObject({ habitat: 'camp' });
+    }
+  });
+
+  it('營地和任何棋盤格（含碼頭）都不重疊', () => {
+    for (const camp of CAMPS) {
+      for (const hex of CELLS) {
+        const cell = toWorld(hex);
+        expect(Math.hypot(cell.x - camp.x, cell.z - camp.z), `${hexKey(hex)}`).toBeGreaterThan(
+          HEX_RADIUS + CAMP_RADIUS * 0.9,
+        );
+      }
+    }
+  });
+
+  it('坐滿 40 人也各有位置，而且不擋到上岸格', () => {
+    const crowd = Array.from({ length: 40 }, (_, i) => i % 4);
+    const pieces = arrange({ ...EMPTY, rescued: rescued(3, crowd) }, HEIGHTS);
+    const people = pieces.filter((p) => p.kind === 'explorer');
+    expect(new Set(people.map(spotKey)).size).toBe(40);
+    for (const person of people) expect(cellAtPoint(person.x, person.z)).toBeNull();
+  });
+
+  it('同色連著坐', () => {
+    const pieces = arrange({ ...EMPTY, rescued: rescued(0, [2, 0, 2, 1, 0, 2]) }, HEIGHTS);
+    const order = pieces.flatMap((p) => (p.kind === 'explorer' ? [p.player] : []));
+    expect(order).toEqual([0, 0, 1, 2, 2, 2]);
+  });
+
+  it('有人的島才生火', () => {
+    const flames = (layout: BoardLayout) =>
+      arrange(layout, HEIGHTS).filter((p) => p.kind === 'flame');
+    expect(flames(EMPTY)).toEqual([]);
+    expect(flames({ ...EMPTY, rescued: rescued(2, [0]) })).toHaveLength(1);
+  });
+
+  it('點營地認得出是哪座島；點棋盤格不算', () => {
+    CAMPS.forEach((camp, isle) => {
+      expect(isleAtPoint(camp.x, camp.z)).toBe(isle);
+      expect(cellAtPoint(camp.x, camp.z)).toBeNull();
+    });
+    expect(isleAtPoint(0, 0)).toBeNull();
+  });
+});
+
+describe('viewLayout', () => {
+  it.each(PLAYER_COUNTS)('%i 人整局的每一步：離場以外的人物和所有棋子都畫得出來', (players) => {
+    let state = createGame(settings(players), [players, 4, 4, 4]);
+    const random = createRandom([players, 9, 9, 9]);
+    while (state.phase.kind !== 'over') {
+      const result = applyAction(state, escapingAction(state, random));
+      if (!result.ok) throw new Error(result.reason);
+      state = result.state;
+      const view = viewFor(state, 0);
+      const pieces = arrange(viewLayout(view), HEIGHTS);
+      const count = (kind: string) => pieces.filter((p) => p.kind === kind).length;
+      expect(count('explorer')).toBe(view.explorers.filter((e) => e.at.kind !== 'lost').length);
+      for (const { at } of view.explorers) {
+        if (at.kind === 'safe') expect(pieces.some((p) => p.kind === 'flame')).toBe(true);
+      }
+      expect([count('boat'), count('serpent'), count('shark'), count('whale')]).toEqual([
+        view.boats.length,
+        view.serpents.length,
+        view.sharks.length,
+        view.whales.length,
+      ]);
+    }
+  });
+});

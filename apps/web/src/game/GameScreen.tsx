@@ -1,0 +1,553 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { colorsOf } from '@sti/rules';
+import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
+import { t } from '../i18n';
+import { edgeStyle } from './edge';
+import { Stage } from '../scene/Stage';
+import type { BoardScene } from '../scene/boardScene';
+import { NO_MARKS, type Marks } from '../scene/marks';
+import { viewLayout } from '../scene/viewLayout';
+import { ActionPanel, SubjectButton } from './ActionPanel';
+import { CellMenu, Dock } from './BoardMenus';
+import { HandRow } from './HandRow';
+import { logItems, type LogItem } from './log';
+import {
+  NOTHING,
+  cancelSelection,
+  boardChoices,
+  tapCell,
+  type Board,
+  type Selection,
+  type Subject,
+} from './choices';
+import { playerToAct, spaced, statusText, type NameOf } from './describe';
+import { DiceRoll } from './DiceRoll';
+import { LogList, NewsToast } from './EventLog';
+import { PanelTabs, type PanelTab } from './PanelTabs';
+import { tieBreak } from './result';
+import { StepBadges } from './StepBadges';
+import { SubjectNumbers } from './SubjectNumbers';
+import { TargetNumbers } from './TargetNumbers';
+import { subjectTint } from './tint';
+import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from './labels';
+import type { Session } from './session';
+import {
+  SHOW_TIMES,
+  attackTimes,
+  dieTimes,
+  repelTimes,
+  showFor,
+  surfaceTimes,
+  tripTimes,
+  volcanoTimes,
+  whirlpoolTimes,
+  type Show,
+} from './shows';
+import { useShow } from './useShow';
+
+const ignoreStats = () => {};
+/** 棋盤下緣留給決定按鈕的高度（CSS px） */
+const DOCK_HEIGHT = 60;
+
+/** 棋盤上要亮起來的格子 */
+function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
+  const cells = (list: readonly (CellKey | null)[]) => [
+    ...new Set(list.filter((cell): cell is CellKey => cell !== null)),
+  ];
+  const { phase } = view;
+  // 防禦和上船的詢問要指出是哪一格
+  let asking: CellKey | null = null;
+  if (phase.kind === 'turn' && phase.step === 'defend') asking = phase.cell;
+  if (phase.kind === 'turn' && phase.step === 'board') {
+    asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
+  }
+  const picked = board.pending.length > 0 ? selection.target : null;
+  return {
+    subjects: board.selected ? [] : cells(board.subjects.map((s) => s.cell)),
+    targets: cells(board.targets),
+    selected: board.selected?.cell ?? null,
+    focus: picked ?? asking,
+  };
+}
+
+function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
+  const text = t.game;
+  const acting = playerToAct(view);
+  return (
+    <ul className="players" aria-label={text.players}>
+      {view.handCounts.map((cards, player: PlayerId) => {
+        const colors = colorsOf(view.settings, player);
+        const mine = view.explorers.filter((e) => e.owner === player);
+        const waiting = colors.reduce((sum, color) => sum + (view.unplacedCounts[color] ?? 0), 0);
+        return (
+          <li
+            key={player}
+            className="edge"
+            style={edgeStyle(colors)}
+            aria-current={acting === player ? 'true' : undefined}
+          >
+            <strong>{name(player)}</strong>
+            <span>
+              {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
+              {waiting > 0
+                ? text.waiting(waiting)
+                : `${text.rescued(mine.filter((e) => e.at.kind === 'safe').length)}・${text.hand(cards)}`}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+interface Props {
+  readonly session: Session;
+  readonly onLeave: () => void;
+  /** 用同樣的設定開新的一局 */
+  readonly onRestart: () => void;
+}
+
+export function GameScreen({ session, onLeave, onRestart }: Props) {
+  const text = t.game;
+  const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+  );
+  const [scene, setScene] = useState<BoardScene | null>(null);
+  const [failed, setFailed] = useState(false);
+  const onError = useCallback(() => setFailed(true), []);
+  // 電腦依座位順序編號，跳過自己：真人不一定坐第一位
+  const name: NameOf = (player) =>
+    player === view.you ? text.you : text.computer(player < view.you ? player + 1 : player);
+  const inline = spaced(name);
+  // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
+  const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
+
+  const items = logItems(history, {
+    name,
+    ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
+    creaturesSteered: view.settings.creatures === 'player',
+  });
+  const news = items
+    .filter((item): item is LogItem & { kind: 'news' } => item.kind === 'news')
+    .at(-1);
+
+  // 選擇只對當下這一步有效，盤面一變就作廢
+  const [held, setHeld] = useState<{ step: number; selection: Selection }>({
+    step,
+    selection: NOTHING,
+  });
+  const selection = held.step === step ? held.selection : NOTHING;
+  const [asked, setAsked] = useState<{
+    step: number;
+    place: CellKey;
+    subjects: readonly Subject[];
+  } | null>(null);
+  const chooser = asked?.step === step ? asked : null;
+  const board = boardChoices(view, actions, selection, routes);
+  const select = (next: Selection) => {
+    setAsked(null);
+    setHeld({ step, selection: next });
+  };
+  const submit = (...steps: readonly Action[]) => {
+    setAsked(null);
+    session.submit(...steps);
+  };
+
+  const [tab, setTab] = useState<PanelTab>('act');
+
+  // 場景只註冊一次點擊處理，裡面永遠呼叫最新的版本
+  const tap = useRef<(cell: CellKey) => void>(() => {});
+  useEffect(() => {
+    tap.current = (cell) => {
+      if (busy || actions.length === 0) return;
+      const result = tapCell(board, selection, cell);
+      // 在棋盤上操作就回到行動頁，才看得到可以做什麼
+      setTab('act');
+      if (result.kind === 'submit') submit(...result.move.steps);
+      else if (result.kind === 'select') select(result.selection);
+      else setAsked({ step, place: cell, subjects: result.subjects });
+    };
+  });
+  useEffect(() => scene?.reserveBottom(DOCK_HEIGHT), [scene]);
+  useEffect(() => {
+    scene?.onCellTap((cell) => tap.current(cell));
+    return () => scene?.onCellTap(null);
+  }, [scene]);
+
+  const open = !busy && actions.length > 0;
+  const marks = open ? marksFor(view, board, selection) : NO_MARKS;
+  const marksKey = JSON.stringify(marks);
+
+  // 大場面要在重排盤面之前開始，才拍得到被捲走的棋子
+  const played = useRef(0);
+  useEffect(() => {
+    if (!scene || !show || played.current === step) return;
+    played.current = step;
+    if (show.kind === 'dolphin') {
+      const { explorer, color, path } = show;
+      scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
+    } else if (show.kind === 'whirlpool') {
+      scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
+    } else if (show.kind === 'volcano') {
+      scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
+    } else if (show.kind === 'attack') {
+      const times = attackTimes(showFast, show.path.length > 1, show.creature);
+      scene.playAttack({ ...show, times });
+    } else if (show.kind === 'repel') {
+      scene.playRepel({ ...show, times: repelTimes(showFast) });
+    } else if (show.kind === 'surface') {
+      scene.playSurface({ ...show, times: surfaceTimes(showFast, show.creature) });
+    } else if (show.kind === 'travel') {
+      scene.playTravel({
+        trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),
+      });
+    }
+  }, [scene, show, showFast, step]);
+
+  // 只有被選到的東西做提示動作：選中的棋子，或正要沉掉的板塊
+  const acting: string[] = [];
+  if (open && board.selected && board.selected.kind !== 'cell') acting.push(board.selected.key);
+  if (open && selection.target && board.pending.some((m) => m.action.type === 'sinkTile')) {
+    acting.push(`tile:${selection.target}`);
+  }
+  const actingKey = acting.join(' ');
+
+  // 打海豚牌選到人物，海豚就先浮出來打招呼
+  const friend =
+    open && selection.tool === 'dolphin' && board.selected?.kind === 'explorer'
+      ? board.selected.id
+      : null;
+  useEffect(() => {
+    scene?.peekDolphin(friend);
+  }, [scene, friend]);
+
+  // 只有盤面改變才重排棋子；暫停之類的操作不重建
+  const layout = JSON.stringify(viewLayout(view));
+  const shown = useRef<{ scene: BoardScene; layout: string } | null>(null);
+  useEffect(() => {
+    if (!scene || (shown.current?.scene === scene && shown.current.layout === layout)) return;
+    scene.showLayout(viewLayout(view));
+    shown.current = { scene, layout };
+  }, [scene, layout, view]);
+  // 提示框的高度跟著板塊走，所以盤面重排後也要重畫
+  useEffect(() => {
+    scene?.showMarks(JSON.parse(marksKey) as Marks);
+  }, [scene, marksKey, layout]);
+  useEffect(() => {
+    scene?.perform(actingKey ? actingKey.split(' ') : []);
+  }, [scene, actingKey]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAsked(null);
+      setHeld((current) => ({ ...current, selection: NOTHING }));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const target = board.pending.length > 0 ? selection.target : null;
+  // 目標格上還有別的可選棋子時，讓玩家能改選它
+  const others = board.subjects.filter((s) => s.cell === target && s.key !== board.selected?.key);
+  const choose = (subject: Subject) =>
+    select({ tool: selection.tool, subject: subject.key, target: null });
+
+  // 看不出差別的上船組合只列一個
+  const dockButtons = new Map(
+    board.buttons.map((action) => [
+      buttonLabel(view, action, name, {
+        canDefend: actions.some((a) => a.type === 'defend'),
+        canPlay: board.tools.length > 0,
+      }),
+      action,
+    ]),
+  );
+  // 被問到的事情要在按鈕旁邊說清楚，不能只寫在側欄
+  const urgent =
+    view.phase.kind === 'turn' && (view.phase.step === 'defend' || view.phase.step === 'board');
+  const picking = board.selected !== null && board.selected.kind !== 'cell';
+  const backOut = cancelSelection(board, selection);
+
+  // 有決定要按時，說明和按鈕放在同一張卡片；開始點棋盤後收起說明，讓出視野
+  const deciding = open && dockButtons.size > 0;
+  const chosenTool = board.tools.find((tool) => tool === selection.tool) ?? null;
+  const cardMessage =
+    deciding && !picking && !target
+      ? chosenTool
+        ? text.cardChosen(text.cards[chosenTool].label, text.cards[chosenTool].effect)
+        : promptText(view, actions)
+      : null;
+  const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
+
+  // 重玩要再確認一次；確認期間電腦先停下
+  const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
+  const askRestart = () => {
+    if (view.phase.kind === 'over') return onRestart();
+    if (confirming) return;
+    setConfirming({ wasPaused: paused });
+    session.setPaused(true);
+  };
+  const keepPlaying = () => {
+    session.setPaused(confirming?.wasPaused ?? false);
+    setConfirming(null);
+  };
+
+  // 結果卡可以先收起來看盤面（火山就在底下）
+  const [peeking, setPeeking] = useState(false);
+
+  function bannerFor(shown: Show): string | null {
+    const shows = text.show;
+    switch (shown.kind) {
+      case 'die':
+      case 'travel':
+        return null;
+      case 'attack': {
+        const { creature, wrecked, eaten } = shown;
+        if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
+        return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
+      }
+      case 'repel':
+        return shows.repel(text.creatures[shown.creature]);
+      case 'surface':
+        return shows.surface(inline(shown.player), text.creatures[shown.creature]);
+      default:
+        return shows[shown.kind](inline(shown.player));
+    }
+  }
+
+  const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
+  const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
+  const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
+  const banner = show && busy ? bannerFor(show) : null;
+  const rolling = busy && show?.kind === 'die';
+  const header = (
+    <header className="turn-status">
+      <h1 role="status">
+        {rolling ? text.status.roll(name(show.player)) : (banner ?? statusText(view, name))}
+      </h1>
+      <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
+      <PanelTabs tab={tab} waiting={tab !== 'act' && open} onChange={setTab} />
+    </header>
+  );
+
+  return (
+    <main className="game">
+      <section className="stage">
+        <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
+        {failed && <p className="stage-error">{t.prototype.webglError}</p>}
+        {show?.kind === 'die' && (
+          <DiceRoll
+            key={step}
+            roller={inline(show.player)}
+            die={show.die}
+            wasted={show.wasted}
+            rolling={busy}
+            rollMs={dieTimes(showFast).roll}
+            holdMs={dieTimes(showFast).hold}
+          />
+        )}
+        {banner && (
+          <div className="show-banner">
+            <p>{banner}</p>
+          </div>
+        )}
+        {!confirming && (!over || peeking) && (
+          <NewsToast
+            news={news}
+            // 演出中不先講結果；玩家正在點棋盤時也收起來
+            // 紀錄頁開著時不重複寫一次
+            quiet={busy || tab === 'log' || selection.subject !== null || chooser !== null}
+          />
+        )}
+        {open && scene && chooser && (
+          <CellMenu scene={scene} place={chooser.place} title={text.chooser}>
+            {chooser.subjects.map((subject) => (
+              <SubjectButton
+                key={subject.key}
+                view={view}
+                subject={subject}
+                all={board.subjects}
+                brief={samePlace(view, chooser.subjects)}
+                pressed={false}
+                onClick={() => choose(subject)}
+              />
+            ))}
+            <button type="button" onClick={() => setAsked(null)}>
+              {text.close}
+            </button>
+          </CellMenu>
+        )}
+        {open && scene && !chooser && target && (
+          <CellMenu scene={scene} place={target} title={text.menuTitle}>
+            {board.pending.map(({ action, steps }, i) => (
+              <button key={i} type="button" className="primary" onClick={() => submit(...steps)}>
+                {confirmLabel(action, board.costs.size > 0 ? steps.length : null)}
+              </button>
+            ))}
+            {others.map((subject) => (
+              <SubjectButton
+                key={subject.key}
+                view={view}
+                subject={subject}
+                all={board.subjects}
+                prefix={text.switchTo}
+                brief={samePlace(view, [board.selected!, ...others])}
+                pressed={false}
+                onClick={() => choose(subject)}
+              />
+            ))}
+            <button type="button" onClick={() => select({ ...selection, target: null })}>
+              {text.close}
+            </button>
+          </CellMenu>
+        )}
+        {open && scene && !chooser && !board.selected && (
+          <SubjectNumbers
+            scene={scene}
+            subjects={board.subjects.flatMap((subject) => {
+              const color = subjectTint(view, subject);
+              return subject.cell === null || color === null || subject.kind === 'value'
+                ? []
+                : [
+                    {
+                      key: subject.key,
+                      cell: subject.cell,
+                      number: subjectNumber(board.subjects, subject),
+                      color,
+                      person: subject.kind === 'explorer',
+                    },
+                  ];
+            })}
+          />
+        )}
+        {open && scene && !chooser && (
+          <TargetNumbers
+            scene={scene}
+            targets={board.selected && board.targets.length > 1 ? board.targets : []}
+            current={selection.target}
+          />
+        )}
+        {open && scene && !chooser && <StepBadges scene={scene} costs={board.costs} />}
+        {open && (deciding || (picking && !target)) && (
+          <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
+            {playing &&
+              board.tools.map((tool) => (
+                <button
+                  key={tool}
+                  type="button"
+                  className="card"
+                  aria-pressed={chosenTool === tool}
+                  onClick={() => select({ ...NOTHING, tool: chosenTool === tool ? null : tool })}
+                >
+                  {text.cards[tool].label}
+                </button>
+              ))}
+            {[...dockButtons].map(([label, action]) => (
+              <button key={label} type="button" className="primary" onClick={() => submit(action)}>
+                {label}
+              </button>
+            ))}
+            {picking && !target && backOut && (
+              <button type="button" onClick={() => select(backOut)}>
+                {text.cancel}
+              </button>
+            )}
+          </Dock>
+        )}
+        {confirming && (
+          <div className="result confirm" role="alertdialog" aria-label={text.restartAsk}>
+            <h2>{text.restartAsk}</h2>
+            <p>{text.restartHelp}</p>
+            <button type="button" className="primary" onClick={onRestart}>
+              {text.restartYes}
+            </button>
+            <button type="button" onClick={keepPlaying}>
+              {text.restartNo}
+            </button>
+          </div>
+        )}
+        {over && !confirming && peeking && (
+          <div className="dock">
+            <div className="dock-row">
+              <button type="button" className="primary" onClick={() => setPeeking(false)}>
+                {text.showResult}
+              </button>
+            </div>
+          </div>
+        )}
+        {over && !confirming && !peeking && (
+          <div className="result">
+            {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
+            <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
+            {tie.kind !== 'none' && <p>{text.tie[tie.kind]}</p>}
+            <ol>
+              {over.standings.map((s) => (
+                <li key={s.player}>
+                  {tie.kind === 'turns' && tie.compared.has(s.player)
+                    ? text.standingTurns(name(s.player), s.score, s.rescued, s.turns)
+                    : text.standing(name(s.player), s.score, s.rescued)}
+                </li>
+              ))}
+            </ol>
+            <button type="button" onClick={() => setPeeking(true)}>
+              {text.showBoard}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {tab === 'log' ? (
+        <section className="actions" aria-label={text.actions}>
+          {header}
+          <LogList items={items} name={name} />
+        </section>
+      ) : open ? (
+        <ActionPanel
+          header={header}
+          showPrompt={cardMessage === null}
+          view={view}
+          actions={actions}
+          board={board}
+          selection={selection}
+          onSelect={select}
+        />
+      ) : (
+        <section className="actions" aria-label={text.actions}>
+          {header}
+          <p className="prompt">
+            {rolling
+              ? text.show.watchingDie
+              : busy
+                ? text.show.watching
+                : over
+                  ? text.overHint
+                  : text.waitingFor(inline(playerToAct(view)!))}
+          </p>
+          <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
+        </section>
+      )}
+
+      <PlayerList view={view} name={name} />
+
+      <nav className="controls">
+        <button type="button" aria-pressed={paused} onClick={() => session.setPaused(!paused)}>
+          {paused ? text.resume : text.pause}
+        </button>
+        <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
+          {text.fast}
+        </button>
+        <button type="button" onClick={() => scene?.resetView()}>
+          {text.resetView}
+        </button>
+        <button type="button" onClick={askRestart}>
+          {text.restart}
+        </button>
+        <button type="button" onClick={onLeave}>
+          {text.leave}
+        </button>
+      </nav>
+    </main>
+  );
+}

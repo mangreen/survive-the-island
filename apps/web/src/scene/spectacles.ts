@@ -1,0 +1,1100 @@
+/** 翻出板塊時的大場面：大漩渦把東西捲走、火山從海中隆起噴發。 */
+import * as THREE from 'three';
+import {
+  VOLCANO_HEIGHT,
+  foamRing,
+  lavaPlume,
+  lavaRock,
+  plank,
+  smokePuff,
+  starBurst,
+  volcano,
+  whirlpoolRings,
+} from '../paper/spectacle';
+import { PALETTE } from '../paper/palette';
+import {
+  SERPENT_REST_CURL,
+  SERPENT_SIZE,
+  SHARK_REST,
+  WHALE_REST,
+  serpent,
+  shark,
+  sharkFin,
+  whale,
+  whaleCruise,
+} from '../paper/seaBodies';
+import {
+  along,
+  arc,
+  clashPose,
+  easeInOut,
+  ejecta,
+  swirl,
+  travelPose,
+  type TravelTimes,
+  volcanoPose,
+  whirlpoolPose,
+  type ClashTimes,
+  type VolcanoTimes,
+  type WhirlpoolTimes,
+} from './motions';
+
+/** 盤面重排前拍下來的東西，演出時由這裡接手 */
+export interface Ghost {
+  /** explorer:3、boat:1、creature:shark:0、tile:格子 */
+  readonly key: string;
+  readonly geometry: THREE.BufferGeometry;
+  readonly base: THREE.Matrix4;
+  readonly isTile: boolean;
+}
+
+interface Center {
+  readonly x: number;
+  readonly z: number;
+}
+
+interface Act {
+  readonly group: THREE.Group;
+  /** 回傳 false 表示演完了，可以整組收掉 */
+  update(elapsed: number): boolean;
+}
+
+export type SeaCreature = 'serpent' | 'shark' | 'whale';
+
+/** 一個棋子走一趟：人跳、船航行、生物潛行 */
+export interface TravelPlan {
+  readonly key: string;
+  readonly role: 'explorer' | 'boat' | 'creature';
+  readonly creature?: SeaCreature;
+  /** 打出潛行板塊：潛下去再浮上來；沒有就是平常在海面游 */
+  readonly dive?: boolean;
+  /** 途中經過的格子中心 */
+  readonly via: readonly Center[];
+  readonly from: 'land' | 'sea' | 'boat' | 'safe';
+  readonly to: 'land' | 'sea' | 'boat' | 'safe';
+  /** 船載著一起走的人物（explorer:3） */
+  readonly riders: readonly string[];
+  readonly times: TravelTimes;
+}
+
+export const travelMillis = (plans: readonly TravelPlan[]) =>
+  Math.max(
+    0,
+    ...plans.map(({ times, via }) => times.lead + times.leg * (via.length + 1) + times.tail),
+  );
+
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+/** 讓 t 在 from 到 to 之間從 0 走到 1 */
+const span = (t: number, from: number, to: number) => clamp01((t - from) / (to - from));
+
+/** 鯊魚躍出後落水，整隻往下沉多深才完全看不見（鯊魚紙偶高約 1.9） */
+const SHARK_DEPTH = 2.6;
+/** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
+const WHALE_FLAP = 1;
+/** 鯨魚游動時全身前後晃的角度（15 度） */
+const WHALE_ROCK = (15 * Math.PI) / 180;
+/** 全身晃動的頻率（rad/s），比尾鰭拍動（4）快一點 */
+const WHALE_ROCK_SPEED = 4.8;
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** 船頭該朝的方向：取前後一小段的平均，轉角處才不會一下子甩過去 */
+function bowHeading(route: readonly Center[], progress: number) {
+  const spread = 0.04;
+  let sx = 0;
+  let sz = 0;
+  for (const p of [progress - spread, progress, progress + spread]) {
+    const { heading } = along(route, p);
+    sx += Math.cos(heading);
+    sz += Math.sin(heading);
+  }
+  return Math.atan2(sz, sx);
+}
+
+/** 鯊魚咬人的口數：開闔得快，每個被吃的人至少三口 */
+const bitesOf = (eaten: number) => Math.max(1, eaten) * 3;
+const BITES = [0, 0.2, 0.45, 0.62, 0.62, 0.45, 0.2, 0];
+const SPRAYS = [0.25, 0.6, 1, 1.3, 1.45, 1.35, 0.95, 0.55];
+const SERPENT_TONGUE = [0, 0, 0.6, 1, 0.5, 0, 0, 0.8, 1, 0.4, 0, 0];
+
+const TILE_DEPTH = 2.4;
+const ROCKS = 18;
+const PUFFS = 9;
+const VOLCANO_SIZE = 1.2;
+
+export function createSpectacles(material: THREE.Material, waterMaterial: THREE.Material) {
+  const group = new THREE.Group();
+  const whirl = whirlpoolRings();
+  const ripple = foamRing();
+  const cone = volcano();
+  const plume = lavaPlume();
+  const rock = lavaRock();
+  const puffs = [smokePuff(PALETTE.smoke), smokePuff(PALETTE.smokeLight)];
+  const plankShape = plank();
+  const star = starBurst();
+
+  const solid = (geometry: THREE.BufferGeometry, parent: THREE.Group) => {
+    // 帶水紋圈的生物：身體用紙、圈用 90% 不透明的水
+    const mesh = new THREE.Mesh(
+      geometry,
+      geometry.groups.length > 0 ? [material, waterMaterial] : material,
+    );
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  /** 水紋、漩渦的圈：整片都是水，不遮影子也不收影子 */
+  const liquid = (geometry: THREE.BufferGeometry, parent: THREE.Group) => {
+    const mesh = new THREE.Mesh(geometry, waterMaterial);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  /** 替身照原本的位置擺好，回傳每一格要怎麼動 */
+  function stand(ghosts: readonly Ghost[], parent: THREE.Group) {
+    return ghosts.map((ghost) => {
+      const mesh = solid(ghost.geometry, parent);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(ghost.base);
+      mesh.matrixWorldNeedsUpdate = true;
+      return { ...ghost, mesh, start: new THREE.Vector3().setFromMatrixPosition(ghost.base) };
+    });
+  }
+
+  const matrix = new THREE.Matrix4();
+  const step = new THREE.Matrix4();
+
+  /** 繞著自己的位置轉和縮放，再搬到 to */
+  function moveGhost(
+    ghost: ReturnType<typeof stand>[number],
+    to: { x: number; y: number; z: number },
+    turn: number,
+    tilt: number,
+    scale: number,
+  ) {
+    matrix.makeTranslation(to.x, to.y, to.z);
+    matrix.multiply(step.makeRotationY(turn));
+    matrix.multiply(step.makeRotationZ(tilt));
+    matrix.multiply(step.makeScale(scale, scale, scale));
+    matrix.multiply(step.makeTranslation(-ghost.start.x, -ghost.start.y, -ghost.start.z));
+    matrix.multiply(ghost.base);
+    ghost.mesh.matrix.copy(matrix);
+    ghost.mesh.matrixWorldNeedsUpdate = true;
+    ghost.mesh.visible = scale > 0;
+  }
+
+  function sinkTile(ghost: ReturnType<typeof stand>[number], progress: number, elapsed: number) {
+    const wobble = Math.sin(elapsed / 45) * 0.05 * (1 - progress);
+    const { x, y, z } = ghost.start;
+    moveGhost(ghost, { x, y: y - progress * TILE_DEPTH, z }, 0, wobble, progress >= 1 ? 0 : 1);
+  }
+
+  function whirlpoolAct(center: Center, ghosts: readonly Ghost[], times: WhirlpoolTimes): Act {
+    const own = new THREE.Group();
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const rings = whirl.rings.map((geometry) => liquid(geometry, sea));
+    const waves = [0, 1].map(() => liquid(ripple, sea));
+    const cast = stand(ghosts, own);
+    // 一個接一個被捲進去
+    const lag = cast.filter((g) => !g.isTile).map((_, i, all) => (i / all.length) * 0.3);
+    return {
+      group: own,
+      update(elapsed) {
+        const pose = whirlpoolPose(elapsed, times);
+        rings.forEach((ring, i) => {
+          ring.visible = pose.size > 0;
+          ring.scale.set(pose.size, 1, pose.size);
+          // 越裡面轉越快
+          ring.rotation.y = -pose.spin * (1 + i * 0.75);
+        });
+        waves.forEach((wave, i) => {
+          const t = pose.ripple * 1.35 - i * 0.35;
+          wave.visible = t > 0 && t < 1;
+          wave.scale.setScalar(0.5 + t * 3);
+          wave.position.y = 0.05;
+        });
+        let next = 0;
+        for (const ghost of cast) {
+          if (ghost.isTile) {
+            sinkTile(ghost, pose.tileDown, elapsed);
+            continue;
+          }
+          const delay = lag[next++]!;
+          const t = Math.min(1, Math.max(0, (pose.pull - delay) / (1 - 0.3)));
+          const at = swirl(ghost.start, center, pose.phase === 'calm' ? 1 : t);
+          moveGhost(ghost, at, -at.turn * 2, Math.sin(at.turn * 2) * 0.35, at.scale);
+        }
+        return pose.phase !== 'done';
+      },
+    };
+  }
+
+  function volcanoAct(center: Center, ghosts: readonly Ghost[], times: VolcanoTimes): Act {
+    const own = new THREE.Group();
+    const cast = stand(ghosts, own);
+    const mountain = new THREE.Group();
+    mountain.position.set(center.x, 0, center.z);
+    mountain.scale.setScalar(VOLCANO_SIZE);
+    own.add(mountain);
+    const body = solid(cone, mountain);
+    const fire = solid(plume, mountain);
+    const waves = [0, 1, 2].map(() => liquid(ripple, mountain));
+    const rocks = Array.from({ length: ROCKS }, () => solid(rock, mountain));
+    const smoke = Array.from({ length: PUFFS }, (_, i) => solid(puffs[i % 2]!, mountain));
+    return {
+      group: own,
+      update(elapsed) {
+        const pose = volcanoPose(elapsed, times);
+        for (const ghost of cast) {
+          sinkTile(ghost, pose.tileDown, elapsed);
+        }
+        const quake = Math.sin(elapsed / 28) * pose.shake;
+        body.position.set(quake, -(VOLCANO_HEIGHT + 0.3) * (1 - pose.risen), quake * 0.5);
+        body.visible = pose.phase !== 'sink';
+
+        waves.forEach((wave, i) => {
+          const t = ((elapsed - times.sink) / 900 - i * 0.33) % 1;
+          wave.visible = pose.phase === 'rise' && elapsed - times.sink > i * 300 && t > 0;
+          wave.scale.setScalar(1.5 + t * 1.9);
+          wave.position.y = 0.06;
+        });
+
+        const { burst } = pose;
+        const erupting = pose.phase === 'erupt';
+        const grow = Math.min(1, Math.max(0, burst / 280));
+        const settle = Math.min(
+          1,
+          Math.max(0, (burst - times.erupt * 0.72) / (times.erupt * 0.28)),
+        );
+        fire.visible = burst >= 0;
+        const flicker = erupting ? 1 + Math.sin(elapsed / 55) * 0.13 : 1;
+        // 噴發完留一小簇火舌在火山口
+        const tall = grow * (1.9 - settle * 1.4) * flicker;
+        const wide = grow * (1.45 - settle * 0.75);
+        fire.scale.set(wide, Math.max(0.001, tall), wide);
+        fire.rotation.y = elapsed / 400;
+        fire.position.set(quake, VOLCANO_HEIGHT + 0.05, quake * 0.5);
+
+        rocks.forEach((mesh, i) => {
+          const at = erupting ? ejecta(i, burst, -VOLCANO_HEIGHT) : null;
+          mesh.visible = at !== null;
+          if (!at) return;
+          mesh.position.set(at.x, VOLCANO_HEIGHT + at.y, at.z);
+          mesh.scale.setScalar(1.7);
+          mesh.rotation.set(burst / 130 + i, burst / 170, i);
+        });
+
+        smoke.forEach((mesh, i) => {
+          const age = burst / 1000 - 0.15 - i * 0.2;
+          mesh.visible = age > 0;
+          if (age <= 0) return;
+          const lift = Math.min(1, age / 1.9);
+          mesh.position.set(
+            Math.sin(i * 2.4) * lift * 1.2 + lift * 1.1,
+            VOLCANO_HEIGHT + 0.8 + lift * (1.8 + (i % 3) * 0.55),
+            Math.cos(i * 2.4) * lift * 0.7 - lift * 0.8,
+          );
+          // 噴完煙漸漸散掉，只在山頂上方留幾小團
+          const left = i % 3 === 0 ? 1 - settle * 0.55 : 1 - settle;
+          mesh.scale.setScalar(Math.max(0.001, (0.6 + lift * (1.2 + (i % 2) * 0.45)) * left));
+          mesh.rotation.y = i + lift;
+        });
+        // 火山留在盤面上
+        return true;
+      },
+    };
+  }
+
+  // 生物動作用的畫格：身體要跟著動作彎，所以依「姿勢」做，量化後快取重複使用
+  const posed = new Map<string, THREE.BufferGeometry>();
+  const POSED_MAX = 160;
+  const quant = (v: number, step: number) => Math.round(v / step) * step;
+  function remember(key: string, make: () => THREE.BufferGeometry) {
+    let geometry = posed.get(key);
+    if (!geometry) {
+      geometry = make();
+      posed.set(key, geometry);
+      if (posed.size > POSED_MAX) {
+        const [oldest] = posed.keys();
+        posed.get(oldest!)?.dispose();
+        posed.delete(oldest!);
+      }
+    }
+    return geometry;
+  }
+  /** 幀號：同一組動作裡第幾格（不分正負、超出就繞回） */
+  const wrap = (index: number, length: number) => ((Math.floor(index) % length) + length) % length;
+
+  interface Flex {
+    readonly arch?: number;
+    readonly curl?: number | undefined;
+    readonly pitch?: number;
+    /** 整隻離開水面：腳下不墊水紋圈 */
+    readonly dry?: boolean;
+    /** 在海中游動（不是潛行）：鯊魚只露背鰭、鯨魚不噴水；flap 是鯨魚尾鰭上下拍 */
+    readonly cruise?: boolean;
+    readonly flap?: number;
+  }
+  /** kind 的第 index 格（咬／噴水／吐舌），再加上身體彎曲 */
+  const frame = (kind: SeaCreature, index: number, flex: Flex = {}) => {
+    const arch = quant(flex.arch ?? 0, 0.1);
+    const pitch = quant(flex.pitch ?? 0, 0.1);
+    const dry = flex.dry === true;
+    if (flex.cruise && kind === 'shark') return remember('shark:fin', () => sharkFin());
+    if (flex.cruise && kind === 'whale') {
+      const flap = quant(flex.flap ?? 0, 0.1);
+      return remember(`whale:cruise:${flap}`, () => whaleCruise(flap));
+    }
+    if (kind === 'shark') {
+      const i = wrap(index, BITES.length);
+      const curl = quant(flex.curl ?? 0, 0.2);
+      return remember(`shark:${i}:${arch}:${pitch}:${curl}:${dry}`, () =>
+        shark(BITES[i]!, {
+          ...SHARK_REST,
+          arch: SHARK_REST.arch! + arch,
+          pitch: SHARK_REST.pitch! + pitch,
+          curl,
+          dry,
+          pivot: curl ? 0.45 : (SHARK_REST.pivot ?? 0),
+        }),
+      );
+    }
+    if (kind === 'whale') {
+      const i = wrap(index, SPRAYS.length);
+      return remember(`whale:${i}:${arch}:${pitch}:${dry}`, () =>
+        whale(SPRAYS[i]!, {
+          ...WHALE_REST,
+          arch: WHALE_REST.arch! + arch,
+          pitch: WHALE_REST.pitch! + pitch,
+          dry,
+        }),
+      );
+    }
+    const i = wrap(index, SERPENT_TONGUE.length);
+    const curl = quant(flex.curl ?? SERPENT_REST_CURL, 0.15);
+    // 纏繞時身體已經盤起來，不再蠕動，少做幾種
+    const coiled = curl > 0.8;
+    const tongue = SERPENT_TONGUE[i]! > 0.5 ? 1 : 0;
+    return coiled
+      ? remember(`serpent:coil:${curl}:${tongue}:${dry}`, () => serpent({ tongue, curl, dry }))
+      : remember(`serpent:${i}:${curl}:${dry}`, () =>
+          serpent({
+            wave: (i / SERPENT_TONGUE.length) * Math.PI * 2,
+            tongue: SERPENT_TONGUE[i]!,
+            curl,
+            dry,
+          }),
+        );
+  };
+
+  type Standing = ReturnType<typeof stand>[number];
+
+  function cast(ghosts: readonly Ghost[], parent: THREE.Group) {
+    const all = stand(ghosts, parent);
+    const by = (prefix: string) => all.filter((g) => g.key.startsWith(prefix));
+    return {
+      hunter: by('creature:')[0] as Standing | undefined,
+      boats: by('boat:'),
+      people: by('explorer:'),
+      tiles: all.filter((g) => g.isTile),
+    };
+  }
+
+  /** 圍著受害者擴散的水紋；starts 是各圈在動作進行到哪一刻才開始 */
+  function rippleAt(
+    waves: readonly THREE.Mesh[],
+    t: number,
+    starts: readonly number[],
+    len = 0.35,
+  ) {
+    waves.forEach((wave, i) => {
+      const u = (t - (starts[i] ?? 1)) / len;
+      wave.visible = u > 0 && u < 1;
+      wave.scale.setScalar(0.5 + u * 2.2);
+      wave.position.y = 0.05;
+    });
+  }
+
+  const REST = { x: -0.32, z: 0.22 };
+  const COIL_CURL = 2.3;
+  const WRECK_AT: Readonly<Record<SeaCreature, number>> = { whale: 0.4, serpent: 0.55, shark: 1 };
+
+  /** 生物游過去，咬船、撞船、纏人、吃人 */
+  function attackAct(
+    kind: SeaCreature,
+    route: readonly Center[],
+    ghosts: readonly Ghost[],
+    fallen: ReadonlySet<string>,
+    times: ClashTimes,
+  ): Act {
+    const own = new THREE.Group();
+    const { hunter, boats, people } = cast(ghosts, own);
+    const target = route.at(-1)!;
+    const lunge = route.length > 1;
+    const sea = new THREE.Group();
+    sea.position.set(target.x, 0.01, target.z);
+    own.add(sea);
+    const waves = [0, 1, 2].map(() => liquid(ripple, sea));
+    const planks = Array.from({ length: boats.length > 0 ? 9 : 0 }, () => solid(plankShape, sea));
+    const home = hunter?.start ?? new THREE.Vector3(target.x, 0.1, target.z);
+    const rest = lunge ? { x: target.x + REST.x, z: target.z + REST.z } : home;
+    const trail = lunge ? [...route.slice(0, -1), rest] : [{ x: home.x, z: home.z }];
+    const heading = lunge ? along(trail, 1).heading : 0;
+    const eaten = people.filter((g) => !fallen.has(g.key));
+    const dropped = people.filter((g) => fallen.has(g.key));
+    const coil0 = Math.atan2(rest.z - target.z, rest.x - target.x);
+    const unit = hunter ? new THREE.Vector3().setFromMatrixScale(hunter.base).x : 1;
+
+    return {
+      group: own,
+      update(elapsed) {
+        const pose = clashPose(elapsed, times);
+        const s = pose.strike;
+        const glide = kind === 'shark' ? pose.glide ** 1.8 : easeInOut(pose.glide);
+
+        // 攻擊的生物
+        let at = { x: rest.x, z: rest.z, y: home.y };
+        let turn = heading;
+        let tilt = 0;
+        let lift = 0;
+        let size = 1;
+        let flex: Flex = {};
+        if (hunter && lunge && pose.phase === 'approach') {
+          const step = along(trail, glide);
+          const fade = 1 - glide;
+          // 海蛇一路扭著游，身體跟著左右彎
+          const swim = Math.sin(glide * Math.PI * 7);
+          const snake = kind === 'serpent' ? swim * 0.2 * fade : 0;
+          at = {
+            x: step.x + (hunter.start.x - trail[0]!.x) * fade - Math.sin(step.heading) * snake,
+            z: step.z + (hunter.start.z - trail[0]!.z) * fade - Math.cos(step.heading) * snake,
+            y: home.y,
+          };
+          turn = step.heading;
+          if (kind === 'serpent') flex = { curl: SERPENT_REST_CURL + swim * 0.3 * fade };
+          // 鯊魚甩著尾巴游：身體在水平面左右彎
+          if (kind === 'shark') flex = { curl: Math.sin(glide * Math.PI * 9) * 0.3 * fade };
+        } else if (kind === 'whale') {
+          const rear =
+            s < 0.3
+              ? easeInOut(s / 0.3) * 0.65
+              : s < 0.42
+                ? 0.65 - ((s - 0.3) / 0.12) * 0.8
+                : -0.15 * (1 - span(s, 0.42, 0.7));
+          tilt = rear;
+          lift = Math.max(0, rear) * 0.4;
+          size = 1 + 0.12 * Math.sin(span(s, 0.3, 0.6) * Math.PI);
+          // 抬頭時身體往後仰成弧、砸下去時整條往前拱
+          flex = { arch: rear > 0 ? -0.5 * (rear / 0.65) : 0.9 * (-rear / 0.15) * 0.4 };
+        } else if (kind === 'serpent') {
+          // 繞著獵物盤旋、越纏越緊：身體本身彎成圈，圈心就是獵物
+          const tighten = easeInOut(span(s, 0, 0.4));
+          const curl = SERPENT_REST_CURL + (COIL_CURL - SERPENT_REST_CURL) * tighten;
+          const ring = (SERPENT_SIZE / curl) * unit;
+          const near = Math.hypot(rest.x - target.x, rest.z - target.z);
+          const radius = near + (ring - near) * easeInOut(span(s, 0, 0.3));
+          const a = coil0 - s * Math.PI * 5;
+          at = {
+            x: target.x + Math.cos(a) * radius,
+            z: target.z + Math.sin(a) * radius,
+            y: home.y,
+          };
+          // 頭朝繞行的方向；一開始從游過來的方向慢慢轉過去，不要突然轉
+          const around = Math.atan2(-Math.cos(a), -Math.sin(a));
+          const diff = Math.atan2(Math.sin(around - heading), Math.cos(around - heading));
+          turn = heading + diff * easeInOut(span(s, 0, 0.3));
+          size = 1 + 0.08 * Math.sin(s * Math.PI);
+          flex = { curl };
+        } else {
+          // 鯊魚啃人：嘴快快地開闔（每個人至少咬三口），整隻用力左右甩、上下點
+          const chomp = Math.sin(((s * bitesOf(eaten.length)) % 1) * Math.PI);
+          const rage = easeInOut(span(s, 0, 0.12)) * (1 - easeInOut(span(s, 0.9, 1)));
+          const thrash = Math.sin(s * Math.PI * 16) * rage;
+          tilt = 0.5 * chomp * rage;
+          turn = heading + 0.45 * thrash;
+          // 咬下去時頭甩一下，身體跟著拱、左右扭
+          flex = { arch: 0.25 * chomp * rage, curl: 0.4 * thrash };
+        }
+        if (hunter) {
+          const index =
+            kind === 'whale'
+              ? s >= 0.28
+                ? (elapsed / 90) % SPRAYS.length
+                : 0
+              : kind === 'shark'
+                ? pose.phase === 'strike'
+                  ? ((s * bitesOf(eaten.length)) % 1) * BITES.length
+                  : 0
+                : ((elapsed / 1000) * 12) % SERPENT_TONGUE.length;
+          hunter.mesh.geometry = frame(kind, index, { ...flex, dry: lift > 0.05 });
+          moveGhost(hunter, { ...at, y: at.y + lift }, turn, tilt, size);
+        }
+
+        // 船：撞飛或纏碎，被打碎的木板往四面飛
+        const wreckAt = WRECK_AT[kind];
+        boats.forEach((boat) => {
+          const u = span(s, wreckAt, 1);
+          if (kind === 'whale') {
+            moveGhost(
+              boat,
+              { x: boat.start.x, y: boat.start.y + arc(u) * 1.5, z: boat.start.z },
+              u * 6,
+              u * 2.4,
+              1 - easeInOut(span(u, 0.65, 1)),
+            );
+          } else {
+            const shake = Math.sin(s * 70) * 0.15 * span(s, 0.2, 0.55);
+            moveGhost(
+              boat,
+              {
+                x: boat.start.x,
+                y: boat.start.y - easeInOut(span(s, 0.6, 1)) * 1.2,
+                z: boat.start.z,
+              },
+              0,
+              shake,
+              1 - easeInOut(span(s, 0.55, 0.8)),
+            );
+          }
+        });
+        planks.forEach((mesh, i) => {
+          const boat = boats[i % boats.length]!;
+          const flying = ejecta(i, Math.max(0, (s - wreckAt) * times.strike), -0.15);
+          mesh.visible = s > wreckAt && flying !== null;
+          if (!flying) return;
+          mesh.position.set(
+            boat.start.x - target.x + flying.x * 0.5,
+            0.2 + flying.y * 0.35,
+            boat.start.z - target.z + flying.z * 0.5,
+          );
+          mesh.rotation.set(elapsed / 120 + i, elapsed / 150, i);
+        });
+
+        // 落水但沒死的人：跟著船被拋起，落到海面後等著
+        dropped.forEach((person) => {
+          const u = span(s, wreckAt, 0.85);
+          const down = span(u, 0.85, 1) * (person.start.y - 0.08);
+          moveGhost(
+            person,
+            { x: person.start.x, y: person.start.y + arc(u) * 1.1 - down, z: person.start.z },
+            0,
+            Math.sin(u * Math.PI * 4) * 0.4 * (1 - u),
+            1,
+          );
+        });
+
+        // 被吃掉或拖下水的人
+        eaten.forEach((person, i) => {
+          if (kind === 'serpent') {
+            const t = span(s, 0.35, 0.95);
+            const swirled = swirl(person.start, target, t);
+            moveGhost(
+              person,
+              swirled,
+              -swirled.turn * 2,
+              Math.sin(swirled.turn * 2) * 0.35,
+              swirled.scale,
+            );
+          } else {
+            const gone = 0.2 + (0.7 * (i + 1)) / eaten.length;
+            const pull = easeInOut(span(s, gone - 0.18, gone));
+            const mouth = hunter
+              ? { x: at.x, y: home.y + 0.1, z: at.z }
+              : { x: target.x, y: home.y, z: target.z };
+            moveGhost(
+              person,
+              {
+                x: person.start.x + (mouth.x - person.start.x) * pull,
+                y: person.start.y + (mouth.y - person.start.y) * pull,
+                z: person.start.z + (mouth.z - person.start.z) * pull,
+              },
+              pull * 2,
+              Math.sin(s * 40 + i) * 0.25 * (1 - pull),
+              s >= gone ? 0 : 1 - 0.7 * pull,
+            );
+          }
+        });
+
+        const starts =
+          kind === 'whale'
+            ? [0.4, 0.52, 0.64]
+            : kind === 'serpent'
+              ? [0.25, 0.5, 0.75]
+              : eaten.slice(0, 3).map((_, i) => 0.2 + (0.7 * (i + 1)) / eaten.length - 0.1);
+        rippleAt(waves, s, starts);
+        return pose.phase !== 'done';
+      },
+    };
+  }
+
+  /** 防禦成功：爆開一顆紙星星，生物被打飛出去，掉進遠處的海裡 */
+  function repelAct(
+    kind: SeaCreature,
+    center: Center,
+    ghosts: readonly Ghost[],
+    times: Omit<ClashTimes, 'approach'>,
+  ): Act {
+    const own = new THREE.Group();
+    const { hunter } = cast(ghosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const burst = solid(star, sea);
+    const length = Math.hypot(center.x, center.z);
+    const dir = length > 0.5 ? { x: -center.x / length, z: -center.z / length } : { x: 0, z: 1 };
+    const DISTANCE = 2.6;
+    const splash = [0, 1].map(() => liquid(ripple, own));
+
+    return {
+      group: own,
+      update(elapsed) {
+        const pose = clashPose(elapsed, { approach: 0, ...times });
+        const s = pose.strike;
+        const pop = span(s, 0, 0.35);
+        burst.visible = s < 0.4;
+        burst.position.y = 0.2;
+        burst.scale.setScalar(
+          Math.max(0.001, (0.3 + 1.6 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.25, 0.4))),
+        );
+        burst.rotation.y = pop * 1.5;
+
+        if (hunter) {
+          const u = span(s, 0.08, 1);
+          const from = hunter.start;
+          const reel = u === 0 ? Math.sin(s * 120) * 0.2 : 0;
+          const index =
+            kind === 'serpent'
+              ? (elapsed / 1000) * 12
+              : kind === 'shark'
+                ? 3
+                : (elapsed / 90) % SPRAYS.length;
+          // 被打飛的身體順著飛行的弧線：先頭朝上、飛到最高點拱起、落下時頭朝下
+          const climb = Math.atan(((2.2 * 4 * (1 - 2 * u)) / (DISTANCE * 1.2)) * 0.9);
+          const flying = u > 0 && u < 1;
+          hunter.mesh.geometry = frame(kind, index, {
+            dry: flying,
+            arch: flying ? 0.3 * Math.sin(u * Math.PI) : 0,
+            curl:
+              kind === 'serpent' && flying
+                ? SERPENT_REST_CURL + 0.5 * Math.sin(u * Math.PI * 3)
+                : undefined,
+          });
+          moveGhost(
+            hunter,
+            {
+              x: from.x + dir.x * DISTANCE * easeInOut(u),
+              y: from.y + arc(u) * 2.2,
+              z: from.z + dir.z * DISTANCE * easeInOut(u),
+            },
+            -Math.atan2(dir.z, dir.x) + reel,
+            flying ? climb * 0.8 : 0,
+            1 - span(u, 0.75, 1),
+          );
+          const landing = { x: from.x + dir.x * DISTANCE, z: from.z + dir.z * DISTANCE };
+          splash.forEach((wave, i) => {
+            const t = (elapsed - (times.strike * 0.92 + i * 120)) / (times.after + 300);
+            wave.visible = t > 0 && t < 1;
+            wave.position.set(landing.x, 0.06, landing.z);
+            wave.scale.setScalar(0.4 + t * 1.8);
+          });
+        }
+        return pose.phase !== 'done';
+      },
+    };
+  }
+
+  /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
+  function surfaceAct(
+    kind: 'shark' | 'whale',
+    center: Center,
+    ghosts: readonly Ghost[],
+    times: { sink: number; rise: number; after: number },
+  ): Act {
+    const own = new THREE.Group();
+    const { hunter, tiles, people } = cast(ghosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const waves = [0, 1, 2].map(() => liquid(ripple, sea));
+    for (const wave of waves) wave.visible = false;
+    const length = times.sink + times.rise + times.after;
+    // 鯊魚躍出後從這個時刻起落水
+    const fallFrom = times.sink * 0.6 + 0.8 * (times.sink + times.rise - times.sink * 0.6);
+
+    return {
+      group: own,
+      update(elapsed) {
+        const down = easeInOut(elapsed / times.sink);
+        for (const ghost of [...tiles, ...people]) sinkTile(ghost, down, elapsed);
+        const u = span(elapsed, times.sink * 0.6, times.sink + times.rise);
+        if (hunter) {
+          const { start } = hunter;
+          if (kind === 'whale') {
+            // 鯨魚頂出水面：身體在水面上拱成一道弧，頭先上來再沉回去
+            const rise = easeInOut(span(u, 0, 0.6));
+            hunter.mesh.geometry = frame('whale', u > 0.3 ? (u * 16) % SPRAYS.length : 0, {
+              arch: 0.35 * Math.sin(span(u, 0, 0.8) * Math.PI),
+            });
+            moveGhost(
+              hunter,
+              { x: start.x, y: start.y - 1.5 * (1 - rise), z: start.z },
+              0,
+              0.5 * Math.sin(u * Math.PI),
+              u > 0 ? 0.5 + 0.5 * rise : 0,
+            );
+          } else {
+            // 鯊魚躍出水面：整條身體離水，尾鰭在最下面；弧線上頭朝上→拱起→頭朝下入水
+            const leap = span(u, 0.2, 0.8);
+            const slope = Math.atan(4 * (1 - 2 * leap));
+            // 碰到水面不停：沿著原本的方向繼續往下掉，一直掉到整隻沉進水裡才結束
+            const plunge = span(elapsed, fallFrom, length);
+            hunter.mesh.geometry = frame('shark', span(u, 0.3, 0.7) * BITES.length, {
+              // 鯊魚躍出整段都不墊水紋圈，落水時也不出現
+              dry: true,
+              arch: 0.05 + 0.25 * Math.sin(leap * Math.PI) * (1 - plunge),
+            });
+            moveGhost(
+              hunter,
+              {
+                x: start.x + (leap - 0.5) * 1.4 + plunge * 0.5,
+                y:
+                  start.y -
+                  0.5 +
+                  (u > 0.2 ? 0.5 : 0) +
+                  arc(leap) * 1.4 -
+                  SHARK_DEPTH * plunge ** 1.6,
+                z: start.z,
+              },
+              0,
+              slope * 0.85 - 0.25 * plunge,
+              u > 0.2 ? 1 : 0,
+            );
+          }
+        }
+        if (kind === 'whale') {
+          rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
+        } else if (hunter) {
+          // 躍出的整段沒有水紋圈；落進海裡的那一下才濺出水紋，和被打飛落水一樣
+          const { start } = hunter;
+          waves.forEach((wave, i) => {
+            const t = (elapsed - (fallFrom + i * 120)) / 700;
+            wave.visible = t > 0 && t < 1;
+            wave.position.set(start.x + 0.7 - center.x, 0.05, start.z - center.z);
+            wave.scale.setScalar(0.4 + t * 1.8);
+          });
+        }
+        return elapsed < length;
+      },
+    };
+  }
+
+  /**
+   * 人跳、船航行、生物潛行。olds 是出發前拍下的（含載的人），news 是到達後的樣子：
+   * 人換了形態（上岸、下水、上船）時中途換成新的紙偶；船和生物維持原樣，到了才換成真的。
+   */
+  function travelAct(
+    plans: readonly TravelPlan[],
+    olds: readonly Ghost[],
+    news: readonly Ghost[],
+  ): Act {
+    const own = new THREE.Group();
+    const before = stand(olds, own);
+    const after = stand(news, own);
+    for (const g of after) g.mesh.visible = false;
+    const sea = new THREE.Group();
+    sea.position.y = 0.05;
+    own.add(sea);
+    const ring = () => {
+      const mesh = liquid(ripple, sea);
+      mesh.visible = false;
+      return mesh;
+    };
+    const length = travelMillis(plans);
+    const runs = plans.map((plan) => {
+      const first = before.find((g) => g.key === plan.key);
+      const last = after.find((g) => g.key === plan.key);
+      const start = first?.start ?? new THREE.Vector3();
+      const end = last?.start ?? start;
+      const route = [{ x: start.x, z: start.z }, ...plan.via, { x: end.x, z: end.z }];
+      const riders = before.filter((g) => plan.riders.includes(g.key));
+      // 游到安全島：游泳 → 站起來爬上岸 → 坐在營地。爬上岸時換成站著的紙偶
+      const climb = after.find((g) => g.key === `${plan.key}#climb`);
+      // 海面上移動的都拖水紋：游動的生物、航行的船、在海裡游的人
+      const trails =
+        plan.role === 'boat' ||
+        (plan.role === 'creature' && !plan.dive) ||
+        (plan.role === 'explorer' && plan.from === 'sea' && plan.to !== 'land');
+      const wake = Array.from({ length: trails ? 5 : 0 }, ring);
+      return {
+        plan,
+        first,
+        last,
+        climb,
+        start,
+        end,
+        route,
+        riders,
+        out: ring(),
+        land: ring(),
+        wake,
+      };
+    });
+    const pulse = (mesh: THREE.Mesh, at: Center, u: number, size = 1) => {
+      mesh.visible = u > 0 && u < 1;
+      mesh.position.set(at.x, 0, at.z);
+      mesh.scale.setScalar((0.5 + u * 2.2) * size);
+    };
+
+    return {
+      group: own,
+      update(elapsed) {
+        for (const run of runs) {
+          const { plan, first, last, climb, start, end, route, riders, out, land } = run;
+          const role =
+            plan.role === 'creature' && !plan.dive
+              ? 'cruiser'
+              : plan.role === 'explorer' && plan.to === 'safe'
+                ? 'rescue'
+                : plan.role;
+          if (!first) continue;
+          const { times } = plan;
+          const legs = plan.via.length + 1;
+          const swimming = plan.from === 'sea' && plan.to === 'sea';
+          const pose = travelPose(role, legs, elapsed, times, swimming);
+          const spot = along(route, pose.progress);
+          const base = start.y + (end.y - start.y) * easeInOut(pose.progress);
+          const move = times.lead + times.leg * legs;
+          const at = { x: spot.x, y: base + pose.lift, z: spot.z };
+
+          if (plan.role === 'creature' && plan.creature && !plan.dive) {
+            // 平常的移動：鯊魚只露背鰭、鯨魚不噴水露出背和尾鰭、海蛇照常蠕動
+            const kind = plan.creature;
+            const seconds = elapsed / 1000;
+            const tail = pose.phase === 'tail' ? span(elapsed, move, move + times.tail) : 0;
+            first.mesh.geometry =
+              kind === 'serpent'
+                ? frame('serpent', seconds * 12, {})
+                : frame(kind, 0, { cruise: true, flap: Math.sin(seconds * 4) * WHALE_FLAP });
+            // 鯨魚游動時全身前後晃（抬頭低頭），跟尾鰭拍動同步但慢半拍
+            const rock =
+              kind === 'whale' ? Math.sin(seconds * WHALE_ROCK_SPEED - 0.8) * WHALE_ROCK : 0;
+            moveGhost(first, at, spot.heading * (1 - easeInOut(tail)), rock, 1);
+          } else if (plan.role === 'creature' && plan.creature) {
+            const kind = plan.creature;
+            const wiggle = pose.phase === 'move' ? Math.sin(pose.progress * Math.PI * 6) * 0.3 : 0;
+            first.mesh.geometry = frame(kind, 0, {
+              dry: true,
+              ...(kind === 'serpent' ? { curl: SERPENT_REST_CURL + wiggle } : {}),
+              ...(kind === 'shark' ? { curl: wiggle } : {}),
+            });
+            const swing =
+              pose.phase === 'lead'
+                ? easeInOut(span(elapsed, 0, times.lead))
+                : pose.phase === 'tail'
+                  ? 1 - easeInOut(span(elapsed, move, move + times.tail))
+                  : 1;
+            moveGhost(first, at, spot.heading * swing, pose.tilt, 1);
+            pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.lead), 0.9);
+            pulse(land, { x: end.x, z: end.z }, span(elapsed, move, move + times.tail), 0.9);
+          } else if (plan.role === 'boat') {
+            // 船頭朝著前進的方向：出發時從原本的角度轉過去，到了再轉回來
+            const baseYaw = Math.atan2(first.base.elements[8]!, first.base.elements[0]!);
+            const swing =
+              easeInOut(span(elapsed, 0, times.leg * 0.35)) *
+              (1 - easeInOut(span(elapsed, move, move + times.tail)));
+            const turn = angleDiff(bowHeading(route, pose.progress), baseYaw) * swing;
+            moveGhost(first, at, turn, pose.tilt, 1);
+            const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+            for (const rider of riders) {
+              // 載的人跟著船一起轉：相對船心的位置繞著船轉
+              const dx = rider.start.x - start.x;
+              const dz = rider.start.z - start.z;
+              moveGhost(
+                rider,
+                {
+                  x: at.x + dx * cos + dz * sin,
+                  y: rider.start.y + pose.lift,
+                  z: at.z - dx * sin + dz * cos,
+                },
+                turn,
+                pose.tilt,
+                1,
+              );
+            }
+          } else if (plan.to === 'safe' && last) {
+            // 人游向安全島：游泳 → 站起來爬上岸 → 歡呼 → 坐在營地
+            const lastLeg = pose.phase !== 'lead' && pose.progress >= (legs - 1) / legs - 1e-9;
+            const climbing = lastLeg && (pose.phase !== 'move' || pose.legPhase >= 0.4);
+            const cheer = pose.phase === 'tail' ? span(elapsed, move, move + times.tail) : 0;
+            const seated = pose.phase === 'done' || cheer >= 0.75;
+            const standing = climb ?? last;
+            for (const g of [first, standing, last]) g.mesh.visible = false;
+            if (seated) {
+              moveGhost(last, { ...at, y: base }, 0, 0, 1);
+            } else if (climbing) {
+              moveGhost(standing, at, 0, 0, 1);
+            } else {
+              moveGhost(first, at, 0, 0, 1);
+            }
+            // 下水時水花、爬上岸時水花
+            pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.leg * 0.8), 0.5);
+            pulse(
+              land,
+              { x: end.x, z: end.z },
+              span(elapsed, times.lead + times.leg * (legs - 0.6), times.lead + times.leg * legs),
+              0.5,
+            );
+          } else {
+            // 人：中途換成新的紙偶（跳上岸、下水、上船時形態不一樣）
+            const swap = !!last && last !== first && pose.progress >= 0.5;
+            moveGhost(first, at, 0, 0, 1);
+            first.mesh.visible = !swap;
+            if (last) {
+              moveGhost(last, at, 0, 0, 1);
+              last.mesh.visible = swap;
+            }
+            const splashes = plan.to === 'sea' && plan.from !== 'sea';
+            pulse(
+              land,
+              { x: end.x, z: end.z },
+              splashes ? span(elapsed, move, move + times.tail) : 0,
+              0.5,
+            );
+            const leaves = plan.from === 'sea' && plan.to !== 'sea';
+            pulse(
+              out,
+              { x: start.x, z: start.z },
+              leaves ? span(elapsed, 0, times.leg * 0.8) : 0,
+              0.5,
+            );
+          }
+        }
+        // 身後拖出一道道水紋
+        for (const { plan, first, route, wake } of runs) {
+          if (!first) continue;
+          const role =
+            plan.role === 'creature' && !plan.dive
+              ? 'cruiser'
+              : plan.role === 'explorer' && plan.to === 'safe'
+                ? 'rescue'
+                : plan.role;
+          const legs = plan.via.length + 1;
+          const swimming = plan.from === 'sea' && plan.to === 'sea';
+          const { times } = plan;
+          const move = times.lead + times.leg * legs;
+          const size = plan.role === 'explorer' ? 0.3 : plan.role === 'boat' ? 0.55 : 0.45;
+          wake.forEach((mesh, k) => {
+            const bornAt = times.lead + (move - times.lead) * (k / wake.length);
+            const born = travelPose(role, legs, bornAt, times, swimming).progress;
+            pulse(mesh, along(route, born), span(elapsed, bornAt, bornAt + times.leg * 1.2), size);
+          });
+        }
+        // 演完要收掉，真的棋子才會露面；不然替身會一直留在終點
+        return elapsed < length;
+      },
+    };
+  }
+
+  let running: {
+    act: Act;
+    length: number;
+    started: number | null;
+    ended: boolean;
+    onEnd: (() => void) | undefined;
+  } | null = null;
+
+  function clear() {
+    if (!running) return;
+    const { act, onEnd } = running;
+    running = null;
+    group.remove(act.group);
+    onEnd?.();
+  }
+
+  function start(act: Act, length: number, onEnd?: () => void) {
+    clear();
+    group.add(act.group);
+    act.update(0);
+    running = { act, length, started: null, ended: false, onEnd };
+  }
+
+  return {
+    group,
+    whirlpool(center: Center, ghosts: readonly Ghost[], times: WhirlpoolTimes) {
+      start(whirlpoolAct(center, ghosts, times), times.open + times.swallow + times.calm);
+    },
+    volcano(center: Center, ghosts: readonly Ghost[], times: VolcanoTimes) {
+      start(volcanoAct(center, ghosts, times), times.sink + times.rise + times.erupt);
+    },
+    attack(
+      kind: SeaCreature,
+      route: readonly Center[],
+      ghosts: readonly Ghost[],
+      fallen: ReadonlySet<string>,
+      times: ClashTimes,
+      onEnd: () => void,
+    ) {
+      start(
+        attackAct(kind, route, ghosts, fallen, times),
+        times.approach + times.strike + times.after,
+        onEnd,
+      );
+    },
+    repel(
+      kind: SeaCreature,
+      center: Center,
+      ghosts: readonly Ghost[],
+      times: Omit<ClashTimes, 'approach'>,
+      onEnd: () => void,
+    ) {
+      start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
+    },
+    surface(
+      kind: 'shark' | 'whale',
+      center: Center,
+      ghosts: readonly Ghost[],
+      times: { sink: number; rise: number; after: number },
+      onEnd: () => void,
+    ) {
+      start(surfaceAct(kind, center, ghosts, times), times.sink + times.rise + times.after, onEnd);
+    },
+    travel(
+      plans: readonly TravelPlan[],
+      olds: readonly Ghost[],
+      news: readonly Ghost[],
+      onEnd: () => void,
+    ) {
+      start(travelAct(plans, olds, news), travelMillis(plans), onEnd);
+    },
+    clear,
+    /** motion 關掉時直接跳到最後的樣子；演完之後不再更新 */
+    update(seconds: number, motion: boolean) {
+      if (!running || running.ended) return;
+      running.started ??= seconds;
+      const elapsed = motion ? (seconds - running.started) * 1000 : running.length;
+      const finished = elapsed >= running.length;
+      if (!running.act.update(Math.min(elapsed, running.length))) {
+        clear();
+        return;
+      }
+      running.ended = finished;
+    },
+    dispose() {
+      clear();
+      for (const geometry of [
+        ...whirl.rings,
+        ripple,
+        cone,
+        plume,
+        rock,
+        ...puffs,
+        plankShape,
+        star,
+        ...posed.values(),
+      ]) {
+        geometry.dispose();
+      }
+    },
+  };
+}

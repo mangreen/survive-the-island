@@ -25,6 +25,7 @@ FROM base AS dev
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
 COPY packages/rules/package.json packages/rules/
+COPY packages/room/package.json packages/room/
 RUN pnpm install --frozen-lockfile
 COPY . .
 EXPOSE 5173

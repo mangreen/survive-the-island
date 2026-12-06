@@ -53,13 +53,39 @@ const colorsPerPlayer = ({ twoColors }: GameSettings): number => (twoColors ? 2 
 /** 玩家能用的顏色 */
 export function colorsOf(settings: GameSettings, player: PlayerId): ColorId[] {
   const each = colorsPerPlayer(settings);
-  return Array.from({ length: each }, (_, i) => player * each + i);
+  return Array.from({ length: each }, (_, i) => {
+    const slot = player * each + i;
+    return settings.colorOrder?.[slot] ?? slot;
+  });
+}
+
+function checkSettings(settings: GameSettings): void {
+  const { colorOrder, placement } = settings;
+  if (placement !== undefined && placement !== 'linear' && placement !== 'snake') {
+    throw new Error(`不支援的置放順序：${String(placement)}`);
+  }
+  if (colorOrder === undefined) return;
+  const total = settings.playerCount * colorsPerPlayer(settings);
+  const valid =
+    colorOrder.length === total && [...colorOrder].sort((a, b) => a - b).every((c, i) => c === i);
+  if (!valid) throw new Error('顏色排列要剛好包含每個顏色一次');
+}
+
+/**
+ * 放完第 placed 個人物之後輪到誰（Z 字）：每輪每人放一個，單數輪倒著走。
+ * 每位玩家要放的人數相同，所以只看已放的總數就能算出來。
+ */
+function snakePlayer(placed: number, playerCount: number): PlayerId {
+  const round = Math.floor(placed / playerCount);
+  const position = placed % playerCount;
+  return round % 2 === 0 ? position : playerCount - 1 - position;
 }
 
 export function createGame(settings: GameSettings, seed: Seed): GameState {
   const perColor = BOATS_PER_PLAYER[settings.playerCount];
   if (!perColor) throw new Error(`不支援的人數：${settings.playerCount}`);
   if (settings.twoColors && settings.playerCount !== 2) throw new Error('只有 2 人能各執兩色');
+  checkSettings(settings);
   // SET-9：每色 2 艘
   const boatsToPlace = perColor.map((count) => count * colorsPerPlayer(settings));
   const random = createRandom(seed);
@@ -153,9 +179,18 @@ export function placeExplorer(
 
   const id = state.explorers.length;
   const supply = state.supply.map((values, i) => (i === color ? remaining : values));
-  const next = nextWith(player, state.settings.playerCount, (p) =>
-    colorsOf(state.settings, p).some((c) => supply[c]!.length > 0),
-  );
+  const hasLeft = (p: PlayerId) => colorsOf(state.settings, p).some((c) => supply[c]!.length > 0);
+  const snake =
+    state.settings.placement === 'snake'
+      ? snakePlayer(state.explorers.length + 1, state.settings.playerCount)
+      : undefined;
+  // Z 字：算出來的人沒東西可放就代表全放完了（人數都一樣），不用另外找人
+  const next =
+    snake === undefined
+      ? nextWith(player, state.settings.playerCount, hasLeft)
+      : hasLeft(snake)
+        ? snake
+        : undefined;
   return {
     ok: true,
     state: {

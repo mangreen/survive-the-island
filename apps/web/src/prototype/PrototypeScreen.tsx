@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
-import { RoomSettingsHelp } from '../room-settings/RoomSettingsHelp';
 import type { BoardScene, Quality, RenderStats } from '../scene/boardScene';
 import type { Load } from '../scene/demoLayout';
 import { BENCHMARK_RUNS, formatReport, runBenchmark } from './benchmark';
-import { Stage } from './Stage';
+import { Stage } from '../scene/Stage';
 
 type Measurement =
   | { phase: 'idle' }
@@ -55,7 +54,7 @@ function Panel(props: { title: string; onClose?: (() => void) | undefined; child
   );
 }
 
-export function PrototypeScreen() {
+export function PrototypeScreen(props: { onBack: () => void }) {
   const scene = useRef<BoardScene | null>(null);
   const [stats, setStats] = useState<RenderStats | null>(null);
   const [failed, setFailed] = useState(false);
@@ -65,20 +64,19 @@ export function PrototypeScreen() {
   const [motion, setMotion] = useState(
     () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  const [showSettings, setShowSettings] = useState(false);
   const [measurement, setMeasurement] = useState<Measurement>({ phase: 'idle' });
   const [copyStatus, setCopyStatus] = useState<string>(text.benchmark.copy);
   const busy = measurement.phase === 'running';
 
   const onScene = useCallback((next: BoardScene | null) => {
     scene.current = next;
+    next?.setLoad('start');
   }, []);
   const onError = useCallback(() => setFailed(true), []);
 
   async function measure() {
     const current = scene.current;
     if (!current) return;
-    setShowSettings(false);
     setCopyStatus(text.benchmark.copy);
     setMeasurement({ phase: 'running', done: 0 });
     try {
@@ -149,11 +147,6 @@ export function PrototypeScreen() {
         )}
         {grid && <p className="grid-legend">{text.gridLegend}</p>}
 
-        {showSettings && (
-          <Panel title={text.roomSettings} onClose={() => setShowSettings(false)}>
-            <RoomSettingsHelp />
-          </Panel>
-        )}
         {measurement.phase !== 'idle' && (
           <Panel
             title={text.benchmark.title}
@@ -224,8 +217,8 @@ export function PrototypeScreen() {
         <button type="button" className="primary" disabled={busy || failed} onClick={measure}>
           {text.measure}
         </button>
-        <button type="button" disabled={busy} onClick={() => setShowSettings(true)}>
-          {text.roomSettings}
+        <button type="button" disabled={busy} onClick={props.onBack}>
+          {text.back}
         </button>
       </nav>
     </main>

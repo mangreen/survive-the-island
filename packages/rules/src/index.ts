@@ -1,8 +1,10 @@
 export * from './board';
 export { applyAction, createGame, legalActions, replay } from './game';
-export type { RandomState, Seed } from './random';
+export { createRandom, type Random, type RandomState, type Seed } from './random';
 export {
   CLASSIC_BACKS,
+  DIVE_CREATURE,
+  type DiveKind,
   IMMEDIATE_KINDS,
   TILE_KINDS,
   type HandKind,
@@ -10,5 +12,7 @@ export {
   type TileBacksMode,
   type TileKind,
 } from './tiles';
+export { moveRoutes, type Route } from './routes';
 export type * from './types';
+export { colorsOf } from './setup';
 export { viewFor, type PlayerView } from './view';

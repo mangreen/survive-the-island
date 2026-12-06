@@ -1,15 +1,39 @@
 /**
- * 房間設定的選項清單。三項彼此獨立，開局前由房主決定，所有玩家看得到。
+ * 房間設定的選項清單。各項彼此獨立，開局前由房主決定，所有玩家看得到。
  * 這裡只有選項 id 與預設值；說明文字在語系檔。
- * 規則端的行為在 M1 實作，屆時型別移到規則套件。
  */
+import type { GameSettings } from '@sti/rules';
+
 export const ROOM_SETTINGS = {
   tileBacks: { options: ['bounded', 'classic'], defaultValue: 'bounded' },
   creatures: { options: ['player', 'nature'], defaultValue: 'player' },
   sinking: { options: ['player', 'nature'], defaultValue: 'player' },
+  /** 只有 2 人局能選 */
+  colors: { options: ['one', 'two'], defaultValue: 'one' },
+  /** 開局放人物的順序 */
+  placement: { options: ['linear', 'snake'], defaultValue: 'linear' },
+  /** 座位順序與顏色是否開局隨機抽（不影響規則，只決定 `newGame` 怎麼排座位） */
+  seating: { options: ['random', 'fixed'], defaultValue: 'random' },
 } as const;
 
 export type RoomSettingId = keyof typeof ROOM_SETTINGS;
 
 export type RoomSettingValue<K extends RoomSettingId> =
   (typeof ROOM_SETTINGS)[K]['options'][number];
+
+export type RoomSelection = { readonly [K in RoomSettingId]: RoomSettingValue<K> };
+
+export const DEFAULT_SELECTION = Object.fromEntries(
+  Object.entries(ROOM_SETTINGS).map(([id, setting]) => [id, setting.defaultValue]),
+) as unknown as RoomSelection;
+
+export function gameSettings(selection: RoomSelection, playerCount: number): GameSettings {
+  return {
+    playerCount,
+    tileBacks: selection.tileBacks,
+    creatures: selection.creatures,
+    sinking: selection.sinking,
+    twoColors: playerCount === 2 && selection.colors === 'two',
+    placement: selection.placement,
+  };
+}

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "前端：Vite、React（HUD）、three.js（場景）",
+  "description": "\u524d\u7aef\uff1aVite\u3001React\uff08HUD\uff09\u3001three.js\uff08\u5834\u666f\uff09",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sti/room": "workspace:*",
     "@sti/rules": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

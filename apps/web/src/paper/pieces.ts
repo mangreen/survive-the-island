@@ -3,7 +3,6 @@ import type * as THREE from 'three';
 import {
   card,
   cross,
-  edgeOf,
   ellipse,
   hexagon,
   jitter,
@@ -182,7 +181,22 @@ function headAndHat(color: string, headY: number): THREE.BufferGeometry[] {
   return [head, hat];
 }
 
-export function explorer(color: string): THREE.BufferGeometry {
+/** 舉起來揮的右手；angle 是手臂從正上方往外張開的角度 */
+function wavingArm(color: string, angle: number): THREE.BufferGeometry {
+  const shoulder: Point = [0.085, 0.31];
+  const reach = (length: number): Point => [
+    shoulder[0] + Math.sin(angle) * length,
+    shoulder[1] + Math.cos(angle) * length,
+  ];
+  const hand = reach(0.25);
+  return merge([
+    card(ribbon([shoulder, reach(0.12), hand], 0.085, 0.065), color, 0.06),
+    cross(ellipse(hand[0], hand[1], 0.055, 0.055, 8), PALETTE.skin, 0.05),
+  ]);
+}
+
+/** wave 有值時右手舉起來揮 */
+export function explorer(color: string, wave?: number): THREE.BufferGeometry {
   // 奶油色外圈讓棋子在任何地形上都看得出來
   const base = merge([
     slab(ellipse(0, 0, 0.23, 0.23, 14), PALETTE.cream, 0, 0.035, PALETTE.ink),
@@ -196,7 +210,7 @@ export function explorer(color: string): THREE.BufferGeometry {
       [0.03, 0],
       [0.12, 0],
       [0.09, 0.2],
-      [0.18, 0.2],
+      ...(wave === undefined ? ([[0.18, 0.2]] as const) : []),
       [0.1, 0.36],
       [-0.1, 0.36],
       [-0.18, 0.2],
@@ -206,7 +220,8 @@ export function explorer(color: string): THREE.BufferGeometry {
     0.05,
   );
   body.translate(0, 0.06, 0);
-  return merge([base, body, ...headAndHat(color, 0.52)]);
+  const arm = wave === undefined ? [] : [wavingArm(color, wave).translate(0, 0.04, 0)];
+  return merge([base, body, ...arm, ...headAndHat(color, 0.52)]);
 }
 
 /** 水面高度，和海中人物歪向左邊的角度 */
@@ -233,7 +248,7 @@ function cutAtWater(points: readonly Point[]): Point[] {
 }
 
 /** 浮圈：和陸上底座一樣的奶油色細圈，中間是水 */
-function floatRing(): THREE.BufferGeometry {
+export function floatRing(): THREE.BufferGeometry {
   const ring = slab(ellipse(0, 0, 0.26, 0.26, 16), PALETTE.cream, 0, 0.025, PALETTE.ink);
   const water = slab(ellipse(0, 0, 0.22, 0.22, 16), PALETTE.seaLight, 0.025, 0.012);
   return merge([ring, textured(water, 'water')]);
@@ -303,6 +318,69 @@ function swimmer(color: string): THREE.BufferGeometry {
   return merge([floatRing(), front, leaning, chestWave()]);
 }
 
+/** 坐在營火旁的人：坐在一截木頭上，腿伸向前 */
+function sitter(color: string): THREE.BufferGeometry {
+  const seat = slab(ellipse(0, -0.04, 0.2, 0.13, 10), PALETTE.woodDark, 0, 0.09);
+  const torso = cross(
+    [
+      [-0.13, 0.09],
+      [0.13, 0.09],
+      [0.16, 0.2],
+      [0.09, 0.34],
+      [-0.09, 0.34],
+      [-0.16, 0.2],
+    ],
+    color,
+    0.05,
+  );
+  const legs = [-0.08, 0.08].map((x) => {
+    const leg = slab(
+      [
+        [x - 0.045, 0.02],
+        [x + 0.045, 0.02],
+        [x + 0.055, 0.25],
+        [x - 0.055, 0.25],
+      ],
+      color,
+      0.075,
+      0.05,
+    );
+    return leg;
+  });
+  return merge([seat, torso, ...legs, ...headAndHat(color, 0.48)]);
+}
+
+/** 營火的火焰（柴堆和石頭圈固定在安全島上） */
+export function flame(): THREE.BufferGeometry {
+  const outer = cross(
+    [
+      [-0.2, 0.08],
+      [0.2, 0.08],
+      [0.24, 0.26],
+      [0.11, 0.38],
+      [0.14, 0.5],
+      [0.02, 0.66],
+      [-0.07, 0.44],
+      [-0.16, 0.52],
+      [-0.23, 0.28],
+    ],
+    PALETTE.flame,
+    0.03,
+  );
+  const inner = cross(
+    [
+      [-0.1, 0.09],
+      [0.1, 0.09],
+      [0.11, 0.24],
+      [0.01, 0.42],
+      [-0.11, 0.25],
+    ],
+    PALETTE.flameCore,
+    0.045,
+  );
+  return merge([outer, inner]);
+}
+
 /** 棋子所在的環境 */
 export type Habitat = 'land' | 'sea';
 
@@ -312,8 +390,8 @@ export type Habitat = 'land' | 'sea';
  */
 export type AmphibiousForms = Readonly<Record<Habitat, THREE.BufferGeometry>>;
 
-export function explorerForms(color: string): AmphibiousForms {
-  return { land: explorer(color), sea: swimmer(color) };
+export function explorerForms(color: string): AmphibiousForms & { camp: THREE.BufferGeometry } {
+  return { land: explorer(color), sea: swimmer(color), camp: sitter(color) };
 }
 
 const HULL: readonly Point[] = [
@@ -370,18 +448,8 @@ export function boat(): THREE.BufferGeometry {
   return merge(parts);
 }
 
-/**
- * 海上生物往後仰一點，俯視鏡頭才看得到足夠的側面。
- * 只適合正面大致朝鏡頭的擺法：要讓生物朝左時用左右鏡射，不要轉 180 度。
- */
-function leanBack(figure: THREE.BufferGeometry): THREE.BufferGeometry {
-  figure.rotateX(-0.42);
-  figure.translate(0, 0, 0.1);
-  return figure;
-}
-
 /** 沿折線剪出一條紙條，寬度從起點到終點漸漸收窄 */
-function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35): Point[] {
+export function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35): Point[] {
   const sides = path.map(([x, y], i) => {
     const before = path[Math.max(0, i - 1)]!;
     const after = path[Math.min(path.length - 1, i + 1)]!;
@@ -398,365 +466,117 @@ function ribbon(path: readonly Point[], width: number, endWidth = width * 0.35):
 const stripe = (points: readonly Point[], color: string, thickness: number) =>
   card(points, color, thickness, color);
 
-function ripple(rx: number, rz: number): THREE.BufferGeometry {
+export function ripple(rx: number, rz: number): THREE.BufferGeometry {
   const water = slab(ellipse(0, 0, rx, rz, 16), PALETTE.seaLight, 0, 0.025, PALETTE.seaFoam);
   return textured(water, 'water');
 }
 
-export function serpent(): THREE.BufferGeometry {
-  const hump = (x: number, r: number) => {
-    const points: Point[] = [];
-    for (let i = 0; i <= 8; i++) {
-      const a = (i / 8) * Math.PI;
-      points.push([x + Math.cos(a) * r, Math.sin(a) * r]);
-    }
-    for (let i = 8; i >= 0; i--) {
-      const a = (i / 8) * Math.PI;
-      points.push([x + Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45]);
-    }
-    return card(points, PALETTE.serpent, 0.1);
-  };
-  const neck: Point[] = [
-    [0.32, 0],
-    [0.55, 0],
-    [0.52, 0.45],
-    [0.62, 0.66],
-    [0.82, 0.68],
-    [0.8, 0.8],
-    [0.58, 0.86],
-    [0.54, 1],
-    [0.46, 0.85],
-    [0.34, 0.74],
-    [0.3, 0.45],
-  ];
-  /** 白底背鰭：在海面上最顯眼；紅線順著鰭的方向，一眼看出是紅色生物 */
-  const fin = (points: Point[]) => card(points, PALETTE.finWhite, 0.06);
-  const ray = (points: Point[]) => stripe(points, PALETTE.serpentStripe, 0.078);
-  const humpSpikes = (x: number, r: number) =>
-    [55, 90, 125].flatMap((degrees) => {
-      const at = (offset: number, radius: number): Point => {
-        const a = ((degrees + offset) * Math.PI) / 180;
-        return [x + Math.cos(a) * radius, Math.sin(a) * radius];
-      };
-      return [
-        fin([at(-15, r * 0.94), at(0, r + 0.17), at(15, r * 0.94)]),
-        ray([at(-6.5, r * 0.94), at(0, r + 0.165), at(6.5, r * 0.94)]),
-      ];
-    });
-  const figure = merge([
-    ...humpSpikes(-0.55, 0.22),
-    ...humpSpikes(-0.07, 0.32),
-    // 頸後的扇形鰭
-    fin([
-      [0.33, 0.34],
-      [0.07, 0.52],
-      [0.21, 0.57],
-      [0.05, 0.76],
-      [0.22, 0.76],
-      [0.15, 0.99],
-      [0.43, 0.82],
-      [0.33, 0.6],
-    ]),
-    ...(
-      [
-        [
-          [0.32, 0.44],
-          [0.085, 0.52],
-        ],
-        [
-          [0.32, 0.6],
-          [0.065, 0.755],
-        ],
-        [
-          [0.35, 0.745],
-          [0.165, 0.968],
-        ],
-      ] as Point[][]
-    ).map((line) => ray(ribbon(line, 0.065, 0.014))),
-    hump(-0.55, 0.22),
-    hump(-0.07, 0.32),
-    cross(
-      neck.map(([x, y]): Point => [x - 0.45, y]),
-      PALETTE.serpent,
-      0.06,
-    ).translate(0.45, 0, 0),
-    card(ellipse(0.62, 0.76, 0.055, 0.055, 10), PALETTE.serpentEye, 0.13),
-    card(ellipse(0.635, 0.76, 0.027, 0.027, 8), PALETTE.ink, 0.15),
-  ]);
-  return merge([ripple(0.82, 0.42), leanBack(figure)]);
+/**
+ * 海豚身體拉長 22%、尾巴拉長 40%：頭（x ≥ 0.3）不動，身體往後延伸，尾柄和尾鰭再多延伸一些。
+ * 外框先在 dolphin() 裡畫好，這裡只改 x。
+ */
+const DOLPHIN_BODY = 1.22;
+const DOLPHIN_TAIL = 1.4;
+function stretched(figure: THREE.BufferGeometry): THREE.BufferGeometry {
+  const [pivot, knee] = [0.3, -0.7];
+  const map = (x: number) =>
+    x >= pivot
+      ? x
+      : x >= knee
+        ? pivot + (x - pivot) * DOLPHIN_BODY
+        : pivot + (knee - pivot) * DOLPHIN_BODY + (x - knee) * DOLPHIN_TAIL;
+  const position = figure.getAttribute('position');
+  for (let i = 0; i < position.count; i++) position.setX(i, map(position.getX(i)));
+  position.needsUpdate = true;
+  figure.computeBoundingBox();
+  figure.computeBoundingSphere();
+  return figure;
 }
 
-/** 沿著嘴緣排一列尖牙；depth 是牙齒朝嘴內伸出的方向與長度 */
-function teeth(from: Point, to: Point, count: number, depth: Point): THREE.BufferGeometry[] {
-  const along = (t: number): Point => [
-    from[0] + (to[0] - from[0]) * t,
-    from[1] + (to[1] - from[1]) * t,
-  ];
-  return Array.from({ length: count }, (_, i) => {
-    const tip = along((i + 0.5) / count);
-    return card(
-      [along(i / count), [tip[0] + depth[0], tip[1] + depth[1]], along((i + 1) / count)],
-      PALETTE.cream,
-      0.14,
-    );
-  });
-}
-
-/** 躍出水面、張著嘴的鯊魚頭，後面跟著尾鰭。朝 +x */
-export function shark(): THREE.BufferGeometry {
-  const flat = (points: Point[], color: string, thickness: number) =>
-    card(points, color, thickness);
-  const figure = merge([
-    // 嘴內：比身體薄，只從張開的缺口露出來
-    flat(
-      [
-        [0.14, 0.58],
-        [0.56, 0.9],
-        [0.66, 0.5],
-      ],
-      PALETTE.sharkMouth,
-      0.06,
-    ),
-    flat(
-      [
-        [-0.44, 0],
-        [-0.34, 0.34],
-        [-0.14, 0.64],
-        [0.12, 0.9],
-        [0.42, 1.07],
-        [0.74, 1.12],
-        [0.66, 0.97],
-        [0.16, 0.6],
-        [0.74, 0.5],
-        [0.6, 0.34],
-        [0.4, 0.17],
-        [0.36, 0],
-      ],
-      PALETTE.shark,
-      0.12,
-    ),
-    // 淺色腹部和下顎
-    flat(
-      [
-        [0.13, 0.55],
-        [0.7, 0.475],
-        [0.58, 0.34],
-        [0.39, 0.17],
-        [0.34, 0.01],
-        [0, 0.01],
-        [0.03, 0.3],
-      ],
-      PALETTE.sharkBelly,
-      0.13,
-    ),
-    // 背部
-    flat(
-      [
-        [-0.35, 0.33],
-        [-0.14, 0.64],
-        [0.12, 0.9],
-        [0.42, 1.07],
-        [0.74, 1.12],
-        [0.66, 1.06],
-        [0.43, 0.99],
-        [0.16, 0.82],
-        [-0.07, 0.57],
-        [-0.25, 0.31],
-      ],
-      PALETTE.sharkBack,
-      0.13,
-    ),
-    ...teeth([0.26, 0.675], [0.65, 0.965], 4, [0.045, -0.1]),
-    ...teeth([0.28, 0.585], [0.71, 0.505], 4, [0.005, 0.1]),
-    // 背鰭
-    flat(
-      [
-        [-0.3, 0.3],
-        [-0.74, 0.76],
-        [-0.42, 0.72],
-        [-0.1, 0.66],
-      ],
-      PALETTE.sharkBack,
-      0.09,
-    ),
-    // 眼睛和壓低的眉毛
-    flat(ellipse(0.34, 0.9, 0.075, 0.075, 12), PALETTE.cream, 0.15),
-    flat(ellipse(0.365, 0.885, 0.037, 0.037, 8), PALETTE.ink, 0.17),
-    flat(
-      [
-        [0.22, 1.02],
-        [0.45, 0.93],
-        [0.44, 0.975],
-        [0.23, 1.065],
-      ],
-      PALETTE.ink,
-      0.16,
-    ),
-    // 鰓
-    ...[0, 1, 2].map((i) =>
-      flat(
-        [
-          [-0.17 + i * 0.1, 0.34],
-          [-0.14 + i * 0.1, 0.34],
-          [-0.07 + i * 0.1, 0.52],
-          [-0.1 + i * 0.1, 0.52],
-        ],
-        PALETTE.sharkBack,
-        0.14,
-      ),
-    ),
-    // 尾鰭
-    flat(
-      [
-        [-0.98, 0],
-        [-0.76, 0],
-        [-0.8, 0.2],
-        [-0.64, 0.46],
-        [-0.86, 0.32],
-        [-1.1, 0.5],
-        [-1, 0.2],
-      ],
-      PALETTE.sharkBack,
-      0.08,
-    ),
-    // 濕皮膚的亮綠反光：背脊、吻部、背鰭前緣、尾鰭上葉
-    ...(
-      [
-        [
-          [
-            [-0.2, 0.46],
-            [-0.06, 0.66],
-            [0.11, 0.84],
-            [0.2, 0.9],
-          ],
-          0.055,
-          0.14,
-        ],
-        [
-          [
-            [0.47, 1.045],
-            [0.6, 1.082],
-            [0.7, 1.09],
-          ],
-          0.032,
-          0.14,
-        ],
-        [
-          [
-            [-0.15, 0.628],
-            [-0.42, 0.687],
-            [-0.69, 0.742],
-          ],
-          0.05,
-          0.105,
-        ],
-        [
-          [
-            [-0.97, 0.19],
-            [-1.02, 0.31],
-            [-1.075, 0.45],
-          ],
-          0.042,
-          0.095,
-        ],
-      ] as [Point[], number, number][]
-    ).map(([path, width, thickness]) =>
-      stripe(ribbon(path, width, 0.008), PALETTE.sharkSheen, thickness),
-    ),
-  ]);
-  figure.translate(0.15, 0, 0);
-  return merge([ripple(0.85, 0.42), leanBack(figure)]);
-}
-
-export function whale(): THREE.BufferGeometry {
-  const profile = card(
+/** 海豚：圓圓的額頭、短嘴、白肚一路爬到臉頰，尾巴細長。朝 +x；原點在身體中間的水面高度 */
+export function dolphin(): THREE.BufferGeometry {
+  const body = card(
     [
-      [-0.9, 0.5],
-      [-0.72, 0.34],
-      [-0.55, 0.22],
-      [-0.4, 0],
-      [0.55, 0],
-      [0.76, 0.2],
-      [0.7, 0.42],
-      [0.42, 0.56],
-      [0, 0.54],
-      [-0.42, 0.34],
-      [-0.62, 0.38],
-      [-0.68, 0.56],
-      [-0.76, 0.46],
+      [-0.88, 0.0],
+      [-0.64, 0.17],
+      [-0.32, 0.37],
+      [0.0, 0.48],
+      [0.28, 0.52],
+      [0.5, 0.46],
+      [0.64, 0.34],
+      [0.71, 0.23],
+      [0.88, 0.18],
+      [0.91, 0.13],
+      [0.85, 0.09],
+      [0.66, 0.06],
+      [0.42, -0.06],
+      [0.08, -0.12],
+      [-0.32, -0.06],
+      [-0.7, -0.07],
     ],
-    PALETTE.whale,
+    PALETTE.dolphin,
     0.2,
-    edgeOf(PALETTE.whale),
   );
-  const belly = card(ellipse(0.26, 0.13, 0.36, 0.1, 12), PALETTE.belly, 0.23);
-  const eye = merge([
-    card(ellipse(0.5, 0.33, 0.07, 0.07, 12), PALETTE.cream, 0.25),
-    card(ellipse(0.52, 0.325, 0.035, 0.035, 8), PALETTE.ink, 0.27),
-  ]);
-  const mouth = card(
+  const belly = card(
     [
-      [0.3, 0.19],
-      [0.755, 0.235],
-      [0.74, 0.19],
-      [0.31, 0.15],
+      [-0.42, -0.03],
+      [-0.1, 0.06],
+      [0.2, 0.16],
+      [0.47, 0.2],
+      [0.62, 0.14],
+      [0.85, 0.12],
+      [0.85, 0.09],
+      [0.66, 0.06],
+      [0.42, -0.06],
+      [0.08, -0.12],
+      [-0.32, -0.06],
     ],
-    PALETTE.cream,
-    0.24,
+    PALETTE.dolphinBelly,
+    0.215,
   );
-  const fountain = card(
+  // 背鰭矮一點
+  const dorsal = card(
     [
-      [0.18, 0.52],
-      [0.32, 0.52],
-      [0.33, 0.77],
-      [0.44, 0.88],
-      [0.55, 0.87],
-      [0.62, 0.74],
-      [0.68, 0.91],
-      [0.57, 1.03],
-      [0.42, 1.03],
-      [0.34, 0.95],
-      [0.36, 1.07],
-      [0.25, 1.19],
-      [0.14, 1.07],
-      [0.16, 0.95],
-      [0.08, 1.03],
-      [-0.07, 1.03],
-      [-0.18, 0.91],
-      [-0.12, 0.74],
-      [-0.05, 0.87],
-      [0.06, 0.88],
-      [0.17, 0.77],
+      [-0.22, 0.42],
+      [-0.27, 0.54],
+      [-0.42, 0.62],
+      [-0.08, 0.58],
+      [0.1, 0.47],
     ],
-    PALETTE.finWhite,
-    0.07,
+    PALETTE.dolphin,
+    0.08,
   );
-  // 水流線從噴氣孔往三個方向散開
-  const flows = (
+  // 尾柄拉長，尾鰭撐到跟以前一樣遠
+  const tail = card(
     [
-      [
-        [0.25, 0.55],
-        [0.25, 0.85],
-        [0.25, 1.15],
-      ],
-      [
-        [0.27, 0.62],
-        [0.31, 0.83],
-        [0.43, 0.955],
-        [0.56, 0.955],
-        [0.625, 0.84],
-      ],
-      [
-        [0.23, 0.62],
-        [0.19, 0.83],
-        [0.07, 0.955],
-        [-0.06, 0.955],
-        [-0.125, 0.84],
-      ],
-    ] as Point[][]
-  ).map((path) => stripe(ribbon(path, 0.052, 0.022), PALETTE.whaleStripe, 0.086));
-  const spout = merge([fountain, ...flows]);
-  // 以噴氣孔為中心放大，遠看才認得出藍色線條
-  spout.translate(-0.25, -0.52, 0).scale(1.25, 1.25, 1).translate(0.25, 0.52, 0);
-  return merge([ripple(0.9, 0.45), leanBack(merge([profile, belly, eye, mouth, spout]))]);
+      [-0.8, 0.03],
+      [-1.06, 0.3],
+      [-0.98, 0.05],
+      [-1.08, -0.2],
+      [-0.78, -0.07],
+    ],
+    PALETTE.dolphin,
+    0.08,
+  );
+  const flipper = card(
+    [
+      [0.12, 0.02],
+      [0.28, 0.06],
+      [0.06, -0.26],
+      [-0.06, -0.22],
+    ],
+    PALETTE.dolphin,
+    0.25,
+  );
+  // 小圓眼加一點反光；笑意靠圓圓的臉和腮紅，不畫嘴線
+  const eye = stripe(ellipse(0.55, 0.29, 0.032, 0.038, 14), PALETTE.ink, 0.25);
+  const sparkle = stripe(ellipse(0.561, 0.303, 0.011, 0.013, 8), PALETTE.dolphinBelly, 0.255);
+  const blush = stripe(ellipse(0.5, 0.2, 0.065, 0.04, 12), PALETTE.blush, 0.235);
+  return stretched(merge([body, belly, dorsal, tail, flipper, eye, sparkle, blush]));
 }
+
+/** 游動時海豚的倍率：加長後約 2.4 長，乘上它整隻不超過一格寬（2） */
+export const DOLPHIN_SIZE = 0.84;
+
+/** 浮出和潛下時的水花圈 */
+export const splash = (): THREE.BufferGeometry => ripple(0.9, 0.55);

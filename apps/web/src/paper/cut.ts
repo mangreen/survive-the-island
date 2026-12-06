@@ -135,3 +135,27 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   for (const part of parts) part.dispose();
   return merged;
 }
+
+/** 材質索引：0 是紙，1 是半透明的水（水紋圈）。groups 靠它挑材質 */
+export const PAPER_LAYER = 0;
+export const WATER_LAYER = 1;
+
+/**
+ * 把身體和腳下的水紋圈合成一個幾何，用 groups 標出哪一段用水的材質（90% 不透明）。
+ * 沒有水紋圈（離水）時也標上整段是紙，這樣換幾何時材質陣列都適用。
+ */
+export function withWater(body: THREE.BufferGeometry, water: THREE.BufferGeometry | null) {
+  if (!water) {
+    body.addGroup(
+      0,
+      body.index ? body.index.count : body.getAttribute('position').count,
+      PAPER_LAYER,
+    );
+    return body;
+  }
+  const merged = mergeGeometries([body, water], true);
+  if (!merged) throw new Error('紙片幾何的屬性不一致，無法合併');
+  body.dispose();
+  water.dispose();
+  return merged;
+}
