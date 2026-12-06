@@ -15,6 +15,8 @@ export interface Numbered {
   readonly cell: string;
   readonly number: number;
   readonly color: string;
+  /** 人物的編號框線是白色，船和生物是深色 */
+  readonly person: boolean;
 }
 
 interface Badge extends Numbered {
@@ -71,6 +73,7 @@ export function SubjectNumbers({
         .map((b) => (
           <span
             key={b.key}
+            className={b.person ? 'person' : undefined}
             style={{
               left: b.x,
               top: b.y,

@@ -19,6 +19,7 @@ import {
   boardChoices,
   cancelSelection,
   choiceOf,
+  isPointlessLoop,
   nextTarget,
   tapCell,
   type Board,
@@ -52,20 +53,25 @@ describe('畫面操作', () => {
   const modes: Partial<GameSettings>[] = [{}, { creatures: 'nature', sinking: 'nature' }];
 
   it.each(PLAYER_COUNTS)(
-    '%i 人整局：每個合法動作都點得到，也不會多出不合法的',
+    '%i 人整局：每個合法動作都點得到（生物繞回原地的除外），也不會多出不合法的',
     (players) => {
+      let loops = 0;
       for (const mode of modes) {
         let state = createGame({ ...settings(players), ...mode }, [players, 2, 8, 6]);
         const random = createRandom([players, 5, 5, 5]);
         while (state.phase.kind !== 'over') {
           const actions = legalActions(state);
           const view = viewFor(state, actions[0]!.player);
-          expect(reachable(view, actions)).toEqual(new Set(actions.map(effect)));
+          const wanted = actions.filter((action) => !isPointlessLoop(view, action));
+          loops += actions.length - wanted.length;
+          expect(reachable(view, actions)).toEqual(new Set(wanted.map(effect)));
           const result = applyAction(state, escapingAction(state, random));
           if (!result.ok) throw new Error(result.reason);
           state = result.state;
         }
       }
+      // 玩家控制生物的整局裡一定出現過繞回原地的走法，也就是上面的篩選真的被用到
+      expect(loops).toBeGreaterThan(0);
     },
     120_000,
   );

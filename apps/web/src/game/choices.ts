@@ -172,6 +172,23 @@ function distinct(choices: readonly Choice[]): Choice[] {
   return [...kept.values()];
 }
 
+/**
+ * 生物走出去又繞回原地：和「不移動」一樣，只是白花步數，不列成目標（直接選不移動就好）。
+ * 原地還有人或船時留著，因為停下來會攻擊他們，和不移動不一樣。這只影響畫面，引擎的合法動作不變。
+ */
+export function isPointlessLoop(view: PlayerView, action: Action): boolean {
+  if (action.type !== 'moveCreature' || action.path.at(-1) === undefined) return false;
+  const die = (view.phase as { die: Creature }).die;
+  const start = view[`${die}s`].find((p) => p.id === action.creature)?.cell;
+  if (start === undefined || action.path.at(-1) !== start) return false;
+  const crowded =
+    view.boats.some((boat) => boat.cell === start) ||
+    view.explorers.some(
+      (e) => (e.at.kind === 'sea' || e.at.kind === 'tile') && e.at.cell === start,
+    );
+  return !crowded;
+}
+
 /** routes 是房間算出的多步走法；有給的話，移動以它為準 */
 export function boardChoices(
   view: PlayerView,
@@ -185,6 +202,7 @@ export function boardChoices(
     if (routes.length > 0 && (action.type === 'moveExplorer' || action.type === 'moveBoat')) {
       continue;
     }
+    if (isPointlessLoop(view, action)) continue;
     const choice = choiceOf(view, action);
     if (choice) parsed.push(choice);
     else buttons.push(action);
