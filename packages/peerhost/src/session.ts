@@ -4,6 +4,7 @@
  * 輪替制遊戲套件（host.ts、guest.ts）建在它上面，king-of-tokyo 這類自有協定的遊戲可以直接用它。
  */
 import type { Link } from './link';
+import { resolveHeartbeat, systemTimers, type HeartbeatSetting, type Timers } from './options';
 
 /** 玩家身分：座位號碼或任何字串，由遊戲決定 */
 export type PeerId = string | number;
@@ -14,13 +15,16 @@ export type DenyReason = 'full' | 'bad-token' | 'bad-version' | 'bad-message';
 export type ToHub =
   /** 打招呼：沒帶憑證就領一個新身分；帶了就接回原來的 */
   | { readonly t: 'hello'; readonly v: number; readonly token?: string }
-  | { readonly t: 'msg'; readonly body: unknown };
+  | { readonly t: 'msg'; readonly body: unknown }
+  /** 回應心跳（只有對方開了心跳才會用到；收到不認得的訊息一律忽略，所以不改版本號） */
+  | { readonly t: 'pong' };
 
 /** 房主 → 客人 */
 export type FromHub<Body> =
   | { readonly t: 'hi'; readonly id: PeerId; readonly token: string; readonly resumed: boolean }
   | { readonly t: 'denied'; readonly reason: DenyReason }
-  | { readonly t: 'msg'; readonly body: Body };
+  | { readonly t: 'msg'; readonly body: Body }
+  | { readonly t: 'ping' };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,6 +43,17 @@ export interface HubOptions {
   readonly onMessage: (id: PeerId, body: unknown) => void;
   /** 連線斷了；身分與憑證仍保留，客人可以帶憑證回來 */
   readonly onLeave?: (id: PeerId) => void;
+  /** 心跳：定期 ping 每位客人，太久沒聽到就關掉那條連線（會觸發 onLeave）。預設不啟用 */
+  readonly heartbeat?: HeartbeatSetting;
+  /**
+   * 閒置偵測：客人連著，但超過這麼久（毫秒）沒送任何**應用訊息**（心跳不算）就呼叫 onIdle 一次；
+   * 他再送訊息之後才會重新計時。peerhost 只通知，要不要讓電腦代打、要不要踢人由遊戲決定。預設不啟用
+   */
+  readonly idleMs?: number;
+  readonly onIdle?: (id: PeerId) => void;
+  /** 心跳與閒置偵測用的計時器與時鐘；沒傳就用系統的 setTimeout 與 Date.now */
+  readonly timers?: Timers;
+  readonly now?: () => number;
 }
 
 export interface Hub<Out> {
@@ -56,6 +71,56 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
   const tokens = new Map<PeerId, string>();
   const links = new Map<PeerId, HubLink>();
   const idOf = new Map<HubLink, PeerId>();
+  const heartbeat = resolveHeartbeat(options.heartbeat);
+  const idleMs = options.idleMs;
+  if (idleMs !== undefined && !(idleMs > 0)) throw new RangeError('idleMs 要大於 0');
+  const now = options.now ?? (() => Date.now());
+  /** 每條連線：最後聽到任何訊息的時間、最後一次應用訊息的時間、是否已通知過閒置 */
+  const seen = new Map<HubLink, { heard: number; acted: number; idle: boolean }>();
+  let lastPing = now();
+  let tickHandle: unknown = null;
+  const tickMs = Math.min(
+    heartbeat?.intervalMs ?? Infinity,
+    idleMs === undefined ? Infinity : Math.max(1, idleMs / 2),
+  );
+  const timers = options.timers ?? systemTimers;
+
+  function drop(link: HubLink) {
+    seen.delete(link);
+    const id = idOf.get(link);
+    idOf.delete(link);
+    if (id !== undefined && links.get(id) === link) {
+      links.delete(id);
+      options.onLeave?.(id);
+    }
+  }
+
+  function tick() {
+    tickHandle = null;
+    if (closed) return;
+    const t = now();
+    const pingNow = heartbeat !== null && t - lastPing >= heartbeat.intervalMs;
+    if (pingNow) lastPing = t;
+    for (const [id, link] of [...links]) {
+      const info = seen.get(link);
+      if (!info) continue;
+      if (heartbeat && t - info.heard > heartbeat.timeoutMs) {
+        link.close();
+        drop(link); // 不等傳輸層回報
+        continue;
+      }
+      if (pingNow) link.send({ t: 'ping' });
+      if (idleMs !== undefined && !info.idle && t - info.acted > idleMs) {
+        info.idle = true;
+        options.onIdle?.(id);
+      }
+    }
+    schedule();
+  }
+  function schedule() {
+    if (tickHandle === null && !closed && Number.isFinite(tickMs))
+      tickHandle = timers.set(tick, tickMs);
+  }
 
   function hello(link: HubLink, version: unknown, token: unknown) {
     if (version !== options.version) return void link.send({ t: 'denied', reason: 'bad-version' });
@@ -74,6 +139,9 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
     }
     links.set(id, link);
     idOf.set(link, id);
+    const t = now();
+    seen.set(link, { heard: t, acted: t, idle: false });
+    schedule();
     link.send({ t: 'hi', id, token: tokens.get(id)!, resumed });
     options.onJoin(id, resumed);
   }
@@ -86,18 +154,16 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
         if (id === undefined) {
           // 還沒打招呼的連線，除了 hello 什麼都不理
           if (message['t'] === 'hello') hello(link, message['v'], message['token']);
-        } else if (message['t'] === 'msg') {
+          return;
+        }
+        const info = seen.get(link);
+        if (info) info.heard = now();
+        if (message['t'] === 'msg') {
+          if (info) Object.assign(info, { acted: info.heard, idle: false });
           options.onMessage(id, message['body']);
         }
       });
-      link.onClose(() => {
-        const id = idOf.get(link);
-        idOf.delete(link);
-        if (id !== undefined && links.get(id) === link) {
-          links.delete(id);
-          options.onLeave?.(id);
-        }
-      });
+      link.onClose(() => drop(link));
     },
     send: (id, body) => {
       const link = links.get(id);
@@ -107,6 +173,8 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
     connected: () => [...links.keys()],
     close() {
       closed = true;
+      if (tickHandle !== null) timers.clear(tickHandle);
+      tickHandle = null;
       for (const link of links.values()) link.close();
     },
   };
@@ -135,6 +203,10 @@ export interface PeerClient<In, Out> {
 export interface PeerClientOptions {
   readonly version: number;
   readonly token?: string;
+  /** 太久沒聽到房主任何訊息就當作斷線（需要房主也開心跳，否則閒著時聽不到）。預設不啟用 */
+  readonly heartbeat?: HeartbeatSetting;
+  readonly timers?: Timers;
+  readonly now?: () => number;
 }
 
 export function createPeerClient<In, Out>(
@@ -153,9 +225,38 @@ export function createPeerClient<In, Out>(
   const changed = () => {
     for (const handler of statusHandlers) handler();
   };
+  const heartbeat = resolveHeartbeat(options.heartbeat);
+  const now = options.now ?? (() => Date.now());
+  const timers = options.timers ?? systemTimers;
+  let heard = now();
+  let watch: unknown = null;
+  const stopWatch = () => {
+    if (watch !== null) timers.clear(watch);
+    watch = null;
+  };
+  const closeNow = () => {
+    stopWatch();
+    if (state.status === 'closed') return;
+    state.status = 'closed';
+    changed();
+  };
+  function check() {
+    watch = null;
+    if (state.status === 'closed' || heartbeat === null) return;
+    if (now() - heard > heartbeat.timeoutMs) {
+      link.close();
+      closeNow(); // 不等傳輸層回報
+      return;
+    }
+    watch = timers.set(check, heartbeat.intervalMs);
+  }
+  if (heartbeat !== null) watch = timers.set(check, heartbeat.intervalMs);
 
   link.onMessage((message) => {
-    if (message.t === 'hi') {
+    heard = now();
+    if (message.t === 'ping') {
+      link.send({ t: 'pong' });
+    } else if (message.t === 'hi') {
       Object.assign(state, {
         status: 'ready',
         id: message.id,
@@ -166,14 +267,11 @@ export function createPeerClient<In, Out>(
     } else if (message.t === 'denied') {
       Object.assign(state, { status: 'denied', denied: message.reason });
       changed();
-    } else if (state.status === 'ready') {
+    } else if (message.t === 'msg' && state.status === 'ready') {
       for (const handler of messageHandlers) handler(message.body);
     }
   });
-  link.onClose(() => {
-    state.status = 'closed';
-    changed();
-  });
+  link.onClose(closeNow);
   link.send(
     options.token === undefined
       ? { t: 'hello', v: options.version }
@@ -203,6 +301,9 @@ export function createPeerClient<In, Out>(
     },
     onMessage: (handler) => void messageHandlers.push(handler),
     onStatus: (handler) => void statusHandlers.push(handler),
-    close: () => link.close(),
+    close() {
+      stopWatch();
+      link.close();
+    },
   };
 }

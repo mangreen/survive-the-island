@@ -1,4 +1,5 @@
 import type { Link } from './link';
+import type { HeartbeatSetting, Timers } from './options';
 import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
 import { createPeerClient, type DenyReason, type FromHub, type ToHub } from './session';
 
@@ -32,6 +33,10 @@ export interface Guest<Action, View, Event> {
 export interface GuestOptions {
   /** 有憑證就接回原來的座位，沒有就領一個空位 */
   readonly token?: string;
+  /** 太久沒聽到房主任何訊息就當作斷線；預設不啟用 */
+  readonly heartbeat?: HeartbeatSetting;
+  readonly timers?: Timers;
+  readonly now?: () => number;
 }
 
 /** 輪替制遊戲的客人：只看得到房主送來的、屬於自己座位的畫面 */
@@ -42,6 +47,9 @@ export function createGuest<Action, View, Event>(
   const client = createPeerClient<KitToGuest<View, Event>, KitToHost>(link, {
     version: KIT_VERSION,
     ...(options.token === undefined ? {} : { token: options.token }),
+    ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
+    ...(options.timers ? { timers: options.timers } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
   let game = {
     view: null as View | null,

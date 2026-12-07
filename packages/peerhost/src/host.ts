@@ -1,12 +1,16 @@
 import type { GameInstance, HostedGame } from './game';
 import type { Link } from './link';
 import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+import {
+  DEFAULT_HOST_LIMITS,
+  withDefaults,
+  type HeartbeatSetting,
+  type HostLimits,
+  type Timers,
+} from './options';
 import { createHub, type FromHub, type ToHub } from './session';
 
-export interface Timers {
-  set(run: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
+export type { Timers };
 
 export interface HostOptions<Setup, Action, View, Event> {
   readonly game: HostedGame<Setup, Action, View, Event>;
@@ -18,6 +22,15 @@ export interface HostOptions<Setup, Action, View, Event> {
   readonly newToken: () => string;
   /** 這些事件發生後，電腦要等多久才走下一步（毫秒）；預設馬上走 */
   readonly pace?: (events: readonly Event[]) => number;
+  /** 限制（沒傳的欄位用 DEFAULT_HOST_LIMITS） */
+  readonly limits?: Partial<HostLimits>;
+  /** 客人連線的心跳；預設不啟用（見 DEFAULT_HEARTBEAT） */
+  readonly heartbeat?: HeartbeatSetting;
+  /** 客人連著但太久沒送動作時通知遊戲（毫秒；預設不偵測）。peerhost 只通知，由遊戲決定怎麼處理 */
+  readonly guestIdleMs?: number;
+  readonly onGuestIdle?: (seat: number) => void;
+  /** 時鐘，測試用；預設 Date.now */
+  readonly now?: () => number;
 }
 
 export interface Host<View, Event> {
@@ -44,10 +57,16 @@ export function createHost<Setup, Action, View, Event>(
   let step = options.history?.length ?? 0;
   let closed = false;
   let botTimer: unknown = null;
+  const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
 
   const hub = createHub<KitToGuest<View, Event>>({
     version: KIT_VERSION,
     newToken: options.newToken,
+    timers,
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
+    ...(options.guestIdleMs === undefined ? {} : { idleMs: options.guestIdleMs }),
+    onIdle: (id) => options.onGuestIdle?.(id as number),
     admit: (taken) => {
       const seat = instance.seats.findIndex((kind, i) => kind === 'human' && !taken.has(i));
       return seat < 0 ? null : seat;
@@ -104,6 +123,10 @@ export function createHost<Setup, Action, View, Event>(
 
   function act(seat: number, n: unknown, raw: unknown) {
     if (typeof n !== 'number' || !Array.isArray(raw)) return;
+    if (raw.length > limits.maxBatchActions) {
+      hub.send(seat, { t: 'rejected', n, reason: 'too-many-actions' });
+      return;
+    }
     const events: Event[] = [];
     let applied = 0;
     let reason = 'rejected';
