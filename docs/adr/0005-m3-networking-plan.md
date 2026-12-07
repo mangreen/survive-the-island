@@ -118,3 +118,47 @@ interface GameInstance<Action, View, Event> {
 - M3-0a：已完成（PR #58）。
 - M3-1：介面與型別、記憶體內迴路傳輸、房主與客人的核心、本專案房間的接口；零外部依賴（`packages/peerhost`，只新增一個工作區套件）。**介面要等擁有者同意。**
 - M3-2：此時才加入上面四個套件；**這個 PR 含新依賴與連線安全，會等擁有者看過再合併。**
+
+## 7. 給 king-of-tokyo 與其他遊戲用：peerhost 的分層（提議）
+
+擁有者原則（2026-12-07）：peerhost 要確保 **king-of-tokyo 之後能在最少改動下使用**，**其他遊戲能方便 import、開箱即用**。
+
+### 7.1 對照 king-of-tokyo 的結果
+
+以下只讀了它的公開介面與規模，**沒有實際跑過或接上**，所以「最少改動」目前是評估，不是保證：
+
+- king-of-tokyo 的 `GameHost` 是一整包：**Gateway**（握手 `hello`、工作階段憑證、限流、閒置踢除）、**RoomManager**（房號、大廳、聊天）、
+  **Room**（遊戲、計時、離線代打）、**Publisher**（推送房間快照與遊戲更新）。同一份程式可跑在 Node 或瀏覽器 Worker。
+  訊息用它自己的 zod 協定（`@kot/protocol`），以快照與更新推送，不是「每步完整畫面」。
+- **與遊戲無關、可共用的是連線層**：中繼（伺服器與房號登記）、直連（WebRTC 分框、代理）、房主轉移（複本、候補、接手）、
+  Gateway 的握手／憑證／限流。
+- **遊戲層**（Room、大廳、卡牌、聊天、計時）是各遊戲自己的，不該被 peerhost 規定長相。
+
+M3-1 的 `createHost`／`createGuest` 同時做了「座位憑證與接回」（連線層的事）和「依回合、依座位推送畫面」（輪替制遊戲的事）。
+這對本專案剛好，但 king-of-tokyo 的房間不是那個形狀，硬套會要它大改。
+
+### 7.2 提議：兩層
+
+1. **連線層**（遊戲無關，king-of-tokyo 主要從這裡接）：`Link`、身分與憑證、重連、限流、中繼客戶端與伺服器、WebRTC 升級、房主轉移。
+   對遊戲只暴露「某個身分連上／離開／送來一則訊息／可以送一則訊息給某個身分」，**訊息內容完全不透明**，
+   遊戲照舊用自己的 schema（king-of-tokyo 繼續用 zod 協定）。
+2. **輪替制遊戲套件**（M3-1 已有，建在連線層上）：`HostedGame`、`createHost`、`createGuest`，給本專案這種
+   「房間 = 規則引擎、每步推畫面」的遊戲開箱即用。king-of-tokyo 不需要用它。
+
+M3-2 做中繼時會順便把身分／憑證／重連從 `host.ts` 抽到連線層，`host.ts` 改建在它上面。
+**對 Survive 的介面（`HostedGame`、`createHost`、`createGuest`）不變**，是內部重構。
+
+### 7.3 king-of-tokyo 的接入路徑（評估）
+
+保留它的 Room、協定與大廳；把 Gateway、relay、direct、failover 的 import 換成 peerhost 的連線層，
+`ToHost`／`ToClient` 當作不透明訊息。預期改動集中在 import 路徑與組裝（wiring），Room 本身不動。
+**要等連線層完成後，用它的真實程式做一次接入試驗（spike）才算驗證**；試驗放在它的分支，不動它的 main。
+
+### 7.4 「開箱即用」的檢查項目（做連線層時一併完成）
+
+1. peerhost 不 import 任何遊戲的程式（用 lint 規則或測試把關）。
+2. **第二消費者測試**：peerhost 內放一個和 Survive 協定完全不同的玩具遊戲（自訂訊息、有大廳與聊天），
+   只用連線層跑完加入、對打、斷線接回；證明不依賴輪替制套件。
+3. README 有一個約 20 行的最小範例（房主與客人各一段）。
+4. 訊息 envelope 帶協定版本，連線時比對，版本不合給明確的拒絕原因。
+5. 公開 API 只從 `index.ts` 匯出，內部檔案不外洩，抽到 mangreen/peerhost 時不用改任何 import。
