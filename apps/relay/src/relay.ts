@@ -7,6 +7,7 @@ import { randomInt as cryptoRandomInt } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
+import { checkRelayConfig } from './config.ts';
 
 /** 沒有容易混淆的字元（0／O、1／I） */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -27,6 +28,13 @@ export interface RelayOptions {
   /** 每條連線的流量上限：最多連發 burst 則，之後每秒補 perSecond 則。房主要同時發給每位客人，所以房主的額度是這個數字乘以客人數上限 */
   readonly rate?: { readonly burst: number; readonly perSecond: number };
   readonly roomCodeLength?: number;
+  /**
+   * 房間閒置關閉：超過這麼久（毫秒）沒有任何轉發訊息（開房、加入、房主或客人送訊息才算；
+   * 底層的 ping 不算）就關房，通知並斷開所有人。預設 30 分鐘
+   */
+  readonly idleRoomMs?: number;
+  /** 多久檢查一次閒置房間（毫秒）；預設 idleRoomMs 的一半，最多 60 秒 */
+  readonly idleSweepMs?: number;
   /** 回傳 [0, max) 的整數；正式環境用安全亂數 */
   readonly randomInt?: (max: number) => number;
   readonly now?: () => number;
@@ -44,6 +52,7 @@ const DEFAULTS = {
   maxMessageBytes: 256 * 1024,
   rate: { burst: 60, perSecond: 30 },
   roomCodeLength: 5,
+  idleRoomMs: 30 * 60 * 1000,
 } as const;
 
 /** 超過流量上限這麼多次就斷線 */
@@ -56,13 +65,16 @@ const toPeer = z.object({ peer: z.number().int().nonnegative(), body: z.json() }
 const kick = z.object({ peer: z.number().int().nonnegative() });
 
 class TokenBucket {
+  // 不用建構子的參數屬性：Node 的 --experimental-strip-types 只拿掉型別，不支援那種語法
+  private readonly burst: number;
+  private readonly perSecond: number;
+  private readonly now: () => number;
   private tokens: number;
   private last: number;
-  constructor(
-    private readonly burst: number,
-    private readonly perSecond: number,
-    private readonly now: () => number,
-  ) {
+  constructor(burst: number, perSecond: number, now: () => number) {
+    this.burst = burst;
+    this.perSecond = perSecond;
+    this.now = now;
     this.tokens = burst;
     this.last = now();
   }
@@ -82,12 +94,17 @@ interface Room {
   readonly host: Socket;
   readonly guests: Map<number, Socket>;
   nextPeer: number;
+  /** 最後一次有訊息的時間（用 now()） */
+  lastActive: number;
 }
 
 type Ack = (reply: unknown) => void;
 const asAck = (value: unknown): Ack => (typeof value === 'function' ? (value as Ack) : () => {});
 
 export async function startRelay(options: RelayOptions): Promise<Relay> {
+  const problems = checkRelayConfig(options);
+  if (problems.length > 0)
+    throw new Error(`中繼伺服器設定不安全或不合理：\n- ${problems.join('\n- ')}`);
   const maxRooms = options.maxRooms ?? DEFAULTS.maxRooms;
   const maxGuests = options.maxGuests ?? DEFAULTS.maxGuests;
   const rate = options.rate ?? DEFAULTS.rate;
@@ -95,6 +112,8 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const randomInt = options.randomInt ?? ((max: number) => cryptoRandomInt(max));
   const now = options.now ?? Date.now;
   const origins = new Set(options.origins);
+  const idleRoomMs = options.idleRoomMs ?? DEFAULTS.idleRoomMs;
+  const idleSweepMs = options.idleSweepMs ?? Math.min(60_000, Math.max(10, idleRoomMs / 2));
 
   const rooms = new Map<string, Room>();
   const roomOf = new WeakMap<Socket, { role: 'host' | 'guest'; room: Room; peer: number }>();
@@ -159,6 +178,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         host: socket,
         guests: new Map(),
         nextPeer: 1,
+        lastActive: now(),
       };
       rooms.set(code, room);
       roomOf.set(socket, { role: 'host', room, peer: 0 });
@@ -174,6 +194,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!room) return reply({ ok: false, reason: 'no-room' });
       if (room.guests.size >= maxGuests) return reply({ ok: false, reason: 'room-full' });
       const peer = room.nextPeer++;
+      room.lastActive = now();
       room.guests.set(peer, socket);
       roomOf.set(socket, { role: 'guest', room, peer });
       // 先讓房主知道有人來了，再回覆客人：客人的第一則訊息一定排在後面
@@ -185,16 +206,20 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!allowed()) return;
       const guest = as('guest');
       const input = toHost.safeParse(raw);
-      if (guest && input.success)
+      if (guest && input.success) {
+        guest.room.lastActive = now();
         guest.room.host.emit('peer-msg', { peer: guest.peer, body: input.data.body });
+      }
     });
 
     socket.on('to-peer', (raw: unknown) => {
       if (!allowed()) return;
       const host = as('host');
       const input = toPeer.safeParse(raw);
-      if (host && input.success)
+      if (host && input.success) {
+        host.room.lastActive = now();
         host.room.guests.get(input.data.peer)?.emit('host-msg', { body: input.data.body });
+      }
     });
 
     socket.on('kick', (raw: unknown) => {
@@ -236,6 +261,23 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const address = http.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
 
+  // 閒置房間定期清掉（unref：不會因為這個計時器讓程式關不掉）
+  const sweeper = setInterval(() => {
+    const t = now();
+    for (const room of [...rooms.values()]) {
+      if (t - room.lastActive <= idleRoomMs) continue;
+      rooms.delete(room.code);
+      const everyone = [room.host, ...room.guests.values()];
+      for (const socket of everyone) {
+        roomOf.delete(socket);
+        socket.emit('room-closed', { reason: 'idle' });
+        socket.disconnect(true);
+      }
+      room.guests.clear();
+    }
+  }, idleSweepMs);
+  sweeper.unref();
+
   return {
     port,
     stats: () => ({
@@ -244,6 +286,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     }),
     close: () =>
       new Promise<void>((resolve) => {
+        clearInterval(sweeper);
         void io.close(() => resolve());
       }),
   };

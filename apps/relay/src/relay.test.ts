@@ -246,6 +246,40 @@ describe('防濫用', () => {
   });
 });
 
+describe('閒置關房', () => {
+  it('沒有任何轉發訊息的房間到期就關閉，通知並斷開所有人；有訊息的不受影響', async () => {
+    await relay.close();
+    await start({ idleRoomMs: 400, idleSweepMs: 50 });
+    const quiet = await openRoom();
+    const busy = await openRoom();
+    const guestQuiet = client();
+    const guestBusy = client();
+    await Promise.all([ready(guestQuiet), ready(guestBusy)]);
+    await ask(guestQuiet, 'guest:join', { code: quiet.code });
+    await ask(guestBusy, 'guest:join', { code: busy.code });
+
+    const notice = next<{ reason: string }>(guestQuiet, 'room-closed');
+    const hostNotice = next<{ reason: string }>(quiet.host, 'room-closed');
+    const dropped = next(guestQuiet, 'disconnect');
+    const timer = setInterval(() => guestBusy.emit('to-host', { body: 'still here' }), 100);
+    try {
+      expect(await notice).toEqual({ reason: 'idle' });
+      expect(await hostNotice).toEqual({ reason: 'idle' });
+      await dropped;
+      expect(relay.stats()).toEqual({ rooms: 1, guests: 1 });
+      expect(busy.host.connected).toBe(true);
+    } finally {
+      clearInterval(timer);
+    }
+    const late = client();
+    await ready(late);
+    expect(await ask(late, 'guest:join', { code: quiet.code })).toEqual({
+      ok: false,
+      reason: 'no-room',
+    });
+  });
+});
+
 describe('整局遊戲經過中繼', () => {
   it('房主＋兩位客人＋一個電腦，用真的 socket 打完整局；結果和單機重播一致', async () => {
     await relay.close();
