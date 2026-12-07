@@ -60,6 +60,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@sti/peerhost':
+        specifier: workspace:*
+        version: link:../../packages/peerhost
       '@sti/room':
         specifier: workspace:*
         version: link:../../packages/room

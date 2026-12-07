@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sti/peerhost": "workspace:*",
     "@sti/room": "workspace:*",
     "@sti/rules": "workspace:*",
     "react": "^19.3.1",
