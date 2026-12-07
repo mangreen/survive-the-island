@@ -34,6 +34,13 @@ export interface RoomPort {
   submit(seat: PlayerId, steps: readonly Action[]): Promise<StepResult | null>;
   /** 輪到電腦時走一步；沒輪到電腦回傳 null。電腦送出無效動作時拒絕。 */
   stepBot(seat: PlayerId): Promise<StepResult | null>;
+  /**
+   * 房間自己會前進（別的玩家、電腦走了一步）時推送。連線的客人用；同一個執行緒的房間不需要。
+   * 自己送出的動作也會從這裡回來，所以 `submit` 在這種 port 上固定回傳 null。
+   */
+  subscribe?(listener: (result: StepResult) => void): () => void;
+  /** 電腦由誰來走：沒有這個欄位或 true = 這個畫面的 Session；false = 房主那邊，這裡不走電腦 */
+  readonly drivesBots?: boolean;
 }
 
 /** 同一個執行緒裡的房間 */

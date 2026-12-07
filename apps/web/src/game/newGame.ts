@@ -30,21 +30,38 @@ function shuffled(n: number, entropy: Uint32Array): number[] {
  * 排座位和顏色。`shuffle` 時，真人隨機坐一個座位（座位順序就是回合順序），
  * 顏色另外抽一次排列，所以順序和顏色互不相關；不然真人坐第一位、顏色依座位。
  * 抽到的結果直接寫進設定與座位，存檔與重播不用再抽。`entropy` 至少要有「顏色數」個亂數。
+ * 連線房間有好幾位真人（`humans`）：隨機時從所有座位抽出 `humans` 個給真人（`entropy` 再多要有「座位數」個）；
+ * 不隨機時真人坐前面幾位。單人（預設）的行為和結果不變。
  */
 export function assignSeats(
   settings: GameSettings,
   shuffle: boolean,
   entropy: Uint32Array,
+  humans = 1,
 ): { settings: GameSettings; seats: Seat[] } {
   // 重玩或接續來的設定可能已經帶著上一局的顏色排列，先拿掉
   const { colorOrder, ...base } = settings;
   void colorOrder;
-  const human = shuffle ? entropy[0]! % settings.playerCount : 0;
-  const seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
-    i === human ? 'human' : 'bot',
-  );
-  if (!shuffle) return { settings: base, seats };
   const colors = settings.playerCount * (settings.twoColors ? 2 : 1);
+  let seats: Seat[];
+  if (humans === 1) {
+    const human = shuffle ? entropy[0]! % settings.playerCount : 0;
+    seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
+      i === human ? 'human' : 'bot',
+    );
+  } else {
+    if (humans < 1 || humans > settings.playerCount)
+      throw new RangeError('真人數要在 1 到玩家數之間');
+    // 另外用 colors 之後的亂數抽座位，不和顏色的亂數共用
+    const order = shuffle
+      ? shuffled(settings.playerCount, entropy.subarray(colors))
+      : Array.from({ length: settings.playerCount }, (_, i) => i);
+    const taken = new Set(order.slice(0, humans));
+    seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
+      taken.has(i) ? 'human' : 'bot',
+    );
+  }
+  if (!shuffle) return { settings: base, seats };
   return { settings: { ...base, colorOrder: shuffled(colors, entropy) }, seats };
 }
 
