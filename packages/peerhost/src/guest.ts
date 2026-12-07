@@ -1,5 +1,6 @@
 import type { Link } from './link';
-import type { DenyReason, ToGuest, ToHost } from './protocol';
+import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+import { createPeerClient, type DenyReason, type FromHub, type ToHub } from './session';
 
 export type GuestStatus = 'connecting' | 'playing' | 'denied' | 'closed';
 
@@ -33,76 +34,87 @@ export interface GuestOptions {
   readonly token?: string;
 }
 
-/** 客人：只看得到房主送來的、屬於自己座位的畫面 */
+/** 輪替制遊戲的客人：只看得到房主送來的、屬於自己座位的畫面 */
 export function createGuest<Action, View, Event>(
-  link: Link<ToGuest<View, Event>, ToHost>,
+  link: Link<FromHub<KitToGuest<View, Event>>, ToHub>,
   options: GuestOptions = {},
 ): Guest<Action, View, Event> {
-  let state: GuestState<View, Event> = {
-    status: 'connecting',
-    seat: null,
-    token: options.token ?? null,
-    view: null,
-    actor: null,
+  const client = createPeerClient<KitToGuest<View, Event>, KitToHost>(link, {
+    version: KIT_VERSION,
+    ...(options.token === undefined ? {} : { token: options.token }),
+  });
+  let game = {
+    view: null as View | null,
+    actor: null as number | null,
     step: 0,
-    events: [],
+    events: [] as readonly Event[],
+    started: false,
   };
   const listeners = new Set<() => void>();
   const pending = new Map<number, (result: SubmitResult<View, Event>) => void>();
   let nextN = 1;
+  let state = snapshot();
 
-  const update = (next: Partial<GuestState<View, Event>>) => {
-    state = { ...state, ...next };
+  function snapshot(): GuestState<View, Event> {
+    const status: GuestStatus =
+      client.status === 'ready' ? (game.started ? 'playing' : 'connecting') : client.status;
+    return {
+      status,
+      ...(client.denied === null ? {} : { denied: client.denied }),
+      seat: typeof client.id === 'number' ? client.id : null,
+      token: client.token,
+      view: game.view,
+      actor: game.actor,
+      step: game.step,
+      events: game.events,
+    };
+  }
+  const update = () => {
+    state = snapshot();
     for (const listener of listeners) listener();
   };
-  const failAll = (reason: string) => {
-    for (const settle of pending.values()) settle({ ok: false, reason });
-    pending.clear();
-  };
 
-  link.onMessage((message) => {
+  client.onStatus(() => {
+    if (client.status === 'closed') {
+      for (const settle of pending.values()) settle({ ok: false, reason: 'closed' });
+      pending.clear();
+    }
+    update();
+  });
+  client.onMessage((message) => {
     switch (message.t) {
-      case 'welcome':
-        update({ seat: message.seat, token: message.token });
-        break;
-      case 'denied':
-        update({ status: 'denied', denied: message.reason });
-        break;
       case 'full':
-        update({
-          status: 'playing',
-          step: message.step,
-          actor: message.actor,
+        game = {
           view: message.view,
+          actor: message.actor,
+          step: message.step,
           events: [],
-        });
+          started: true,
+        };
+        update();
         break;
-      case 'step': {
+      case 'step':
         // 舊的或重複的更新直接丟掉
-        if (message.step <= state.step) break;
-        update({
-          step: message.step,
-          actor: message.actor,
+        if (message.step <= game.step) break;
+        game = {
+          ...game,
           view: message.view,
+          actor: message.actor,
+          step: message.step,
           events: message.events,
-        });
+        };
+        update();
         if (message.ack) {
           pending.get(message.ack.n)?.({ ok: true, applied: message.ack.applied, state });
           pending.delete(message.ack.n);
         }
         break;
-      }
       case 'rejected':
         pending.get(message.n)?.({ ok: false, reason: message.reason });
         pending.delete(message.n);
         break;
     }
   });
-  link.onClose(() => {
-    failAll('closed');
-    update({ status: 'closed' });
-  });
-  link.send(options.token === undefined ? { t: 'join' } : { t: 'join', token: options.token });
 
   return {
     getState: () => state,
@@ -115,9 +127,9 @@ export function createGuest<Action, View, Event>(
       const n = nextN++;
       return new Promise((resolve) => {
         pending.set(n, resolve);
-        link.send({ t: 'act', n, actions });
+        client.send({ t: 'act', n, actions });
       });
     },
-    close: () => link.close(),
+    close: () => client.close(),
   };
 }

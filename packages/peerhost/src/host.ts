@@ -1,6 +1,7 @@
 import type { GameInstance, HostedGame } from './game';
 import type { Link } from './link';
-import type { ToGuest, ToHost } from './protocol';
+import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+import { createHub, type FromHub, type ToHub } from './session';
 
 export interface Timers {
   set(run: () => void, ms: number): unknown;
@@ -20,21 +21,20 @@ export interface HostOptions<Setup, Action, View, Event> {
 }
 
 export interface Host<View, Event> {
-  /** 收下一條新的連線（客人要先送 `join`） */
-  attach(link: Link<ToHost, ToGuest<View, Event>>): void;
+  /** 收下一條新的連線（客人要先打招呼） */
+  attach(link: Link<ToHub, FromHub<KitToGuest<View, Event>>>): void;
   /** 目前走了幾步 */
   step(): number;
   close(): void;
 }
 
-type GuestLink<View, Event> = Link<ToHost, ToGuest<View, Event>>;
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * 房主：持有完整的遊戲，替每位客人送出**只有他看得到的**畫面。
- * 房主自己的玩家也當一位客人（透過記憶體迴路接進來），所以單人離線、房主、客人走同一條路。
+ * 輪替制遊戲的房主：持有完整的遊戲，替每位客人送出**只有他看得到的**畫面。
+ * 座位就是連線層的身分；房主自己的玩家也當一位客人（透過記憶體迴路接進來），
+ * 所以單人離線、房主、客人走同一條路。
  */
 export function createHost<Setup, Action, View, Event>(
   options: HostOptions<Setup, Action, View, Event>,
@@ -45,15 +45,29 @@ export function createHost<Setup, Action, View, Event>(
   let closed = false;
   let botTimer: unknown = null;
 
-  /** 座位 → 憑證、目前的連線 */
-  const tokens = new Map<number, string>();
-  const links = new Map<number, GuestLink<View, Event>>();
-  const seatOf = new Map<GuestLink<View, Event>, number>();
-
-  const send = (seat: number, message: ToGuest<View, Event>) => links.get(seat)?.send(message);
+  const hub = createHub<KitToGuest<View, Event>>({
+    version: KIT_VERSION,
+    newToken: options.newToken,
+    admit: (taken) => {
+      const seat = instance.seats.findIndex((kind, i) => kind === 'human' && !taken.has(i));
+      return seat < 0 ? null : seat;
+    },
+    onJoin(id) {
+      const seat = id as number;
+      hub.send(seat, { t: 'full', step, actor: instance.actor(), view: instance.view(seat) });
+      // 第一位客人入座後，輪到電腦的局面才開始走
+      if (botTimer === null) scheduleBot([]);
+    },
+    onMessage(id, body) {
+      if (isRecord(body) && body['t'] === 'act') {
+        act(id as number, body['n'], (body as unknown as KitToHost).actions);
+      }
+    },
+  });
 
   function broadcast(events: readonly Event[], ack?: { seat: number; n: number; applied: number }) {
-    for (const seat of links.keys()) {
+    for (const id of hub.connected()) {
+      const seat = id as number;
       const base = {
         t: 'step',
         step,
@@ -61,7 +75,7 @@ export function createHost<Setup, Action, View, Event>(
         events,
         view: instance.view(seat),
       } as const;
-      send(
+      hub.send(
         seat,
         ack && ack.seat === seat ? { ...base, ack: { n: ack.n, applied: ack.applied } } : base,
       );
@@ -88,30 +102,8 @@ export function createHost<Setup, Action, View, Event>(
     );
   }
 
-  function join(link: GuestLink<View, Event>, token: unknown) {
-    if (seatOf.has(link)) return; // 已經入座，重複的 join 不理
-    let seat: number | undefined;
-    if (token !== undefined) {
-      if (typeof token !== 'string') return void link.send({ t: 'denied', reason: 'bad-message' });
-      seat = [...tokens].find(([, t]) => t === token)?.[0];
-      if (seat === undefined) return void link.send({ t: 'denied', reason: 'bad-token' });
-      links.get(seat)?.close(); // 同一個座位只留最新的連線
-    } else {
-      seat = instance.seats.findIndex((kind, i) => kind === 'human' && !tokens.has(i));
-      if (seat < 0) return void link.send({ t: 'denied', reason: 'full' });
-      tokens.set(seat, options.newToken());
-    }
-    links.set(seat, link);
-    seatOf.set(link, seat);
-    link.send({ t: 'welcome', seat, token: tokens.get(seat)! });
-    link.send({ t: 'full', step, actor: instance.actor(), view: instance.view(seat) });
-    // 第一位客人入座後，輪到電腦的局面才開始走
-    if (botTimer === null) scheduleBot([]);
-  }
-
-  function act(link: GuestLink<View, Event>, n: unknown, raw: unknown) {
-    const seat = seatOf.get(link);
-    if (seat === undefined || typeof n !== 'number' || !Array.isArray(raw)) return;
+  function act(seat: number, n: unknown, raw: unknown) {
+    if (typeof n !== 'number' || !Array.isArray(raw)) return;
     const events: Event[] = [];
     let applied = 0;
     let reason = 'rejected';
@@ -136,31 +128,22 @@ export function createHost<Setup, Action, View, Event>(
       applied++;
       events.push(...result.events);
     }
-    if (applied === 0) return void link.send({ t: 'rejected', n, reason });
+    if (applied === 0) {
+      hub.send(seat, { t: 'rejected', n, reason });
+      return;
+    }
     step += applied;
     broadcast(events, { seat, n, applied });
     scheduleBot(events);
   }
 
   return {
-    attach(link) {
-      link.onMessage((message) => {
-        if (closed || !isRecord(message)) return;
-        if (message['t'] === 'join') join(link, message['token']);
-        else if (message['t'] === 'act') act(link, message['n'], message['actions']);
-      });
-      link.onClose(() => {
-        const seat = seatOf.get(link);
-        seatOf.delete(link);
-        // 座位和憑證留著，客人可以帶 token 回來
-        if (seat !== undefined && links.get(seat) === link) links.delete(seat);
-      });
-    },
+    attach: (link) => hub.attach(link),
     step: () => step,
     close() {
       closed = true;
       if (botTimer !== null) timers.clear(botTimer);
-      for (const link of links.values()) link.close();
+      hub.close();
     },
   };
 }

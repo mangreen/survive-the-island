@@ -4,8 +4,9 @@ import {
   loopbackPair,
   type Guest,
   type Timers,
-  type ToGuest,
-  type ToHost,
+  type FromHub,
+  type KitToGuest,
+  type ToHub,
 } from '@sti/peerhost';
 import { createRandom, type Action, type GameEvent } from '@sti/rules';
 import { settings } from '@sti/rules/testing';
@@ -40,7 +41,7 @@ describe('房間接上 peerhost：房主＋客人跑完整局', () => {
 
     const sizes: number[] = [];
     const connect = (): SurviveGuest => {
-      const [guestEnd, hostEnd] = loopbackPair<ToHost, ToGuest<SeatState, GameEvent>>();
+      const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHub<KitToGuest<SeatState, GameEvent>>>();
       host.attach(hostEnd);
       guestEnd.onMessage((message) => sizes.push(JSON.stringify(message).length));
       return createGuest<Action, SeatState, GameEvent>(guestEnd);

@@ -28,6 +28,16 @@ export default tseslint.config(
     },
   },
   {
+    // peerhost 之後要抽到獨立的函式庫給多個遊戲用：不能依賴任何遊戲或本專案的套件
+    files: ['packages/peerhost/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['@sti/*'], message: 'peerhost 不能依賴任何遊戲程式。' }] },
+      ],
+    },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },
