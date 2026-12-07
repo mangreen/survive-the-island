@@ -1,18 +1,18 @@
-/** 房主與客人之間的訊息。遊戲相關的內容（動作、畫面、事件）對這一層都是不透明的 JSON。 */
+/**
+ * 輪替制遊戲套件（host.ts、guest.ts）在連線層（session.ts）之上用的訊息。
+ * 遊戲相關的內容（動作、畫面、事件）對這一層都是不透明的 JSON。
+ */
+
+/** 這個套件的協定版本；訊息格式有不相容的改動時加一 */
+export const KIT_VERSION = 1;
 
 /** 客人 → 房主 */
-export type ToHost =
-  /** 加入：沒帶 token 就領一個空的真人座位；帶了就接回原來的座位 */
-  | { readonly t: 'join'; readonly token?: string }
+export type KitToHost =
   /** 依序送出一個或多個動作（例如一次走好幾步）；n 是客人自己編的號碼，回覆會帶回來 */
-  | { readonly t: 'act'; readonly n: number; readonly actions: readonly unknown[] };
-
-export type DenyReason = 'full' | 'bad-token' | 'bad-message';
+  { readonly t: 'act'; readonly n: number; readonly actions: readonly unknown[] };
 
 /** 房主 → 客人 */
-export type ToGuest<View, Event> =
-  | { readonly t: 'welcome'; readonly seat: number; readonly token: string }
-  | { readonly t: 'denied'; readonly reason: DenyReason }
+export type KitToGuest<View, Event> =
   /** 目前完整狀態（剛加入、接回時送一次） */
   | {
       readonly t: 'full';

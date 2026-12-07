@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createGuest, type Guest } from './guest';
 import { createHost, type Host, type Timers } from './host';
 import { loopbackPair, type Link } from './link';
-import type { ToGuest, ToHost } from './protocol';
+import type { KitToGuest } from './protocol';
+import type { FromHub, ToHub } from './session';
 import { toyGame, type ToyAction, type ToyEvent, type ToySetup, type ToyView } from './toy';
 
 const settle = async () => {
@@ -31,7 +32,8 @@ function manualTimers() {
   return { timers, tick, delays: () => [...jobs.values()].map((j) => j.ms) };
 }
 
-type GuestLink = Link<ToGuest<ToyView, ToyEvent>, ToHost>;
+type FromHost = FromHub<KitToGuest<ToyView, ToyEvent>>;
+type GuestLink = Link<FromHost, ToHub>;
 
 interface Table {
   host: Host<ToyView, ToyEvent>;
@@ -55,7 +57,7 @@ function table(setup: ToySetup, pace?: (events: readonly ToyEvent[]) => number):
   });
   const inbox: string[][] = [];
   const connect = (): GuestLink => {
-    const [guestEnd, hostEnd] = loopbackPair<ToHost, ToGuest<ToyView, ToyEvent>>();
+    const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
     host.attach(hostEnd);
     const log: string[] = [];
     inbox.push(log);
@@ -168,7 +170,7 @@ describe('送出動作', () => {
     const t = table(humans);
     const a = t.join();
     const evil = t.raw();
-    const replies: ToGuest<ToyView, ToyEvent>[] = [];
+    const replies: FromHost[] = [];
     evil.onMessage((m) => replies.push(m));
     await settle();
     for (const junk of [
@@ -180,18 +182,30 @@ describe('送出動作', () => {
       { t: 'act', n: 'x', actions: [] },
       { t: 'nope' },
     ]) {
-      evil.send(junk as unknown as ToHost); // 還沒入座也沒有格式
+      evil.send(junk as unknown as ToHub); // 還沒入座也沒有格式
     }
-    evil.send({ t: 'join' }); // 領走座位 1
-    evil.send({ t: 'act', n: 7, actions: [{ type: 'bump', player: 13 }, 5, null] }); // 讓遊戲丟錯誤
-    evil.send({ t: 'act', n: 8, actions: [{ nope: true }] });
+    evil.send({ t: 'hello', v: 1 }); // 領走座位 1
+    // 入座後亂送：不是物件、格式不對的內容都不理，不會影響房主
+    for (const body of [
+      null,
+      7,
+      [],
+      { t: 'act' },
+      { t: 'act', n: 'x', actions: [] },
+      { t: 'nope' },
+    ]) {
+      evil.send({ t: 'msg', body });
+    }
+    evil.send({
+      t: 'msg',
+      body: { t: 'act', n: 7, actions: [{ type: 'bump', player: 13 }, 5, null] },
+    }); // 讓遊戲丟錯誤
+    evil.send({ t: 'msg', body: { t: 'act', n: 8, actions: [{ nope: true }] } });
     await settle();
-    expect(replies.find((m) => m.t === 'rejected' && m.n === 7)).toMatchObject({
-      reason: 'invalid',
-    });
-    expect(replies.find((m) => m.t === 'rejected' && m.n === 8)).toMatchObject({
-      reason: 'bad-action',
-    });
+    const rejection = (n: number) =>
+      replies.find((m) => m.t === 'msg' && m.body.t === 'rejected' && m.body.n === n);
+    expect(rejection(7)).toMatchObject({ body: { reason: 'invalid' } });
+    expect(rejection(8)).toMatchObject({ body: { reason: 'bad-action' } });
     expect(await a.submit({ type: 'bump', player: 0 })).toMatchObject({ ok: true });
   });
 });
