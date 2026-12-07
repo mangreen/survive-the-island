@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@sti/peerhost": "workspace:*",
+    "socket.io-client": "^4.8.4",
     "@sti/room": "workspace:*",
     "@sti/rules": "workspace:*",
     "react": "^19.3.1",

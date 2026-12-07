@@ -4,7 +4,7 @@
 .PHONY: help dev preview down check
 
 help:
-	@echo "make dev    建置並啟動開發伺服器（http://localhost:5173）"
+	@echo "make dev    建置並啟動開發伺服器（http://localhost:5173）與連線用的中繼伺服器（8787 埠）"
 	@echo "make preview 打包正式版並啟動（http://localhost:4173），用來試斷網遊玩"
 	@echo "make down   停止並移除容器"
 	@echo "make check  在容器內跑完整檢查（format、lint、typecheck、test、build）"

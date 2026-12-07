@@ -454,6 +454,58 @@ button:disabled {
   color: var(--ink-soft);
 }
 
+/* 連線大廳 */
+.room-code {
+  margin: 8px 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-link {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.room-link input,
+.room-code-input input {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.room-link input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.room-code-input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 4px;
+  font-weight: 700;
+}
+
+.room-code-input input {
+  font-size: 1.75rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.room-guests {
+  font-weight: 700;
+}
+
 /* 手機橫向很矮：底列的說明和按鈕排成一列，設定才看得到比較多 */
 @media (orientation: landscape) and (max-height: 499px) {
   .setup-actions {
