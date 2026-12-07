@@ -1,0 +1,17 @@
+{
+  "name": "@sti/peerhost",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "房主權威的回合制多人連線核心：遊戲介面、連線抽象、房主與客人。不依賴任何遊戲，之後會抽到 mangreen/peerhost",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

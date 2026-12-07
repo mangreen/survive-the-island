@@ -1,0 +1,37 @@
+/**
+ * peerhost 對遊戲的要求。遊戲不必知道連線怎麼運作；peerhost 也不知道遊戲的內容，
+ * 所有 Setup／Action／View／Event 對它都只是可以轉成 JSON 的資料。
+ */
+
+export type SeatKind = 'human' | 'bot';
+
+export type StepResult<Event> =
+  | { readonly ok: true; readonly events: readonly Event[] }
+  | { readonly ok: false; readonly reason: string };
+
+/** 一局進行中的遊戲。房主持有它，客人永遠碰不到。 */
+export interface GameInstance<Action, View, Event> {
+  /** 每個座位是真人還是電腦；整局不變 */
+  readonly seats: readonly SeatKind[];
+  /** 現在輪到誰；終局是 null */
+  actor(): number | null;
+  /**
+   * 這個座位看得到的畫面，**已經濾掉看不到的隱藏資訊**。
+   * 只有這份資料會送出房主；這是整個連線設計的隱藏資訊防線。
+   */
+  view(seat: number): View;
+  /** 真人座位送出動作；不合法時回傳原因，遊戲狀態不變 */
+  submit(seat: number, action: Action): StepResult<Event>;
+  /** 輪到電腦時走一步；沒輪到電腦回傳 null */
+  stepBot(): StepResult<Event> | null;
+}
+
+export interface HostedGame<Setup, Action, View, Event> {
+  /** 用設定（與可選的動作日誌）建立一局；日誌套不上就丟錯誤 */
+  create(setup: Setup, history?: readonly Action[]): GameInstance<Action, View, Event>;
+  /**
+   * 檢查從網路收到的動作長得像不像動作，不像就回傳 null。
+   * peerhost 不信任客人傳來的任何東西；是否「合法」仍由 `submit` 判斷。
+   */
+  parseAction(raw: unknown): Action | null;
+}

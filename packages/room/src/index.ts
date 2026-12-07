@@ -7,3 +7,4 @@ export {
   type RoomSetup,
   type Seat,
 } from './room';
+export { survivePeerGame, type SeatState } from './hosted';
