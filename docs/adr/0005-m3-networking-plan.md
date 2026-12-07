@@ -121,6 +121,8 @@ interface GameInstance<Action, View, Event> {
 
 ## 7. 給 king-of-tokyo 與其他遊戲用：peerhost 的分層（提議）
 
+> 2026-12-08 補充：這裡的分層只涵蓋回合制。回合制以外的遊戲（同時行動、即時、鎖步）怎麼支援，見 [ADR-0006](0006-peerhost-other-genres.md)。
+
 擁有者原則（2026-12-07）：peerhost 要確保 **king-of-tokyo 之後能在最少改動下使用**，**其他遊戲能方便 import、開箱即用**。
 
 ### 7.1 對照 king-of-tokyo 的結果
