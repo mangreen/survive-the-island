@@ -40,5 +40,18 @@ export {
   type GuestStatus,
   type SubmitResult,
 } from './guest';
-export { createHost, type Host, type HostOptions, type Timers } from './host';
+export { createHost, type Host, type HostOptions } from './host';
+
+// 選項與預設值
+export {
+  DEFAULT_HEARTBEAT,
+  DEFAULT_HOST_LIMITS,
+  resolveHeartbeat,
+  systemTimers,
+  withDefaults,
+  type HeartbeatOptions,
+  type HeartbeatSetting,
+  type HostLimits,
+  type Timers,
+} from './options';
 export { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
