@@ -24,6 +24,7 @@ RUN corepack enable
 FROM base AS dev
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+COPY apps/relay/package.json apps/relay/
 COPY packages/rules/package.json packages/rules/
 COPY packages/room/package.json packages/room/
 COPY packages/peerhost/package.json packages/peerhost/

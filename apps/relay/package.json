@@ -1,0 +1,24 @@
+{
+  "name": "@sti/relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "連線用的中繼伺服器：房號登記與訊息轉發。不看也不改訊息內容",
+  "scripts": {
+    "start": "node --experimental-strip-types src/main.ts",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sti/peerhost": "workspace:*",
+    "@sti/room": "workspace:*",
+    "@sti/rules": "workspace:*",
+    "@types/node": "^22.19.0",
+    "socket.io-client": "^4.8.4",
+    "vitest": "^5.1.2"
+  }
+}
