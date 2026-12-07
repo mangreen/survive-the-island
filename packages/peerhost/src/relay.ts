@@ -33,6 +33,8 @@ export const RELAY_EVENTS = {
   /** 中繼 → 客人 */
   hostMsg: 'host-msg',
   hostDown: 'host-down',
+  /** 中繼 → 房主與客人：房間被中繼關閉（資訊用，接著連線會被斷開）；目前原因只有 `idle`（閒置） */
+  roomClosed: 'room-closed',
 } as const;
 
 export type HostCreateAck =
