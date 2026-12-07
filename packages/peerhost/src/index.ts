@@ -4,6 +4,18 @@ export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';
 // 連線抽象
 export { loopbackPair, type Link } from './link';
 
+// 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
+export {
+  joinRelayRoom,
+  openRelayRoom,
+  RELAY_EVENTS,
+  type GuestJoinAck,
+  type HostCreateAck,
+  type RelayDeny,
+  type RelayRoom,
+  type SocketLike,
+} from './relay';
+
 // 連線層：身分、憑證、接回、版本（遊戲無關，訊息內容不透明）
 export {
   createHub,
