@@ -1,19 +1,66 @@
 import { createRoom, type GameRecord, type Seat } from '@sti/room';
 import type { GameSettings } from '@sti/rules';
-import { keepSave, replay, viewerOf, type Replayed } from './save';
-import { createLocalSession, type Session } from './session';
+import { keepSave, replay, viewerOf, writeSave, type Replayed } from './save';
+import { openWorkerRoom, type WorkerLike } from './roomWorker';
+import { createLocalSession, createSession, type Session } from './session';
 
-/** 開局或接續一局；之後盤面每變一次就自動存檔 */
-export function openSolo({ room, history }: Replayed): Session {
-  const viewer = viewerOf(room.record().setup.seats);
-  return createLocalSession(room, viewer, undefined, { history, onStep: () => keepSave(room) });
+/** 一局單機：畫面用的 Session，加上離開時要呼叫的 `dispose`（收掉 Worker） */
+export interface SoloGame {
+  readonly session: Session;
+  readonly dispose: () => void;
 }
 
-/** 開一局新的。一開局就存，上一局的存檔才不會在新局走第一步前被當成「上一局」 */
-export function startSolo(settings: GameSettings, shuffle: boolean): Session {
-  const game = newRoom(settings, shuffle);
-  keepSave(game.room);
-  return openSolo(game);
+/** 開 Web Worker 的方法；瀏覽器不支援或測試環境沒有就是 null，直接用主執行緒的房間 */
+export type WorkerFactory = () => WorkerLike;
+
+export const browserWorker = (): WorkerFactory | null =>
+  typeof Worker === 'undefined'
+    ? null
+    : () =>
+        new Worker(new URL('./room.worker.ts', import.meta.url), {
+          type: 'module',
+        }) as unknown as WorkerLike;
+
+/**
+ * 開局或接續一局；之後盤面每變一次就自動存檔。
+ * 房間優先放在 Web Worker（規則運算和電腦思考不卡動畫）；Worker 開不起來就退回主執行緒，玩家不會察覺。
+ * 接續時 `history` 是主執行緒重播出來的遊戲紀錄，Worker 只要接回盤面。
+ */
+export async function openSolo(
+  { room, history }: Replayed,
+  makeWorker: WorkerFactory | null = browserWorker(),
+): Promise<SoloGame> {
+  const record = room.record();
+  const viewer = viewerOf(record.setup.seats);
+  if (makeWorker) {
+    try {
+      const remote = await openWorkerRoom(makeWorker(), record);
+      // 開局時 Worker 已經編好第一份存檔：馬上存，上一局的存檔才不會被當成「上一局」
+      writeSave(remote.latestSave() ?? null);
+      const session = createSession(remote.port, viewer, remote.state, undefined, {
+        history,
+        onStep: () => writeSave(remote.latestSave() ?? null),
+      });
+      return { session, dispose: remote.close };
+    } catch (error) {
+      console.warn('房間的 Web Worker 開不起來，改用主執行緒：', error);
+    }
+  }
+  keepSave(room);
+  const session = createLocalSession(room, viewer, undefined, {
+    history,
+    onStep: () => keepSave(room),
+  });
+  return { session, dispose: () => {} };
+}
+
+/** 開一局新的 */
+export function startSolo(
+  settings: GameSettings,
+  shuffle: boolean,
+  makeWorker: WorkerFactory | null = browserWorker(),
+): Promise<SoloGame> {
+  return openSolo(newRoom(settings, shuffle), makeWorker);
 }
 
 /** 0…n-1 的隨機排列（Fisher–Yates） */
