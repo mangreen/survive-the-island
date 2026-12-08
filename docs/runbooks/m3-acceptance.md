@@ -42,6 +42,17 @@ RELAY_ORIGINS=http://192.168.x.x:5173 BIND_ADDR=0.0.0.0 make dev
 
 手機瀏覽器開 `http://192.168.x.x:5173`，與 Mac 上的分頁連線玩幾步。看：玩法選擇卡好不好點、暱稱輸入、斷線說明。
 
+## 4b. 中繼映像（選做，部署前）
+
+```sh
+make relay                                   # 打包 survive-the-island-relay:latest
+docker run --rm -p 8787:8787 \
+  -e ORIGINS=http://localhost:5173 -e ALLOW_INSECURE_ORIGINS=1 -e TRUST_PROXY=0 \
+  survive-the-island-relay:latest            # 另一個終端機：curl http://localhost:8787/healthz
+```
+
+應該看到 `{"ok":true,"rooms":0}`。部署到 Render／Railway 的步驟見 `apps/relay/README.md`。
+
 ## 5. 五個尺寸（開局畫面與大廳）
 
 | 尺寸 | 看什麼 |
@@ -62,6 +73,7 @@ RELAY_ORIGINS=http://192.168.x.x:5173 BIND_ADDR=0.0.0.0 make dev
 ## 未測
 
 - Mac 上的幀率與 Docker Desktop 4.12 同時起網頁與中繼容器。
+- `make relay` 的實際 docker build（沙盒沒有 docker daemon；依賴安裝與啟動用同樣指令驗過）。
 - 手機真機的觸控手感與區網連線。
 - 公開網路上的中繼（尚未部署）、WebRTC、斷線接回與換房主（M4、M5）。
 

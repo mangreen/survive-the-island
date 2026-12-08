@@ -92,7 +92,11 @@ interface GameInstance<Action, View, Event> {
 
 ## 6. 決定紀錄（2026-12-07，擁有者回覆）
 
-1. **中繼伺服器：本專案另起一個**，不和 king-of-tokyo 共用。M3 期間只在本機起來測試；**部署（地點、費用、金鑰）到時另行請擁有者同意**，我不會自己部署。
+1. **中繼伺服器的歸屬與部署**：
+   - 2026-12-07 當時的決定是「本專案另起一個，不和 king-of-tokyo 共用」。
+   - 2026-12-08 擁有者表示可能隨時改變想法，**所以不在這裡綁定哪一種做法**：獨立、共用、同映像分開部署的比較，以及免費主機與授權各層的取捨，改記在 peerhost 的 [ADR-0003](https://github.com/mangreen/peerhost/blob/main/docs/adr/0003-relay-hosting-and-authorization.md)（比較，不下結論）。
+   - 中繼程式同時支援這幾種做法（嚴格模式 `GAME`／`GAMES`），不需要現在選。
+   - 部署由擁有者自己做：`make relay` 打包成 docker image，部署到 Render 或 Railway；白名單先只允許 `https://mangreen.github.io`。**我不部署**，部署與金鑰仍要擁有者同意。
 2. **外部套件：沿用 king-of-tokyo 的 `socket.io`、`socket.io-client`、`fastify`、`zod`。** 這四個是這次同意的範圍；之後要再加其他套件或大版本升級，仍要先問。
    版本以 king-of-tokyo 現在用的為準（socket.io／socket.io-client ^4.8、fastify ^5、zod ^4），加入時鎖在 lockfile。
 3. **peerhost 取用方式：先放本專案的 `packages/` 開發**，介面穩定後再抽到 mangreen/peerhost。
