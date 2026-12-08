@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
 import { openSolo, startSolo } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
+import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
 import { offlineStore } from './offline';
 import type { Session } from './game/session';
@@ -9,6 +10,7 @@ import {
   HostLobbyScreen,
   JoinScreen,
   useConnectionLost,
+  useRoster,
   type OnlineGame,
 } from './online/OnlineScreens';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
@@ -21,7 +23,7 @@ type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
   /** 連線：房主建房等人／客人輸入房號 */
-  | { kind: 'online-host'; settings: GameSettings; shuffle: boolean }
+  | { kind: 'online-host'; settings: GameSettings; shuffle: boolean; name: string }
   | { kind: 'online-join'; code: string }
   /** 連線的一局：離開時要收掉房間或連線 */
   | { kind: 'online-game'; game: OnlineGame }
@@ -36,9 +38,16 @@ function firstScreen(): Screen {
 
 function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
   const lost = useConnectionLost(game.guest);
+  const roster = useRoster(game.guest);
   return (
     <>
-      <GameScreen session={game.session} onLeave={onLeave} onRestart={onLeave} online />
+      <GameScreen
+        session={game.session}
+        onLeave={onLeave}
+        onRestart={onLeave}
+        online
+        roster={roster}
+      />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>
@@ -53,7 +62,12 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
 
 export function App() {
   const [screen, setScreen] = useState<Screen>(firstScreen);
-  const [choice, setChoice] = useState<SetupChoice>({ opponents: 3, room: DEFAULT_SELECTION });
+  const [choice, setChoice] = useState<SetupChoice>(() => ({
+    mode: 'offline',
+    opponents: 3,
+    nickname: loadNickname(),
+    room: DEFAULT_SELECTION,
+  }));
   // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
   const [saved, setSaved] = useState(loadSave);
   const offline = useSyncExternalStore(offlineStore.subscribe, offlineStore.get);
@@ -74,6 +88,7 @@ export function App() {
         relay={relay}
         settings={screen.settings}
         shuffle={screen.shuffle}
+        name={screen.name}
         onStarted={(game) => setScreen({ kind: 'online-game', game })}
         onBack={back}
       />
@@ -84,6 +99,7 @@ export function App() {
       <JoinScreen
         relay={relay}
         initialCode={screen.code}
+        initialName={choice.nickname}
         onJoined={(game) => setScreen({ kind: 'online-game', game })}
         onBack={back}
       />
@@ -139,6 +155,7 @@ export function App() {
                   kind: 'online-host',
                   settings: gameSettings(choice.room, choice.opponents + 1),
                   shuffle: choice.room.seating === 'random',
+                  name: choice.nickname,
                 }),
               join: () => setScreen({ kind: 'online-join', code: '' }),
             }

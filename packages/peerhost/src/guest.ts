@@ -5,7 +5,7 @@ import { createPeerClient, type DenyReason, type FromHub, type ToHub } from './s
 
 export type GuestStatus = 'connecting' | 'playing' | 'denied' | 'closed';
 
-export interface GuestState<View, Event> {
+export interface GuestState<View, Event, Profile = unknown> {
   readonly status: GuestStatus;
   readonly denied?: DenyReason;
   readonly seat: number | null;
@@ -16,23 +16,31 @@ export interface GuestState<View, Event> {
   readonly step: number;
   /** 最近一次更新帶來的公開事件 */
   readonly events: readonly Event[];
+  /** 每個座位的自我介紹（座位順序，沒有是 null）；房主沒開這個功能時是空的 */
+  readonly roster: readonly (Profile | null)[];
 }
 
-export type SubmitResult<View, Event> =
-  | { readonly ok: true; readonly applied: number; readonly state: GuestState<View, Event> }
+export type SubmitResult<View, Event, Profile = unknown> =
+  | {
+      readonly ok: true;
+      readonly applied: number;
+      readonly state: GuestState<View, Event, Profile>;
+    }
   | { readonly ok: false; readonly reason: string };
 
-export interface Guest<Action, View, Event> {
-  getState(): GuestState<View, Event>;
+export interface Guest<Action, View, Event, Profile = unknown> {
+  getState(): GuestState<View, Event, Profile>;
   subscribe(listener: () => void): () => void;
   /** 依序送出一個或多個動作；房主回覆後完成。全部被拒絕時 ok 是 false */
-  submit(...actions: readonly Action[]): Promise<SubmitResult<View, Event>>;
+  submit(...actions: readonly Action[]): Promise<SubmitResult<View, Event, Profile>>;
   close(): void;
 }
 
 export interface GuestOptions {
   /** 有憑證就接回原來的座位，沒有就領一個空位 */
   readonly token?: string;
+  /** 自我介紹（例如暱稱），房主的 `profile` 會檢查後放進名單 */
+  readonly meta?: unknown;
   /** 太久沒聽到房主任何訊息就當作斷線；預設不啟用 */
   readonly heartbeat?: HeartbeatSetting;
   readonly timers?: Timers;
@@ -40,13 +48,14 @@ export interface GuestOptions {
 }
 
 /** 輪替制遊戲的客人：只看得到房主送來的、屬於自己座位的畫面 */
-export function createGuest<Action, View, Event>(
+export function createGuest<Action, View, Event, Profile = unknown>(
   link: Link<FromHub<KitToGuest<View, Event>>, ToHub>,
   options: GuestOptions = {},
-): Guest<Action, View, Event> {
+): Guest<Action, View, Event, Profile> {
   const client = createPeerClient<KitToGuest<View, Event>, KitToHost>(link, {
     version: KIT_VERSION,
     ...(options.token === undefined ? {} : { token: options.token }),
+    ...(options.meta === undefined ? {} : { meta: options.meta }),
     ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
     ...(options.timers ? { timers: options.timers } : {}),
     ...(options.now ? { now: options.now } : {}),
@@ -57,13 +66,14 @@ export function createGuest<Action, View, Event>(
     step: 0,
     events: [] as readonly Event[],
     started: false,
+    roster: [] as readonly (Profile | null)[],
   };
   const listeners = new Set<() => void>();
-  const pending = new Map<number, (result: SubmitResult<View, Event>) => void>();
+  const pending = new Map<number, (result: SubmitResult<View, Event, Profile>) => void>();
   let nextN = 1;
   let state = snapshot();
 
-  function snapshot(): GuestState<View, Event> {
+  function snapshot(): GuestState<View, Event, Profile> {
     const status: GuestStatus =
       client.status === 'ready' ? (game.started ? 'playing' : 'connecting') : client.status;
     return {
@@ -75,6 +85,7 @@ export function createGuest<Action, View, Event>(
       actor: game.actor,
       step: game.step,
       events: game.events,
+      roster: game.roster,
     };
   }
   const update = () => {
@@ -98,6 +109,7 @@ export function createGuest<Action, View, Event>(
           step: message.step,
           events: [],
           started: true,
+          roster: game.roster,
         };
         update();
         break;
@@ -116,6 +128,10 @@ export function createGuest<Action, View, Event>(
           pending.get(message.ack.n)?.({ ok: true, applied: message.ack.applied, state });
           pending.delete(message.ack.n);
         }
+        break;
+      case 'roster':
+        game = { ...game, roster: message.profiles as readonly (Profile | null)[] };
+        update();
         break;
       case 'rejected':
         pending.get(message.n)?.({ ok: false, reason: message.reason });

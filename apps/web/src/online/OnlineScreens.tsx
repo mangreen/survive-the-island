@@ -1,8 +1,9 @@
 /** 連線大廳的兩個畫面：房主（建房、等人、開始）與客人（輸入房號、等房主開始）。邏輯在 game/lobby.ts。 */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
 import type { OnlineGuest } from '../game/guestPort';
 import { joinLobby, openHostLobby, type HostLobby, type LobbyState } from '../game/lobby';
+import { limitName, saveNickname } from '../game/profile';
 import type { Session } from '../game/session';
 import { t } from '../i18n';
 import { cleanCode, connectRelay, joinerFor, openerFor, ROOM_CODE, shareLink } from './relay';
@@ -10,7 +11,8 @@ import { cleanCode, connectRelay, joinerFor, openerFor, ROOM_CODE, shareLink } f
 /** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
 export interface OnlineGame {
   readonly session: Session;
-  readonly guest: OnlineGuest | null;
+  /** 這一端的連線（名單與斷線都從這裡看） */
+  readonly guest: OnlineGuest;
   readonly close: () => void;
 }
 
@@ -21,11 +23,12 @@ interface HostProps {
   readonly relay: string;
   readonly settings: GameSettings;
   readonly shuffle: boolean;
+  readonly name: string;
   readonly onStarted: (game: OnlineGame) => void;
   readonly onBack: () => void;
 }
 
-export function HostLobbyScreen({ relay, settings, shuffle, onStarted, onBack }: HostProps) {
+export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onBack }: HostProps) {
   const text = t.online;
   const [lobby, setLobby] = useState<HostLobby | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +45,8 @@ export function HostLobbyScreen({ relay, settings, shuffle, onStarted, onBack }:
       const connection = await connectRelay(relay);
       if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setError(text.relayFailed);
-      const result = await openHostLobby(openerFor(connection.socket), settings);
+      saveNickname(name);
+      const result = await openHostLobby(openerFor(connection.socket), settings, name);
       if (cancelled) {
         if (result.ok) result.lobby.close();
         return;
@@ -55,7 +59,7 @@ export function HostLobbyScreen({ relay, settings, shuffle, onStarted, onBack }:
       cancelled = true;
       if (!handedOver.current) opened?.close();
     };
-  }, [relay, settings, text]);
+  }, [relay, settings, name, text]);
 
   const link = lobby ? shareLink(lobby.code) : '';
   const copy = async () => {
@@ -73,7 +77,7 @@ export function HostLobbyScreen({ relay, settings, shuffle, onStarted, onBack }:
       const game = await lobby.start(shuffle);
       if (!game) return;
       handedOver.current = true;
-      onStarted({ session: game.session, guest: null, close: () => lobby.close() });
+      onStarted({ session: game.session, guest: game.guest, close: () => lobby.close() });
     } catch {
       setStarting(false);
       setError(text.reasons.closed);
@@ -110,6 +114,14 @@ export function HostLobbyScreen({ relay, settings, shuffle, onStarted, onBack }:
             <p role="status" className="room-guests">
               {text.host.guests(state?.guests ?? 0, state?.capacity ?? 0)}
             </p>
+            <ol className="room-players" aria-label={text.host.who}>
+              {(state?.names ?? []).map((who, i) => (
+                <li key={i}>
+                  {who}
+                  {i === 0 && text.host.you}
+                </li>
+              ))}
+            </ol>
             <p>{text.host.startHelp(humans, settings.playerCount)}</p>
           </>
         )}
@@ -143,13 +155,15 @@ function useLobbyState(lobby: HostLobby | null): LobbyState | null {
 interface JoinProps {
   readonly relay: string;
   readonly initialCode: string;
+  readonly initialName: string;
   readonly onJoined: (game: OnlineGame) => void;
   readonly onBack: () => void;
 }
 
-export function JoinScreen({ relay, initialCode, onJoined, onBack }: JoinProps) {
+export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }: JoinProps) {
   const text = t.online;
   const [code, setCode] = useState(initialCode);
+  const [name, setName] = useState(initialName);
   const [phase, setPhase] = useState<'form' | 'connecting' | 'waiting'>('form');
   const [error, setError] = useState<string | null>(null);
   // 離開畫面時要收掉進行到一半的連線（開局後由 App 接手）
@@ -171,7 +185,8 @@ export function JoinScreen({ relay, initialCode, onJoined, onBack }: JoinProps) 
       setPhase('form');
       return setError(text.relayFailed);
     }
-    const joined = await joinLobby(joinerFor(connection.socket, code));
+    saveNickname(name);
+    const joined = await joinLobby(joinerFor(connection.socket, code), name);
     if (!joined.ok) {
       setPhase('form');
       return setError(reasonText(joined.reason));
@@ -192,6 +207,19 @@ export function JoinScreen({ relay, initialCode, onJoined, onBack }: JoinProps) 
     <main className="setup">
       <div className="setup-body">
         <h1>{text.join.heading}</h1>
+        <label className="room-nickname">
+          {text.join.nickname}
+          <input
+            value={name}
+            maxLength={16}
+            autoComplete="nickname"
+            disabled={phase !== 'form'}
+            aria-describedby="join-nickname-help"
+            onChange={(e) => setName(limitName(e.target.value))}
+            onKeyDown={(e) => e.key === 'Enter' && void join()}
+          />
+          <small id="join-nickname-help">{text.join.nicknameHelp}</small>
+        </label>
         <label className="room-code-input">
           {text.join.code}
           <input
@@ -231,13 +259,17 @@ export function JoinScreen({ relay, initialCode, onJoined, onBack }: JoinProps) 
 }
 
 /** 連線遊戲中，客人這一端的連線斷了：蓋一層說明，讓玩家回開局畫面 */
-export function useConnectionLost(guest: OnlineGuest | null): boolean {
+export function useConnectionLost(guest: OnlineGuest): boolean {
   const [lost, setLost] = useState(false);
   useEffect(() => {
-    if (!guest) return;
     const check = () => setLost(guest.getState().status === 'closed');
     check();
     return guest.subscribe(check);
   }, [guest]);
   return lost;
+}
+
+/** 名單上每個座位的名字（座位順序）；沒有名字的座位是電腦。名單有變就重畫 */
+export function useRoster(guest: OnlineGuest): readonly (string | null)[] {
+  return useSyncExternalStore(guest.subscribe, () => guest.getState().roster);
 }

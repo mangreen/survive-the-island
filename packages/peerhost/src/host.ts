@@ -31,6 +31,11 @@ export interface HostOptions<Setup, Action, View, Event> {
   readonly onGuestIdle?: (seat: number) => void;
   /** 時鐘，測試用；預設 Date.now */
   readonly now?: () => number;
+  /**
+   * 把客人打招呼附的自我介紹（不可信）檢查、整理成可以給大家看的樣子（例如暱稱）；
+   * `taken` 是其他座位目前的介紹，可以用來避免重名。回傳 null 代表沒有。沒給就不收任何自我介紹。
+   */
+  readonly profile?: (meta: unknown, taken: readonly unknown[]) => unknown;
 }
 
 export interface Host<View, Event> {
@@ -57,6 +62,8 @@ export function createHost<Setup, Action, View, Event>(
   let step = options.history?.length ?? 0;
   let closed = false;
   let botTimer: unknown = null;
+  /** 每個座位的自我介紹，座位順序 */
+  const profiles: unknown[] = [];
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
 
   const hub = createHub<KitToGuest<View, Event>>({
@@ -71,9 +78,18 @@ export function createHost<Setup, Action, View, Event>(
       const seat = instance.seats.findIndex((kind, i) => kind === 'human' && !taken.has(i));
       return seat < 0 ? null : seat;
     },
-    onJoin(id) {
+    onJoin(id, resumed, meta) {
       const seat = id as number;
+      if (!resumed && options.profile) {
+        const others = profiles.map((p, i) => (i === seat ? null : p));
+        profiles[seat] = options.profile(meta, others) ?? null;
+      }
       hub.send(seat, { t: 'full', step, actor: instance.actor(), view: instance.view(seat) });
+      // 名單：座位順序，沒人介紹的是 null；大家都重送一份
+      if (options.profile) {
+        const roster = instance.seats.map((_, i) => profiles[i] ?? null);
+        for (const other of hub.connected()) hub.send(other, { t: 'roster', profiles: roster });
+      }
       // 第一位客人入座後，輪到電腦的局面才開始走
       if (botTimer === null) scheduleBot([]);
     },

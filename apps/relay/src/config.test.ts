@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { spawn, spawnSync } from 'node:child_process';
+import { describe, expect, it, vi } from 'vitest';
 import { checkOrigin, checkRelayConfig, isLoopbackHost } from './config.ts';
 import { startRelay } from './relay.ts';
 
@@ -29,6 +29,22 @@ describe('來源檢查', () => {
       expect(checkOrigin(bad), bad).not.toBeNull();
   });
 
+  it('測試環境放寬（allowInsecure）：只放寬非本機 http，其他規則照舊', () => {
+    expect(checkOrigin('http://192.168.1.20:5173')).not.toBeNull(); // 預設還是擋
+    expect(checkOrigin('http://192.168.1.20:5173', true)).toBeNull();
+    expect(checkOrigin('http://game.example', true)).toBeNull();
+    for (const bad of [
+      '*',
+      'http://*.example.com',
+      'http://192.168.1.20:5173/',
+      'http://192.168.1.20:5173/play',
+      'ftp://192.168.1.20',
+      'null',
+      '',
+    ])
+      expect(checkOrigin(bad, true), bad).not.toBeNull();
+  });
+
   it('本機位址判斷', () => {
     for (const h of ['localhost', '127.0.0.1', '127.1.2.3', '::1'])
       expect(isLoopbackHost(h)).toBe(true);
@@ -39,6 +55,16 @@ describe('來源檢查', () => {
 
 describe('設定檢查', () => {
   const good = { origins: ['https://game.example'] };
+
+  it('非本機 http 來源：預設被指出來，明確開 allowInsecureOrigins 才通過', async () => {
+    const lan = { origins: ['http://192.168.1.20:5173'] };
+    expect(checkRelayConfig(lan)).toHaveLength(1);
+    expect(checkRelayConfig({ ...lan, allowInsecureOrigins: false })).toHaveLength(1);
+    expect(checkRelayConfig({ ...lan, allowInsecureOrigins: true })).toEqual([]);
+    await expect(startRelay({ ...lan, port: 0 })).rejects.toThrow('https');
+    const relay = await startRelay({ ...lan, port: 0, allowInsecureOrigins: true });
+    await relay.close();
+  });
 
   it('預設值與合理的設定沒有問題', () => {
     expect(checkRelayConfig(good)).toEqual([]);
@@ -94,6 +120,30 @@ describe('main.ts 啟動檢查', () => {
     const result = run({ HOST: '0.0.0.0' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('ORIGINS');
+  });
+
+  it('非本機 http 來源：預設拒絕；ALLOW_INSECURE_ORIGINS=1 才啟動並印警告', async () => {
+    const origins = 'http://192.168.1.20:5173';
+    const strict = run({ ORIGINS: origins, PORT: '0' });
+    expect(strict.status).toBe(1);
+    expect(strict.stderr).toContain('https');
+    // 啟動成功的程序不會自己結束，所以給它訊號再看輸出
+    const child = spawn('node', ['--experimental-strip-types', '--no-warnings', 'src/main.ts'], {
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        ORIGINS: origins,
+        PORT: '0',
+        ALLOW_INSECURE_ORIGINS: '1',
+      },
+    });
+    let output = '';
+    child.stdout.on('data', (d: Buffer) => (output += d.toString()));
+    child.stderr.on('data', (d: Buffer) => (output += d.toString()));
+    await vi.waitFor(() => expect(output).toContain('中繼伺服器啟動'), { timeout: 10_000 });
+    child.kill('SIGTERM');
+    expect(output).toContain('ALLOW_INSECURE_ORIGINS');
+    // 放寬只有 http 這一條，萬用字元照樣擋
+    expect(run({ ORIGINS: '*', ALLOW_INSECURE_ORIGINS: '1' }).status).toBe(1);
   });
 
   it('來源含萬用字元、埠號不合法：拒絕啟動', () => {

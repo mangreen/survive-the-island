@@ -21,6 +21,11 @@ export interface RelayOptions {
    * 所以有帶 Origin 的連線一律要在清單內；沒帶 Origin 的（非瀏覽器程式）不檢查。
    */
   readonly origins: readonly string[];
+  /**
+   * 只給測試環境：允許非本機的 `http://` 來源（例如用區網的手機連開發機）。預設關閉，
+   * 正式環境不要開——http 上的連線內容（房號、憑證）沒有加密。萬用字元等其他檢查不變。
+   */
+  readonly allowInsecureOrigins?: boolean;
   readonly maxRooms?: number;
   /** 每間房最多幾位客人（不含房主） */
   readonly maxGuests?: number;

@@ -105,11 +105,13 @@ interface Props {
   readonly onLeave: () => void;
   /** 用同樣的設定開新的一局 */
   readonly onRestart: () => void;
-  /** 連線房間：不能暫停、不能重玩，別的座位一律叫「玩家」（看不出是不是電腦） */
+  /** 連線房間：不能暫停、不能重玩 */
   readonly online?: boolean;
+  /** 連線房間的名單（座位順序）：有名字的是真人，沒有名字（null）的是電腦；還沒收到名單時叫「玩家」 */
+  readonly roster?: readonly (string | null)[];
 }
 
-export function GameScreen({ session, onLeave, onRestart, online = false }: Props) {
+export function GameScreen({ session, onLeave, onRestart, online = false, roster = [] }: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
     session.subscribe,
@@ -119,10 +121,16 @@ export function GameScreen({ session, onLeave, onRestart, online = false }: Prop
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
   // 電腦依座位順序編號，跳過自己：真人不一定坐第一位
-  const name: NameOf = (player) =>
-    player === view.you
-      ? text.you
-      : (online ? text.otherPlayer : text.computer)(player < view.you ? player + 1 : player);
+  const name: NameOf = (player) => {
+    if (player === view.you) return text.you;
+    if (online && roster.length > 0) {
+      const who = roster[player];
+      if (who) return who;
+      // 名單上沒有名字的座位是電腦，依座位順序編號
+      return text.computer(roster.slice(0, player + 1).filter((x) => !x).length);
+    }
+    return (online ? text.otherPlayer : text.computer)(player < view.you ? player + 1 : player);
+  };
   const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
