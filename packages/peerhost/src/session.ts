@@ -14,7 +14,7 @@ export type DenyReason = 'full' | 'bad-token' | 'bad-version' | 'bad-message';
 /** 客人 → 房主 */
 export type ToHub =
   /** 打招呼：沒帶憑證就領一個新身分；帶了就接回原來的 */
-  | { readonly t: 'hello'; readonly v: number; readonly token?: string }
+  | { readonly t: 'hello'; readonly v: number; readonly token?: string; readonly meta?: unknown }
   | { readonly t: 'msg'; readonly body: unknown }
   /** 回應心跳（只有對方開了心跳才會用到；收到不認得的訊息一律忽略，所以不改版本號） */
   | { readonly t: 'pong' };
@@ -39,7 +39,8 @@ export interface HubOptions {
   /** 新客人（沒有憑證）要領什麼身分；`taken` 是已經有人領走的；回傳 null 代表滿了 */
   readonly admit: (taken: ReadonlySet<PeerId>) => PeerId | null;
   /** 客人入座（`resumed` 代表是帶著憑證回來的）。這時可以開始送訊息給他 */
-  readonly onJoin: (id: PeerId, resumed: boolean) => void;
+  /** `meta` 是客人打招呼時附的自我介紹（任何 JSON，沒帶就是 undefined）；不可信，使用前要自己檢查 */
+  readonly onJoin: (id: PeerId, resumed: boolean, meta?: unknown) => void;
   readonly onMessage: (id: PeerId, body: unknown) => void;
   /** 連線斷了；身分與憑證仍保留，客人可以帶憑證回來 */
   readonly onLeave?: (id: PeerId) => void;
@@ -122,7 +123,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
       tickHandle = timers.set(tick, tickMs);
   }
 
-  function hello(link: HubLink, version: unknown, token: unknown) {
+  function hello(link: HubLink, version: unknown, token: unknown, meta: unknown) {
     if (version !== options.version) return void link.send({ t: 'denied', reason: 'bad-version' });
     let id: PeerId | null;
     let resumed = false;
@@ -143,7 +144,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
     seen.set(link, { heard: t, acted: t, idle: false });
     schedule();
     link.send({ t: 'hi', id, token: tokens.get(id)!, resumed });
-    options.onJoin(id, resumed);
+    options.onJoin(id, resumed, meta);
   }
 
   return {
@@ -153,7 +154,8 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
         const id = idOf.get(link);
         if (id === undefined) {
           // 還沒打招呼的連線，除了 hello 什麼都不理
-          if (message['t'] === 'hello') hello(link, message['v'], message['token']);
+          if (message['t'] === 'hello')
+            hello(link, message['v'], message['token'], message['meta']);
           return;
         }
         const info = seen.get(link);
@@ -203,6 +205,8 @@ export interface PeerClient<In, Out> {
 export interface PeerClientOptions {
   readonly version: number;
   readonly token?: string;
+  /** 打招呼時附上的自我介紹（例如暱稱），任何 JSON；房主端的 `onJoin` 會收到 */
+  readonly meta?: unknown;
   /** 太久沒聽到房主任何訊息就當作斷線（需要房主也開心跳，否則閒著時聽不到）。預設不啟用 */
   readonly heartbeat?: HeartbeatSetting;
   readonly timers?: Timers;
@@ -272,11 +276,12 @@ export function createPeerClient<In, Out>(
     }
   });
   link.onClose(closeNow);
-  link.send(
-    options.token === undefined
-      ? { t: 'hello', v: options.version }
-      : { t: 'hello', v: options.version, token: options.token },
-  );
+  link.send({
+    t: 'hello',
+    v: options.version,
+    ...(options.token === undefined ? {} : { token: options.token }),
+    ...(options.meta === undefined ? {} : { meta: options.meta }),
+  });
 
   return {
     get status() {

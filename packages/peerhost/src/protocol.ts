@@ -32,5 +32,10 @@ export type KitToGuest<View, Event> =
       readonly view: View;
       readonly ack?: { readonly n: number; readonly applied: number };
     }
+  /**
+   * 每個座位的自我介紹（座位順序，沒有就是 null，例如電腦座位）。有人入座時對所有人重送；
+   * 內容是房主檢查過的 `profile`，客人可以直接顯示。
+   */
+  | { readonly t: 'roster'; readonly profiles: readonly unknown[] }
   /** 一個動作都沒套用 */
   | { readonly t: 'rejected'; readonly n: number; readonly reason: string };
