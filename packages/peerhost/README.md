@@ -190,6 +190,21 @@ const host = createHost({
 
 心跳是連線層的 `ping`／`pong`，不認得的訊息一律忽略，所以沒有開心跳的另一端不受影響，協定版本不變。
 
+## 玩家自我介紹（暱稱）
+
+客人打招呼時可以附一份自我介紹（`createGuest` 的 `meta`，任何 JSON）。房主端的 `profile(meta, taken)` 負責**檢查並整理**成可以給大家看的樣子（長度、字元、重名都在這裡處理，`meta` 來自網路，不可信），回傳值放進名單；有人入座時，所有人都會收到一份新的名單，客人從 `getState().roster` 讀（座位順序，沒有介紹的座位是 `null`，例如電腦）。
+
+```ts
+const host = createHost({
+  game, setup, timers, newToken,
+  profile: (meta, taken) => uniqueName(cleanName(meta?.name) ?? '玩家', taken),
+});
+const guest = createGuest(link, { meta: { name: '小明' } });
+// guest.getState().roster → ['小明', '小華', null]
+```
+
+房主沒給 `profile` 就不收任何介紹、也不送名單。帶憑證接回原座位時不會被新的介紹蓋掉。這是新增的選用欄位和訊息，沒用到的一端行為不變，協定版本不變。
+
 ## 規則（遊戲作者要知道）
 
 - 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。

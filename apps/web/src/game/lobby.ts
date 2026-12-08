@@ -22,6 +22,7 @@ import { survivePeerGame, type RoomSetup, type SeatState } from '@sti/room';
 import type { Action, GameEvent, GameSettings, PlayerId } from '@sti/rules';
 import { openOnlineSession, type JoinFailure, type OnlineGuest } from './guestPort';
 import { assignSeats } from './newGame';
+import { profileMeta, profileOf } from './profile';
 import { botDelay, type Session } from './session';
 
 type FromHost = FromHub<KitToGuest<SeatState, GameEvent>>;
@@ -62,6 +63,8 @@ export interface LobbyState {
   readonly guests: number;
   /** 最多還能再進幾位客人（玩家數 − 1） */
   readonly capacity: number;
+  /** 目前每位真人的名字，依入座順序（第一個是房主）；開局後座位就照這個順序排 */
+  readonly names: readonly string[];
   readonly started: boolean;
 }
 
@@ -69,6 +72,8 @@ export interface StartedGame {
   readonly session: Session;
   readonly seat: PlayerId;
   readonly host: Host<SeatState, GameEvent>;
+  /** 房主自己的連線端；名單（`getState().roster`）從這裡讀 */
+  readonly guest: OnlineGuest;
 }
 
 export interface HostLobby {
@@ -81,13 +86,22 @@ export interface HostLobby {
 }
 
 /** 先收下連線上來的訊息，等有人接手再一次交出去；中途斷線也記得 */
-function held(link: HostSide) {
+function held(link: HostSide, onMeta: () => void) {
   const queue: ToHub[] = [];
   const closes: (() => void)[] = [];
   let handler: ((m: ToHub) => void) | null = null;
   let closed = false;
   let leave: () => void = () => {};
-  link.onMessage((message) => (handler ? handler(message) : void queue.push(message)));
+  let meta: unknown;
+  link.onMessage((message) => {
+    // 打招呼裡附的自我介紹先記下來，大廳要顯示名字；訊息本身照原樣交給房主
+    if (message.t === 'hello' && meta === undefined && message.meta !== undefined) {
+      meta = message.meta;
+      onMeta(); // 連線先到、招呼晚一步才到：名字有了要讓大廳重畫
+    }
+    if (handler) handler(message);
+    else queue.push(message);
+  });
   link.onClose(() => {
     closed = true;
     leave();
@@ -107,6 +121,7 @@ function held(link: HostSide) {
   };
   return {
     side,
+    meta: () => meta,
     isClosed: () => closed,
     onLeave: (run: () => void) => void (leave = run),
   };
@@ -115,6 +130,8 @@ function held(link: HostSide) {
 export async function openHostLobby(
   open: OpenRoom,
   settings: GameSettings,
+  /** 房主自己的暱稱（可以是空字串） */
+  hostName: string,
   deps: LobbyDeps = browserDeps(),
 ): Promise<
   { readonly ok: true; readonly lobby: HostLobby } | { readonly ok: false; readonly reason: string }
@@ -127,11 +144,20 @@ export async function openHostLobby(
   const changed = () => {
     for (const listener of listeners) listener();
   };
+  const hostMeta = profileMeta(hostName);
+  /** 房主先、客人依序：和開局後 `profileOf` 排出來的名單一致 */
+  const namesNow = (): string[] => {
+    const names: string[] = [];
+    for (const meta of [hostMeta, ...waiting.map((entry) => entry.meta())]) {
+      names.push(profileOf(meta, names));
+    }
+    return names;
+  };
 
   const opened = await open((link) => {
     if (host) return void host.attach(link); // 開局後才來的：照一般流程，座位滿了會被拒絕
     if (waiting.length >= capacity) return void link.close();
-    const entry = held(link);
+    const entry = held(link, changed);
     entry.onLeave(() => {
       const at = waiting.indexOf(entry);
       if (at >= 0) waiting.splice(at, 1); // 開局後離開的人不在名單裡
@@ -144,7 +170,7 @@ export async function openHostLobby(
 
   const lobby: HostLobby = {
     code: opened.room.code,
-    getState: () => ({ guests: waiting.length, capacity, started }),
+    getState: () => ({ guests: waiting.length, capacity, names: namesNow(), started }),
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -168,6 +194,7 @@ export async function openHostLobby(
         setup,
         timers: deps.timers,
         newToken: deps.newToken,
+        profile: profileOf,
         // 電腦由房主走，節奏和單人一樣：等房主自己這邊的演出演完
         pace: (events) => {
           const view = own?.getState().view?.view;
@@ -176,14 +203,16 @@ export async function openHostLobby(
       });
       const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
       host.attach(hostEnd);
-      own = createGuest<Action, SeatState, GameEvent>(guestEnd);
+      own = createGuest<Action, SeatState, GameEvent, string>(guestEnd, {
+        ...(hostMeta ? { meta: hostMeta } : {}),
+      });
       // 房主自己先入座，座位順序才固定（房主拿第一個真人座位），再接暫存的客人
       const opened = await openOnlineSession(own, deps.timers);
       if (!opened.ok) throw new Error('房主自己的玩家沒能入座');
       session = opened.session;
       for (const entry of entries) host.attach(entry.side);
       changed();
-      return { session, seat: opened.seat, host };
+      return { session, seat: opened.seat, host, guest: own };
     },
     close() {
       started = true;
@@ -196,7 +225,10 @@ export async function openHostLobby(
 }
 
 /** 客人加入：連上房主後馬上回傳；`ready` 在房主開局、客人拿到第一份狀態時完成（或失敗） */
-export async function joinLobby(join: JoinRoom): Promise<
+export async function joinLobby(
+  join: JoinRoom,
+  name: string,
+): Promise<
   | {
       readonly ok: true;
       readonly guest: OnlineGuest;
@@ -206,7 +238,10 @@ export async function joinLobby(join: JoinRoom): Promise<
 > {
   const joined = await join();
   if (!joined.ok) return joined;
-  const guest = createGuest<Action, SeatState, GameEvent>(joined.link);
+  const meta = profileMeta(name);
+  const guest = createGuest<Action, SeatState, GameEvent, string>(joined.link, {
+    ...(meta ? { meta } : {}),
+  });
   return { ok: true, guest, ready: openOnlineSession(guest) };
 }
 

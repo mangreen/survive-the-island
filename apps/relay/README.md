@@ -13,10 +13,10 @@ pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
 
 ## 事件
 
-| 方向            | 事件                                                        |
-| --------------- | ----------------------------------------------------------- |
-| 客戶端 → 伺服器 | `host:create` `guest:join` `to-host` `to-peer` `kick`       |
-| 伺服器 → 客戶端 | `peer-open` `peer-msg` `peer-close` `host-msg` `host-down`  |
+| 方向            | 事件                                                       |
+| --------------- | ---------------------------------------------------------- |
+| 客戶端 → 伺服器 | `host:create` `guest:join` `to-host` `to-peer` `kick`      |
+| 伺服器 → 客戶端 | `peer-open` `peer-msg` `peer-close` `host-msg` `host-down` |
 
 ## 防護（M3 本機版）
 
@@ -30,7 +30,9 @@ pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
 ## 啟動前的設定檢查（`config.ts`）
 
 設定不安全或不合理就**不啟動**，並列出所有問題：
+
 - 來源（`ORIGINS`）至少一個；不能有萬用字元、路徑、結尾斜線；非本機的來源必須是 `https`。
+  - **測試環境可以放寬**：環境變數 `ALLOW_INSECURE_ORIGINS=1`（程式選項 `allowInsecureOrigins`）讓非本機的 `http://` 來源也通過，例如用區網的手機連開發機：`RELAY_ORIGINS=http://192.168.1.20:5173 BIND_ADDR=0.0.0.0 make dev`。啟動時會印警告。只放寬 http 這一條：萬用字元、路徑、結尾斜線照樣擋，來源仍要一個一個列。預設關閉，正式環境不要開（http 上的房號與憑證沒有加密）。
 - 所有上限都要是有限的整數／數字，沒有「不限制」：房間數、客人數、單則大小、流量、房號長度（至少 4）、閒置時間。
 - `main.ts`：`HOST` 不是本機位址時，必須明確設定 `ORIGINS`（不會套用開發用預設）；`PORT` 要是 0～65535 的整數。
 - 不讀、不寫任何金鑰；沒有硬寫的憑證。

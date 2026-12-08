@@ -7,8 +7,12 @@ export const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'] as cons
 export const isLoopbackHost = (host: string): boolean =>
   (LOOPBACK_HOSTS as readonly string[]).includes(host) || /^127(\.\d{1,3}){3}$/.test(host);
 
-/** 一個合格的網頁來源：`https://主機[:埠]`；只有本機開發才允許 `http://`；不能有萬用字元、路徑、結尾斜線 */
-export function checkOrigin(entry: string): string | null {
+/**
+ * 一個合格的網頁來源：`https://主機[:埠]`；只有本機開發才允許 `http://`；不能有萬用字元、路徑、結尾斜線。
+ * `allowInsecure`（只給測試環境，例如用區網的手機連開發機）：非本機的 `http://` 也收；
+ * 其他規則不放寬——萬用字元、路徑、結尾斜線照樣擋，來源還是要一個一個明確列出。
+ */
+export function checkOrigin(entry: string, allowInsecure = false): string | null {
   if (entry.includes('*')) return `來源不能用萬用字元：${entry}`;
   let url: URL;
   try {
@@ -19,8 +23,8 @@ export function checkOrigin(entry: string): string | null {
   if (url.origin !== entry || url.origin === 'null')
     return `來源要寫成 協定://主機[:埠]，不能有路徑或結尾斜線：${entry}`;
   if (url.protocol === 'https:') return null;
-  if (url.protocol === 'http:' && isLoopbackHost(url.hostname)) return null;
-  return `非本機的來源必須是 https：${entry}`;
+  if (url.protocol === 'http:' && (allowInsecure || isLoopbackHost(url.hostname))) return null;
+  return `非本機的來源必須是 https：${entry}（測試環境可以明確開啟 allowInsecureOrigins）`;
 }
 
 const isInt = (value: unknown, min: number, max: number): value is number =>
@@ -28,6 +32,8 @@ const isInt = (value: unknown, min: number, max: number): value is number =>
 
 export interface CheckedFields {
   readonly origins: readonly string[];
+  /** 只給測試環境：允許非本機的 http 來源。預設關閉 */
+  readonly allowInsecureOrigins?: boolean | undefined;
   readonly host?: string | undefined;
   readonly maxRooms?: number | undefined;
   readonly maxGuests?: number | undefined;
@@ -43,7 +49,7 @@ export function checkRelayConfig(config: CheckedFields): string[] {
   const problems: string[] = [];
   if (config.origins.length === 0) problems.push('至少要有一個允許的網頁來源（origins）');
   for (const origin of config.origins) {
-    const problem = checkOrigin(origin);
+    const problem = checkOrigin(origin, config.allowInsecureOrigins === true);
     if (problem) problems.push(problem);
   }
   const range = (name: string, value: unknown, min: number, max: number) => {

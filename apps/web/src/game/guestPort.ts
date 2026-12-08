@@ -8,7 +8,8 @@ import type { Action, GameEvent, PlayerId } from '@sti/rules';
 import type { RoomPort, StepResult } from './roomPort';
 import { createSession, type Session, type SessionOptions, type Timers } from './session';
 
-export type OnlineGuest = Guest<Action, SeatState, GameEvent>;
+/** 名單上的名字（座位順序；電腦沒有名字，是 null） */
+export type OnlineGuest = Guest<Action, SeatState, GameEvent, string>;
 
 /** 客人還沒收到第一份狀態（或已被拒絕、斷線）時，要用的原因 */
 export type JoinFailure = 'denied' | 'closed';

@@ -103,20 +103,25 @@ describe('連線大廳', () => {
   it('人數統計、離開不算、滿了的被拒絕', async () => {
     const relay = fakeRelay();
     const { timers } = manualTimers();
-    const opened = await openHostLobby(relay.open, settings(3), deps(timers));
+    const opened = await openHostLobby(relay.open, settings(3), '', deps(timers));
     if (!opened.ok) throw new Error('開房失敗');
     const { lobby } = opened;
     expect(lobby.code).toBe('ABCDE');
     let notified = 0;
     lobby.subscribe(() => notified++);
 
-    const a = await joinLobby(relay.join);
-    const b = await joinLobby(relay.join);
-    const c = await joinLobby(relay.join); // 3 人房最多 2 位客人
+    const a = await joinLobby(relay.join, '');
+    const b = await joinLobby(relay.join, '');
+    const c = await joinLobby(relay.join, ''); // 3 人房最多 2 位客人
     if (!a.ok || !b.ok || !c.ok) throw new Error('連線失敗');
     await later();
     await flush();
-    expect(lobby.getState()).toEqual({ guests: 2, capacity: 2, started: false });
+    expect(lobby.getState()).toEqual({
+      guests: 2,
+      capacity: 2,
+      names: ['玩家', '玩家2', '玩家3'],
+      started: false,
+    });
     expect(c.guest.getState().status).toBe('closed'); // 房間已滿
 
     a.guest.close();
@@ -130,11 +135,11 @@ describe('連線大廳', () => {
   it('開局：房主與每位客人拿到各自的座位，看到的盤面一致；之後走一步大家都看得到', async () => {
     const relay = fakeRelay();
     const clock = manualTimers();
-    const opened = await openHostLobby(relay.open, settings(3), deps(clock.timers));
+    const opened = await openHostLobby(relay.open, settings(3), '', deps(clock.timers));
     if (!opened.ok) throw new Error('開房失敗');
     const { lobby } = opened;
-    const a = await joinLobby(relay.join);
-    const b = await joinLobby(relay.join);
+    const a = await joinLobby(relay.join, '');
+    const b = await joinLobby(relay.join, '');
     if (!a.ok || !b.ok) throw new Error('連線失敗');
     await later();
     await flush();
@@ -159,9 +164,9 @@ describe('連線大廳', () => {
   it('三位真人（房主＋兩位客人）加一個電腦，經過大廳打完整局：每個人最後看到的結果一致', async () => {
     const relay = fakeRelay();
     const clock = manualTimers();
-    const opened = await openHostLobby(relay.open, settings(4), deps(clock.timers));
+    const opened = await openHostLobby(relay.open, settings(4), '', deps(clock.timers));
     if (!opened.ok) throw new Error('開房失敗');
-    const guests = [await joinLobby(relay.join), await joinLobby(relay.join)];
+    const guests = [await joinLobby(relay.join, ''), await joinLobby(relay.join, '')];
     await later();
     await flush();
     const started = await opened.lobby.start(true);
@@ -205,12 +210,38 @@ describe('連線大廳', () => {
     started.host.close();
   }, 60_000);
 
+  it('暱稱：大廳先看得到，開局後每個人的名單一致；電腦座位沒有名字；重名自動加號', async () => {
+    const relay = fakeRelay();
+    const clock = manualTimers();
+    const opened = await openHostLobby(relay.open, settings(4), '  小明 ', deps(clock.timers));
+    if (!opened.ok) throw new Error('開房失敗');
+    const { lobby } = opened;
+    let seen: readonly string[] = [];
+    lobby.subscribe(() => (seen = lobby.getState().names)); // 招呼晚到時大廳也要重畫
+    const a = await joinLobby(relay.join, '小明');
+    const b = await joinLobby(relay.join, '\u200B');
+    if (!a.ok || !b.ok) throw new Error('連線失敗');
+    await later();
+    await flush();
+    expect(lobby.getState().names).toEqual(['小明', '小明2', '玩家']);
+    expect(seen).toEqual(['小明', '小明2', '玩家']);
+
+    const started = await lobby.start(false);
+    if (!started) throw new Error('開局失敗');
+    const [ra, rb] = await Promise.all([a.ready, b.ready]);
+    if (!ra.ok || !rb.ok) throw new Error('客人沒入座');
+    await flush();
+    const rosters = [started.guest, a.guest, b.guest].map((g) => g.getState().roster);
+    for (const roster of rosters) expect(roster).toEqual(['小明', '小明2', '玩家', null]);
+    started.host.close();
+  });
+
   it('房主關閉大廳或沒有人用時不會留下計時器；開局前客人失敗不影響房主', async () => {
     const relay = fakeRelay();
     const clock = manualTimers();
-    const opened = await openHostLobby(relay.open, settings(2), deps(clock.timers));
+    const opened = await openHostLobby(relay.open, settings(2), '', deps(clock.timers));
     if (!opened.ok) throw new Error('開房失敗');
-    const guest = await joinLobby(relay.join);
+    const guest = await joinLobby(relay.join, '');
     if (!guest.ok) throw new Error('連線失敗');
     await later();
     opened.lobby.close();
