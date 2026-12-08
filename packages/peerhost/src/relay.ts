@@ -149,8 +149,10 @@ export function joinRelayRoom<In, Out>(
     }) as never);
     socket.emit(RELAY_EVENTS.guestJoin, { code }, (ack: GuestJoinAck) => {
       if (!ack.ok) {
+        // 先回報真正的原因：斷線事件也會把這個 Promise 結束（原因是 closed），先到的算
+        resolve({ ok: false, reason: ack.reason });
         socket.disconnect();
-        return resolve({ ok: false, reason: ack.reason });
+        return;
       }
       resolve({
         ok: true,

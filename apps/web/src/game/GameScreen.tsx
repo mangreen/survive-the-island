@@ -105,9 +105,11 @@ interface Props {
   readonly onLeave: () => void;
   /** 用同樣的設定開新的一局 */
   readonly onRestart: () => void;
+  /** 連線房間：不能暫停、不能重玩，別的座位一律叫「玩家」（看不出是不是電腦） */
+  readonly online?: boolean;
 }
 
-export function GameScreen({ session, onLeave, onRestart }: Props) {
+export function GameScreen({ session, onLeave, onRestart, online = false }: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
     session.subscribe,
@@ -118,7 +120,9 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
   const onError = useCallback(() => setFailed(true), []);
   // 電腦依座位順序編號，跳過自己：真人不一定坐第一位
   const name: NameOf = (player) =>
-    player === view.you ? text.you : text.computer(player < view.you ? player + 1 : player);
+    player === view.you
+      ? text.you
+      : (online ? text.otherPlayer : text.computer)(player < view.you ? player + 1 : player);
   const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
@@ -522,7 +526,9 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
               : busy
                 ? text.show.watching
                 : over
-                  ? text.overHint
+                  ? online
+                    ? text.overHintOnline
+                    : text.overHint
                   : text.waitingFor(inline(playerToAct(view)!))}
           </p>
           <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
@@ -532,18 +538,22 @@ export function GameScreen({ session, onLeave, onRestart }: Props) {
       <PlayerList view={view} name={name} />
 
       <nav className="controls">
-        <button type="button" aria-pressed={paused} onClick={() => session.setPaused(!paused)}>
-          {paused ? text.resume : text.pause}
-        </button>
+        {!online && (
+          <button type="button" aria-pressed={paused} onClick={() => session.setPaused(!paused)}>
+            {paused ? text.resume : text.pause}
+          </button>
+        )}
         <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
           {text.fast}
         </button>
         <button type="button" onClick={() => scene?.resetView()}>
           {text.resetView}
         </button>
-        <button type="button" onClick={askRestart}>
-          {text.restart}
-        </button>
+        {!online && (
+          <button type="button" onClick={askRestart}>
+            {text.restart}
+          </button>
+        )}
         <button type="button" onClick={onLeave}>
           {text.leave}
         </button>

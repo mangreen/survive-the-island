@@ -23,6 +23,8 @@ interface Props {
   readonly onResume: () => void;
   readonly onStart: () => void;
   readonly onPrototype: () => void;
+  /** 連線遊玩；這個版本沒有中繼伺服器可連時是 null */
+  readonly online: { readonly host: () => void; readonly join: () => void } | null;
 }
 
 export function SetupScreen(props: Props) {
@@ -81,6 +83,13 @@ export function SetupScreen(props: Props) {
       </div>
 
       <footer className="setup-actions">
+        <p className="online-help">{props.online ? text.onlineHelp : text.onlineUnavailable}</p>
+        <button type="button" disabled={!props.online} onClick={props.online?.host}>
+          {text.onlineHost}
+        </button>
+        <button type="button" disabled={!props.online} onClick={props.online?.join}>
+          {text.onlineJoin}
+        </button>
         <p role="status">{help}</p>
         {resumable && (
           <button type="button" className="primary" onClick={props.onResume}>

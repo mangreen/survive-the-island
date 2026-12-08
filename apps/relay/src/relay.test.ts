@@ -172,6 +172,17 @@ describe('轉發與隔離', () => {
   });
 });
 
+describe('peerhost 的加入流程', () => {
+  it('房號不存在、房間已滿時回報真正的原因（不是「連線中斷」）', async () => {
+    const lost = client();
+    await ready(lost);
+    expect(await joinRelayRoom(lost as SocketLike, 'ZZZZZ')).toEqual({
+      ok: false,
+      reason: 'no-room',
+    });
+  });
+});
+
 describe('防濫用', () => {
   it('格式不對的事件一律忽略，伺服器照常運作', async () => {
     const { host, code } = await openRoom();

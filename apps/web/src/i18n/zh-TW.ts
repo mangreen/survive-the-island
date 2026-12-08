@@ -113,6 +113,54 @@ export const zhTW = {
     replaceAsk: '開新局會蓋掉上一局。再按一次確認。',
     replaceYes: '確定開新局',
     prototype: '效能量測',
+    onlineHeading: '和朋友連線玩',
+    onlineHost: '建立連線房間',
+    onlineJoin: '加入連線房間',
+    onlineHelp:
+      '你當房主，朋友用房號加入，沒坐滿的座位由電腦補上。上面的人數與房間設定就是這個房間的設定。',
+    onlineUnavailable: '這個版本沒有設定中繼伺服器，暫時不能連線遊玩。',
+  },
+  online: {
+    back: '返回',
+    relayFailed: '連不上中繼伺服器。請確認它有在執行（開發時 make dev 會一起啟動），再試一次。',
+    reasons: {
+      'too-many-rooms': '中繼伺服器的房間滿了，請稍後再試。',
+      'no-room': '找不到這個房間：房號可能打錯，或房主已經關掉了。',
+      'room-full': '這個房間已經滿了。',
+      'bad-request': '房號格式不對。',
+      closed: '連線中斷了。',
+    },
+    host: {
+      heading: '你的連線房間',
+      connecting: '正在建立房間…',
+      code: '房號',
+      codeHelp: '把房號或下面的連結給朋友；他們進來後會等你按「開始」。',
+      link: '分享連結',
+      copy: '複製連結',
+      copied: '已複製',
+      copyFailed: '無法自動複製，請手動選取。',
+      guests: (count: number, capacity: number) => `已加入 ${count} / ${capacity} 位朋友`,
+      startHelp: (humans: number, players: number) =>
+        players > humans
+          ? `開始後，${players - humans} 個空座位由電腦補上，之後不能再加入。`
+          : '座位剛好坐滿，之後不能再加入。',
+      start: '開始遊戲',
+      starting: '開局中…',
+      cancel: '取消房間',
+    },
+    join: {
+      heading: '加入連線房間',
+      code: '房號',
+      codeHelp: '向房主要 5 碼房號，或直接開房主給的連結。',
+      connect: '加入',
+      connecting: '連線中…',
+      waiting: '已進入房間，等房主按「開始」…',
+      leave: '離開房間',
+    },
+    game: {
+      lost: '連線中斷了，這一局無法繼續。',
+      leave: '回開局畫面',
+    },
   },
   game: {
     pause: '暫停',
@@ -127,9 +175,12 @@ export const zhTW = {
     restartNo: '繼續這局',
     players: '玩家',
     computer: (n: number) => `電腦 ${n}`,
+    // 連線房間裡看不出別人是真人還是電腦（電腦由房主走），一律叫玩家
+    otherPlayer: (n: number) => `玩家 ${n}`,
     actions: '你的操作',
     waitingFor: (name: string) => `等${name}行動…`,
     overHint: '看看大家的名次。按「重玩」再開一局，或按「離開」回開局畫面。',
+    overHintOnline: '看看大家的名次。按「離開」回開局畫面；要再玩一局，請房主重新建立房間。',
     prompts: {
       placeExplorers: (total: number) =>
         `還有 ${total} 個要放：選分值，點綠框板塊，再確認。放下後看不到分值。`,
