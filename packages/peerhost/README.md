@@ -206,6 +206,13 @@ const guest = createGuest(link, { meta: { name: '小明' } });
 
 房主沒給 `profile` 就不收任何介紹、也不送名單。帶憑證接回原座位時不會被新的介紹蓋掉。這是新增的選用欄位和訊息，沒用到的一端行為不變，協定版本不變。
 
+## 來回時間、廣播與壞網路測試
+
+- **來回時間**：開了心跳（`heartbeat: true`）之後，房主端 `hub.rtt(id)`、客人端 `client.rtt` 會給出平滑後的來回毫秒數；還沒量到是 `null`。客人會定期送帶時間戳的 `ping`，房主原樣用 `pong` 送回；對方是舊版（不回時間戳）也不會壞，只是量不到。
+- **廣播**：`hub.broadcast(body, { except?, droppable? })` 送給每位連線中的客人，回傳 `{ sent, dropped }`。`hub.send(id, body, { droppable })` 同理。
+- **反壓**：標 `droppable: true` 的訊息（例如之後即時遊戲的快照，下一則會蓋掉它）遇到「送出佇列塞住」的客人就不送。判斷靠 `Link.buffered?()`（位元組；WebSocket 與資料通道的 `bufferedAmount`），門檻是 `maxBuffered`，預設 `DEFAULT_MAX_BUFFERED`（256 KB）。沒有 `buffered()` 的連線不做反壓。不標 `droppable` 的訊息一律送。
+- **壞網路測試**：`manualClock()`（虛擬時鐘）與 `simulatedPair({ timers, now, latencyMs, jitterMs, lossRate, reliable })`。可靠模式像 TCP（抖動只會讓後面的一起等，依序、不掉）；`reliable: false` 才會掉包與亂序。回傳的第三個值可以 `cut()`／`heal()`（黑洞：訊息默默消失、連線不關）、`drop()`（立刻斷線）、`set()`（中途改狀況）。亂數用種子，結果可重現。
+
 ## 規則（遊戲作者要知道）
 
 - 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。

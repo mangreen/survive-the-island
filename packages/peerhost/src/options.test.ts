@@ -11,6 +11,7 @@ import {
 } from './options';
 import type { KitToGuest } from './protocol';
 import { createHub, createPeerClient, type FromHub, type ToHub } from './session';
+import { simulatedPair } from './simulated';
 import { toyGame, type ToyAction, type ToyEvent, type ToyView } from './toy';
 
 const settle = async () => {
@@ -166,7 +167,7 @@ describe('連線層心跳', () => {
 
   it('客人端：房主太久沒聲音就自己判斷斷線；有收到 ping 就不會', async () => {
     const c = clock();
-    // 房主不開心跳 → 客人聽不到聲音 → 判斷斷線
+    // 房主會回客人的 ping，所以客人自己開心跳就夠；網路變成黑洞（對方沒有任何回應）→ 判斷斷線
     const hub = createHub<HubOut>({
       version: 1,
       newToken: () => 't',
@@ -174,12 +175,20 @@ describe('連線層心跳', () => {
       onJoin: () => {},
       onMessage: () => {},
     });
-    const lone = createPeerClient<HubOut, HubOut>(clientEnd(hub), {
+    const [clientLink, hubLink, net] = simulatedPair<ToHub, FromHub<HubOut>>({
+      timers: c.timers,
+      now: c.now,
+    });
+    hub.attach(hubLink);
+    const lone = createPeerClient<HubOut, HubOut>(clientLink, {
       version: 1,
       heartbeat: { intervalMs: 1000, timeoutMs: 3000 },
       timers: c.timers,
       now: c.now,
     });
+    await c.advance(5000);
+    expect(lone.status).toBe('ready');
+    net.cut();
     await c.advance(2000);
     expect(lone.status).toBe('ready');
     await c.advance(3000);

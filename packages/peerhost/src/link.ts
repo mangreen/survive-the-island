@@ -8,6 +8,11 @@ export interface Link<In, Out> {
   onMessage(handler: (message: In) => void): void;
   onClose(handler: () => void): void;
   close(): void;
+  /**
+   * 選用：已經交給傳輸層、但對方還沒收到的資料量（位元組，WebSocket 與資料通道的 `bufferedAmount`）。
+   * 沒有這個方法的連線視為 0（不做反壓）。
+   */
+  buffered?(): number;
 }
 
 /**
