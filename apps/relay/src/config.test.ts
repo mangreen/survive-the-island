@@ -3,6 +3,42 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkOrigin, checkRelayConfig, isLoopbackHost } from './config.ts';
 import { startRelay } from './relay.ts';
 
+describe('遊戲設定檢查', () => {
+  const game = { origins: ['https://a.example'] };
+  it('嚴格模式合法；origins 與 games 要擇一；至少要有一個', () => {
+    expect(checkRelayConfig({ games: { 'my-game': game } })).toEqual([]);
+    expect(checkRelayConfig({ games: { g: game }, origins: ['https://a.example'] })).toHaveLength(
+      1,
+    );
+    expect(checkRelayConfig({})).toHaveLength(1);
+    expect(checkRelayConfig({ games: {} })).toHaveLength(1);
+  });
+  it('遊戲代號、各遊戲的來源與限額、每 IP 與預算都要合理', () => {
+    expect(checkRelayConfig({ games: { 'Bad Id': game } })).toHaveLength(1);
+    const bad = checkRelayConfig({
+      games: {
+        g: {
+          origins: ['https://*.a.example'],
+          maxRooms: 0,
+          maxGuests: 99,
+          rate: { burst: 0, perSecond: 1 },
+        },
+      },
+    });
+    expect(bad.length).toBeGreaterThanOrEqual(4);
+    expect(bad.every((line) => line.includes('遊戲 g：'))).toBe(true);
+    expect(checkRelayConfig({ games: { g: game }, trustProxy: -1 })).toHaveLength(1);
+    expect(checkRelayConfig({ games: { g: game }, trustProxy: 1 })).toEqual([]);
+    expect(
+      checkRelayConfig({ games: { g: game }, perIp: { maxConnections: 0, roomsPerMinute: 1 } }),
+    ).toHaveLength(1);
+    expect(checkRelayConfig({ games: { g: game }, budgetBytesPerHour: 10 })).toHaveLength(1);
+    expect(
+      checkRelayConfig({ games: { g: game }, bytes: { burst: 10, perSecond: 5 } }),
+    ).toHaveLength(1);
+  });
+});
+
 describe('來源檢查', () => {
   it('合格：https 主機、本機的 http', () => {
     for (const ok of [
@@ -115,6 +151,36 @@ describe('main.ts 啟動檢查', () => {
       encoding: 'utf8',
       timeout: 15_000,
     });
+
+  it('遊戲設定（GAMES／GAME）：不合法就拒絕，合法就啟動並說明', async () => {
+    expect(run({ GAME: 'survive-the-island' }).stderr).toContain('ORIGINS');
+    expect(run({ GAMES: '{壞掉' }).stderr).toContain('JSON');
+    expect(run({ GAMES: '{}', ORIGINS: 'https://a.example' }).stderr).toContain('GAMES');
+    expect(run({ GAMES: '{"A_B":{"origins":["https://a.example"]}}' }).stderr).toContain(
+      '遊戲代號',
+    );
+    expect(run({ GAME: 'g', ORIGINS: 'https://a.example', TRUST_PROXY: 'abc' }).stderr).toContain(
+      'TRUST_PROXY',
+    );
+    expect(run({ HOST: '0.0.0.0', GAME: 'g' }).status).toBe(1);
+    const child = spawn('node', ['--experimental-strip-types', '--no-warnings', 'src/main.ts'], {
+      env: {
+        PATH: process.env['PATH'] ?? '',
+        HOST: '0.0.0.0',
+        PORT: '0',
+        GAME: 'survive-the-island',
+        ORIGINS: 'https://mangreen.github.io',
+        TRUST_PROXY: '1',
+        BUDGET_MB_PER_HOUR: '100',
+      },
+    });
+    let output = '';
+    child.stderr.on('data', (d: Buffer) => (output += d.toString()));
+    await vi.waitFor(() => expect(output).toContain('中繼伺服器啟動'), { timeout: 10_000 });
+    child.kill('SIGTERM');
+    expect(output).toContain('遊戲 survive-the-island');
+    expect(output).toContain('https://mangreen.github.io');
+  });
 
   it('綁在本機以外卻沒給 ORIGINS：拒絕啟動', () => {
     const result = run({ HOST: '0.0.0.0' });

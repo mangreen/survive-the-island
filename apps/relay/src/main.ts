@@ -1,42 +1,92 @@
 /**
- * 啟動中繼伺服器：PORT（預設 8787）、ORIGINS（逗號分隔的網頁來源）、HOST（預設 127.0.0.1）。
- * 綁在本機以外的位址（對外開放）時，一定要明確給 ORIGINS，不會用開發用的預設值。
- * ALLOW_INSECURE_ORIGINS=1：只給測試環境，允許非本機的 http 來源（預設關閉，正式環境不要開）。
+ * 啟動中繼伺服器。環境變數：
+ *   PORT（預設 8787）、HOST（預設 127.0.0.1）
+ *   遊戲與來源（三擇一）：
+ *     GAMES  嚴格模式，JSON：{"遊戲代號":{"origins":["https://…"],"maxRooms":…,"maxGuests":…}}，可以放多款遊戲
+ *     GAME + ORIGINS  嚴格模式的簡寫：一款遊戲，ORIGINS 是逗號分隔的來源
+ *     只有 ORIGINS（或都不設）  開放模式，開發用：任何遊戲代號都收；沒設就是 localhost 的 5173／4173
+ *   TRUST_PROXY  前面有幾層可信的反向代理（Render、Railway 都是 1），預設 0
+ *   BUDGET_MB_PER_HOUR（預設 200）、MAX_CONNECTIONS_PER_IP（預設 20）、ROOMS_PER_IP_PER_MIN（預設 10）
+ *   ALLOW_INSECURE_ORIGINS=1  只給測試環境，允許非本機的 http 來源（預設關閉，正式環境不要開）
+ * 綁在本機以外的位址（對外開放）時，一定要明確給 GAMES 或 ORIGINS，不會用開發用的預設值。
  */
 import { isLoopbackHost } from './config.ts';
-import { startRelay } from './relay.ts';
+import { startRelay, type GameLimits, type RelayOptions } from './relay.ts';
 
-const host = process.env['HOST'] ?? '127.0.0.1';
-const port = Number(process.env['PORT'] ?? 8787);
-const rawOrigins = process.env['ORIGINS'];
+const env = process.env;
 const fail = (message: string): never => {
   console.error(`中繼伺服器無法啟動：${message}`);
   process.exit(1);
 };
+const number = (name: string): number | undefined => {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fail(`${name} 要是數字（收到「${raw}」）`);
+};
+
+const host = env['HOST'] ?? '127.0.0.1';
+const port = Number(env['PORT'] ?? 8787);
 if (!Number.isInteger(port) || port < 0 || port > 65535) fail('PORT 要是 0～65535 的整數');
-if (!isLoopbackHost(host) && (rawOrigins ?? '').trim() === '')
-  fail(
-    'HOST 不是本機位址時，必須明確設定 ORIGINS（允許的網頁來源，例如 https://你的帳號.github.io）',
-  );
 
-const origins = (rawOrigins ?? 'http://localhost:5173,http://localhost:4173')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const list = (raw: string | undefined) =>
+  (raw ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+const origins = list(env['ORIGINS']);
+const gamesJson = env['GAMES']?.trim();
+const gameId = env['GAME']?.trim();
 
-const allowInsecureOrigins = process.env['ALLOW_INSECURE_ORIGINS'] === '1';
+let access: Pick<RelayOptions, 'origins' | 'games'>;
+let shown: string;
+if (gamesJson) {
+  if (origins.length > 0 || gameId) fail('設了 GAMES 就不要再設 ORIGINS 或 GAME');
+  let games: Record<string, GameLimits>;
+  try {
+    games = JSON.parse(gamesJson) as Record<string, GameLimits>;
+  } catch {
+    games = fail('GAMES 不是合法的 JSON');
+  }
+  access = { games };
+  shown = `遊戲 ${Object.keys(games).join('、')}`;
+} else if (gameId) {
+  if (origins.length === 0) fail('設了 GAME 就要用 ORIGINS 指定它的網頁來源');
+  access = { games: { [gameId]: { origins } } };
+  shown = `遊戲 ${gameId}，允許來源 ${origins.join('、')}`;
+} else {
+  if (!isLoopbackHost(host) && origins.length === 0)
+    fail(
+      'HOST 不是本機位址時，必須明確設定 GAMES，或 GAME 加 ORIGINS（允許的網頁來源，例如 https://你的帳號.github.io）',
+    );
+  const dev = origins.length > 0 ? origins : ['http://localhost:5173', 'http://localhost:4173'];
+  access = { origins: dev };
+  shown = `開放模式（任何遊戲代號），允許來源 ${dev.join('、')}`;
+}
+
+const allowInsecureOrigins = env['ALLOW_INSECURE_ORIGINS'] === '1';
 if (allowInsecureOrigins)
   console.warn(
     '警告：ALLOW_INSECURE_ORIGINS=1，允許非本機的 http 來源。只能用在測試環境；正式環境不要開。',
   );
 
+const budgetMb = number('BUDGET_MB_PER_HOUR');
+const maxConnections = number('MAX_CONNECTIONS_PER_IP');
+const roomsPerMinute = number('ROOMS_PER_IP_PER_MIN');
+const trustProxy = number('TRUST_PROXY');
+
 const relay = await startRelay({
   port,
   host,
-  origins,
+  ...access,
   ...(allowInsecureOrigins ? { allowInsecureOrigins } : {}),
+  ...(trustProxy === undefined ? {} : { trustProxy }),
+  ...(budgetMb === undefined ? {} : { budgetBytesPerHour: Math.round(budgetMb * 1024 * 1024) }),
+  ...(maxConnections === undefined && roomsPerMinute === undefined
+    ? {}
+    : { perIp: { maxConnections: maxConnections ?? 20, roomsPerMinute: roomsPerMinute ?? 10 } }),
 }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
-console.warn(`中繼伺服器啟動：埠 ${relay.port}，允許來源 ${origins.join('、')}`);
+console.warn(`中繼伺服器啟動：埠 ${relay.port}，${shown}`);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

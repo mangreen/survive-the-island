@@ -131,11 +131,16 @@ export const zhTW = {
   online: {
     back: '返回',
     relayFailed: '連不上中繼伺服器。請確認它有在執行（開發時 make dev 會一起啟動），再試一次。',
+    relaySlow: '中繼伺服器還沒回應。免費主機閒置後會休眠，第一次連線要等約 1 分鐘，請稍候…',
     reasons: {
       'too-many-rooms': '中繼伺服器的房間滿了，請稍後再試。',
       'no-room': '找不到這個房間：房號可能打錯，或房主已經關掉了。',
       'room-full': '這個房間已經滿了。',
       'bad-request': '房號格式不對。',
+      'unknown-game': '中繼伺服器不認得這個遊戲，請確認網頁與中繼是同一組版本。',
+      forbidden: '中繼伺服器不允許從這個網址使用。',
+      busy: '中繼伺服器現在太忙（流量用完），請稍後再試。',
+      'rate-limited': '開房太頻繁了，請等一分鐘再試。',
       closed: '連線中斷了。',
     },
     host: {
