@@ -28,3 +28,26 @@ services:
       - ./apps/web/vite.config.ts:/app/apps/web/vite.config.ts
       - ./packages/rules/src:/app/packages/rules/src
       - ./packages/room/src:/app/packages/room/src
+      - ./packages/peerhost/src:/app/packages/peerhost/src
+
+  # 連線遊玩用的中繼伺服器（只轉送訊息）。make dev 會一起啟動；網頁在開發模式會連同一台主機的 8787 埠。
+  # 只允許下面的網頁來源。這是開發用的服務，所以開了 ALLOW_INSECURE_ORIGINS：
+  # 用區網的手機連（http://區網位址:5173）時，把那個來源加進 RELAY_ORIGINS 即可（見 apps/relay/README.md）。
+  # 正式部署的中繼不要開這個，非本機的來源必須是 https。
+  relay:
+    build:
+      context: .
+      target: dev
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+    command: ['pnpm', '--filter', '@sti/relay', 'start']
+    environment:
+      # 容器內要綁 0.0.0.0 主機才連得到；對外範圍由 ports 決定，非本機綁定必須明確給來源清單
+      HOST: 0.0.0.0
+      PORT: '8787'
+      ORIGINS: ${RELAY_ORIGINS:-http://localhost:5173,http://localhost:4173}
+      ALLOW_INSECURE_ORIGINS: '1'
+    ports:
+      - '${BIND_ADDR:-127.0.0.1}:${RELAY_PORT:-8787}:8787'
+    volumes:
+      - ./apps/relay/src:/app/apps/relay/src

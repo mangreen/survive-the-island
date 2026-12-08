@@ -1,12 +1,19 @@
 import { useState } from 'react';
+import { limitName } from '../game/profile';
 import type { Loaded } from '../game/save';
 import type { OfflineState } from '../offline';
 import { t } from '../i18n';
 import { RoomSettingsHelp } from '../room-settings/RoomSettingsHelp';
 import type { RoomSelection } from '../room-settings/options';
 
+export type PlayMode = 'offline' | 'online';
+
 export interface SetupChoice {
+  /** 玩法：離線單機（預設）或線上對戰；兩種的按鈕不同，避免按錯 */
+  readonly mode: PlayMode;
   readonly opponents: number;
+  /** 線上對戰時顯示在遊戲中的暱稱（可以空） */
+  readonly nickname: string;
   readonly room: RoomSelection;
 }
 
@@ -23,12 +30,15 @@ interface Props {
   readonly onResume: () => void;
   readonly onStart: () => void;
   readonly onPrototype: () => void;
+  /** 連線遊玩；這個版本沒有中繼伺服器可連時是 null */
+  readonly online: { readonly host: () => void; readonly join: () => void } | null;
 }
 
 export function SetupScreen(props: Props) {
   const { value, onChange, saved, onStart, onPrototype } = props;
   const text = t.setup;
   const resumable = saved === 'ready';
+  const online = value.mode === 'online';
   // 有上一局時開新局要按兩次，才不會手滑蓋掉
   const [replacing, setReplacing] = useState(false);
   const help = replacing
@@ -56,8 +66,49 @@ export function SetupScreen(props: Props) {
           props.offline.ready && <p className="offline-note">{text.offlineReady}</p>
         )}
 
+        <fieldset className="mode">
+          <legend>{text.mode}</legend>
+          <label className="mode-card">
+            <input
+              type="radio"
+              name="mode"
+              checked={online}
+              disabled={!props.online}
+              onChange={() => onChange({ ...value, mode: 'online' })}
+            />
+            <span className="mode-title">{text.modeOnline}</span>
+            <span className="mode-help">
+              {props.online ? text.modeOnlineHelp : text.modeOnlineUnavailable}
+            </span>
+          </label>
+          <label className="mode-card">
+            <input
+              type="radio"
+              name="mode"
+              checked={!online}
+              onChange={() => onChange({ ...value, mode: 'offline' })}
+            />
+            <span className="mode-title">{text.modeOffline}</span>
+            <span className="mode-help">{text.modeOfflineHelp}</span>
+          </label>
+        </fieldset>
+
+        {online && (
+          <label className="nickname">
+            {text.nickname}
+            <input
+              value={value.nickname}
+              maxLength={16}
+              autoComplete="nickname"
+              aria-describedby="nickname-help"
+              onChange={(e) => onChange({ ...value, nickname: limitName(e.target.value) })}
+            />
+            <small id="nickname-help">{text.nicknameHelp}</small>
+          </label>
+        )}
+
         <fieldset className="opponents" aria-describedby="opponents-help">
-          <legend>{text.opponents}</legend>
+          <legend>{online ? text.players : text.opponents}</legend>
           <div>
             {OPPONENTS.map((count) => (
               <button
@@ -66,11 +117,11 @@ export function SetupScreen(props: Props) {
                 aria-pressed={value.opponents === count}
                 onClick={() => onChange({ ...value, opponents: count })}
               >
-                {text.opponentCount(count)}
+                {online ? text.playerCount(count + 1) : text.opponentCount(count)}
               </button>
             ))}
           </div>
-          <p id="opponents-help">{text.opponentsHelp}</p>
+          <p id="opponents-help">{online ? text.playersHelp : text.opponentsHelp}</p>
         </fieldset>
 
         <RoomSettingsHelp
@@ -80,24 +131,36 @@ export function SetupScreen(props: Props) {
         />
       </div>
 
-      <footer className="setup-actions">
-        <p role="status">{help}</p>
-        {resumable && (
-          <button type="button" className="primary" onClick={props.onResume}>
-            {text.resume}
+      {online && props.online ? (
+        <footer className="setup-actions">
+          <p>{text.createRoomHelp}</p>
+          <button type="button" className="primary" onClick={props.online.host}>
+            {text.createRoom}
           </button>
-        )}
-        <button
-          type="button"
-          className={!resumable ? 'primary' : replacing ? 'confirm' : undefined}
-          onClick={() => (resumable && !replacing ? setReplacing(true) : onStart())}
-        >
-          {!resumable ? text.start : replacing ? text.replaceYes : text.newGame}
-        </button>
-        <button type="button" onClick={onPrototype}>
-          {text.prototype}
-        </button>
-      </footer>
+          <button type="button" onClick={props.online.join}>
+            {text.joinRoom}
+          </button>
+        </footer>
+      ) : (
+        <footer className="setup-actions">
+          <p role="status">{help}</p>
+          {resumable && (
+            <button type="button" className="primary" onClick={props.onResume}>
+              {text.resume}
+            </button>
+          )}
+          <button
+            type="button"
+            className={!resumable ? 'primary' : replacing ? 'confirm' : undefined}
+            onClick={() => (resumable && !replacing ? setReplacing(true) : onStart())}
+          >
+            {!resumable ? text.start : replacing ? text.replaceYes : text.newGame}
+          </button>
+          <button type="button" onClick={onPrototype}>
+            {text.prototype}
+          </button>
+        </footer>
+      )}
     </main>
   );
 }

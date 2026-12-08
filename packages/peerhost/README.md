@@ -1,0 +1,221 @@
+# peerhost
+
+房主權威的多人連線核心：**零外部依賴，不依賴任何遊戲**（lint 會擋）。目前暫放在 survive-the-island 的 `packages/peerhost/`，穩定後抽到 [mangreen/peerhost](https://github.com/mangreen/peerhost)。
+
+## 它做什麼、不做什麼
+
+- 做：房間裡誰是房主、誰是客人（座位）、身分憑證與斷線接回、協定版本、心跳與閒置偵測、把「房間 = 規則引擎」的回合制遊戲接上網路，並替每個座位濾掉看不到的資訊。
+- 不做：遊戲規則、畫面、怎麼找到對方（配對靠中繼或你自己的 signaling）、帳號。
+
+**一句話：房主持有完整遊戲；每位玩家（包括房主自己）都是「客人」，只拿得到自己座位看得到的畫面。**
+
+## 適用範圍（先看這個）
+
+| 遊戲類型                              | 能用嗎                         | 用哪一層                                  |
+| ------------------------------------- | ------------------------------ | ----------------------------------------- |
+| 回合制（棋類、桌遊、卡牌）            | ✅ 開箱即用                    | 輪替制套件                                |
+| 有自己協定的遊戲（如 king-of-tokyo）  | ✅                             | 連線層                                    |
+| 同時行動但不即時（同時蓋牌、競標）    | ⚠ 連線層可用；套件要小幅擴充   | 規劃中（peerhost ADR-0002）                        |
+| 競速（瑪利歐賽車類）                | ❌ 現在不適合                  | 要 WebRTC 不可靠傳送＋Tick 套件的客人權威模式（ADR-0002 §4.2.1） |
+| 動作、射擊、即時戰略、格鬥            | ❌ 現在不適合                  | 要另加 Tick／鎖步套件（peerhost 的 ADR-0002 有規劃）  |
+
+為什麼即時遊戲不行：輪替制套件假設「同一時間只有一位行動者、動作一個一個送出並等房主回覆、每步廣播一次」；
+而且目前的連線只有「可靠、依序」的 JSON（沒有不可靠傳送、沒有時鐘同步）。細節與路線圖見 [peerhost 的 ADR-0002](https://github.com/mangreen/peerhost/blob/main/docs/adr/0002-other-genres.md)。
+
+## 兩層
+
+| 層                                      | 給誰用                                          | 入口                                      |
+| --------------------------------------- | ----------------------------------------------- | ----------------------------------------- |
+| 連線層（`session.ts`）                  | 任何有自己協定的遊戲                            | `createHub`、`createPeerClient`           |
+| 輪替制遊戲套件（`host.ts`、`guest.ts`） | 回合制：房間 = 規則引擎，每步把畫面推給每位玩家 | `createHost`、`createGuest`、`HostedGame` |
+
+兩層都只認 `Link`（雙向傳 JSON 的連線）；`loopbackPair()` 是記憶體迴路，測試與單人離線用。
+
+## 教學：10 分鐘做出一個線上回合制遊戲
+
+下面的程式會在 `src/tutorial.test.ts` 裡原封不動地跑，所以不會過期。
+
+**第 1 步：實作 `HostedGame`**——告訴 peerhost 怎麼建一局、怎麼檢查動作、每個座位看得到什麼。
+**第 2 步：房主 `createHost`**——持有完整遊戲。
+**第 3 步：每位玩家 `createGuest`**——接上一條 `Link`，送動作、收畫面。
+
+```ts
+import {
+  createGuest,
+  createHost,
+  loopbackPair,
+  type FromHub,
+  type GameInstance,
+  type HostedGame,
+  type KitToGuest,
+  type ToHub,
+} from '@sti/peerhost';
+
+interface Setup {
+  goal: number;
+}
+interface Action {
+  type: 'add';
+  n: number;
+}
+interface View {
+  total: number;
+  goal: number;
+  you: number;
+  turn: number | null;
+  winner: number | null;
+}
+interface Event {
+  type: 'added';
+  seat: number;
+  n: number;
+}
+
+// 兩人輪流把 1～3 加到共同的總數，先到目標的人贏
+const game: HostedGame<Setup, Action, View, Event> = {
+  create(setup, history) {
+    if (history?.length) throw new Error('這個範例遊戲不支援重播');
+    let total = 0;
+    let turn: number | null = 0;
+    let winner: number | null = null;
+    const instance: GameInstance<Action, View, Event> = {
+      seats: ['human', 'human'],
+      actor: () => turn,
+      // 每個座位只拿得到「自己看得到」的畫面；有隱藏資訊就在這裡濾掉
+      view: (seat) => ({ total, goal: setup.goal, you: seat, turn, winner }),
+      submit(seat, action) {
+        if (turn !== seat) return { ok: false, reason: 'not-your-turn' };
+        if (![1, 2, 3].includes(action.n)) return { ok: false, reason: 'bad-number' };
+        total += action.n;
+        if (total >= setup.goal) {
+          winner = seat;
+          turn = null;
+        } else turn = 1 - seat;
+        return { ok: true, events: [{ type: 'added', seat, n: action.n }] };
+      },
+      stepBot: () => null, // 這個遊戲沒有電腦座位
+    };
+    return instance;
+  },
+  // 從網路收到的東西一律不信任：長得不像動作就回傳 null
+  parseAction(raw) {
+    const a = raw as { type?: unknown; n?: unknown } | null;
+    return a?.type === 'add' && typeof a.n === 'number' ? { type: 'add', n: a.n } : null;
+  },
+};
+
+function play() {
+  // 房主：持有完整的遊戲。計時器與亂數由呼叫端提供（這個遊戲沒有電腦，用不到計時器）
+  const host = createHost({
+    game,
+    setup: { goal: 10 },
+    timers: { set: () => 0, clear: () => {} },
+    newToken: () => Math.random().toString(36).slice(2),
+  });
+  // 每位玩家（包括房主自己）都是「客人」：接上一條 Link。
+  // 這裡用記憶體迴路；實際使用時換成中繼或 WebRTC 的 Link
+  const join = () => {
+    const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHub<KitToGuest<View, Event>>>();
+    host.attach(hostEnd);
+    return createGuest<Action, View, Event>(guestEnd);
+  };
+  return { host, a: join(), b: join() };
+}
+```
+
+接著在畫面裡用（`me` 是某位玩家的 `createGuest` 結果）：
+
+```ts
+me.subscribe(() => render(me.getState().view)); // 只會看到自己座位的畫面
+const result = await me.submit({ type: 'add', n: 2 }); // 房主回覆後完成：{ ok: true, applied } 或 { ok: false, reason }
+```
+
+**第 4 步：換成真的網路。** `loopbackPair` 換成能連到對方的 `Link`。本專案用 `apps/relay`（socket.io 中繼，只轉送訊息）：
+
+```ts
+import { joinRelayRoom, openRelayRoom, type FromHub, type KitToGuest, type ToHub } from '@sti/peerhost';
+
+type FromHost = FromHub<KitToGuest<View, Event>>;
+
+// 房主：開房拿房號；每位客人進來時給一條 Link，接到房主上
+const opened = await openRelayRoom<ToHub, FromHost>(socket, { game: 'my-game' }, (link) =>
+  host.attach(link),
+);
+// 客人：用房號加入，拿到一條 Link，給 createGuest
+const joined = await joinRelayRoom<FromHost, ToHub>(socket, code); // code = 房主給的房號
+```
+
+房主自己的玩家用 `loopbackPair` 接（也是客人）。完整的大廳流程（等人、開局、座位分配）可以參考本專案的 `apps/web/src/game/lobby.ts`。
+
+## 只用連線層（有自己的協定）
+
+```ts
+import { createHub, createPeerClient } from '@sti/peerhost';
+
+const hub = createHub<MyOut>({
+  version: 1, // 版本不同的客人會被拒絕
+  newToken: () => crypto.randomUUID(),
+  admit: (taken) => pickFreeId(taken), // 回傳 null 代表滿了
+  onJoin: (id, resumed) => hub.send(id, welcomeMessage(id)),
+  onMessage: (id, body) => handleMyProtocol(id, body), // body 是不透明的 JSON，自己驗證
+});
+hub.attach(hostEnd);
+
+const client = createPeerClient<MyOut, MyIn>(guestEnd, { version: 1, token: savedToken });
+client.onMessage((body) => handleFromHost(body));
+```
+
+## 選項與預設值
+
+每個入口都是「必要欄位＋選用欄位」，**選用欄位沒傳就用預設值**，預設值都從 `@sti/peerhost` 匯出（`DEFAULT_HEARTBEAT`、`DEFAULT_HOST_LIMITS`），遊戲可以讀、可以放進設定畫面。`withDefaults(預設, 你的設定)` 是同一套合併規則（沒傳或傳 `undefined` 都用預設）。
+
+| 選項                                                       | 入口                                                         | 預設                        | 說明                                                                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `heartbeat`                                                | `createHub`、`createHost`、`createPeerClient`、`createGuest` | 不啟用                      | `true` 用預設（每 10 秒 ping、25 秒沒聲音就斷）、物件可部分覆蓋。socket.io 自己有 ping/pong，所以經過中繼時不必開；沒有的傳輸（WebRTC 資料通道）才開 |
+| `idleMs` / `onIdle`（套件：`guestIdleMs` / `onGuestIdle`） | `createHub`、`createHost`                                    | 不偵測                      | 客人連著卻太久沒送**應用訊息**（心跳不算）時通知一次；peerhost 只通知，要不要讓電腦代打、踢人由遊戲決定                                              |
+| `limits.maxBatchActions`                                   | `createHost`                                                 | 64                          | 客人一次最多送幾個動作，超過整批拒絕（`too-many-actions`）                                                                                           |
+| `timers`、`now`                                            | 有心跳或閒置偵測的入口                                       | 系統的 setTimeout／Date.now | 測試用虛擬時鐘                                                                                                                                       |
+
+```ts
+const host = createHost({
+  game,
+  setup,
+  timers,
+  newToken,
+  heartbeat: { intervalMs: 5000 }, // 其餘用預設
+  guestIdleMs: 60_000,
+  onGuestIdle: (seat) => markAway(seat),
+  limits: { maxBatchActions: 20 },
+});
+```
+
+心跳是連線層的 `ping`／`pong`，不認得的訊息一律忽略，所以沒有開心跳的另一端不受影響，協定版本不變。
+
+## 玩家自我介紹（暱稱）
+
+客人打招呼時可以附一份自我介紹（`createGuest` 的 `meta`，任何 JSON）。房主端的 `profile(meta, taken)` 負責**檢查並整理**成可以給大家看的樣子（長度、字元、重名都在這裡處理，`meta` 來自網路，不可信），回傳值放進名單；有人入座時，所有人都會收到一份新的名單，客人從 `getState().roster` 讀（座位順序，沒有介紹的座位是 `null`，例如電腦）。
+
+```ts
+const host = createHost({
+  game, setup, timers, newToken,
+  profile: (meta, taken) => uniqueName(cleanName(meta?.name) ?? '玩家', taken),
+});
+const guest = createGuest(link, { meta: { name: '小明' } });
+// guest.getState().roster → ['小明', '小華', null]
+```
+
+房主沒給 `profile` 就不收任何介紹、也不送名單。帶憑證接回原座位時不會被新的介紹蓋掉。這是新增的選用欄位和訊息，沒用到的一端行為不變，協定版本不變。
+
+## 規則（遊戲作者要知道）
+
+- 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。
+- 隱藏資訊的防線是 `GameInstance.view(seat)`：只有它的結果會離開房主；事件（`Event`）是公開的，別放隱藏資訊。
+- 電腦座位由房主走：實作 `stepBot`，節奏用 `createHost` 的 `pace`。
+- 協定有不相容的改動時，把版本號加一（連線層：`HubOptions.version`；套件：`KIT_VERSION`）。
+- 只從 `index.ts` import；不要 import 內部檔案。
+
+## 常見問題
+
+- **房主關掉頁面會怎樣？** 目前房間結束（中繼會通知客人）；斷線接回與換房主排在 M4／M5。
+- **客人斷線？** 憑證保留座位，帶憑證回來拿回座位與目前畫面（連線層已支援）。
+- **能不能放在伺服器上跑房主？** 可以：房主是純程式，不依賴瀏覽器。

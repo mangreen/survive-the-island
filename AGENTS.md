@@ -15,6 +15,7 @@
 | 開發伺服器 | `make dev` | `pnpm install && pnpm dev` |
 | 完整檢查（提交前必跑） | `make check` | `pnpm check` |
 | 正式版預覽（試斷網，埠 4173） | `make preview` | `pnpm --filter @sti/web build && pnpm --filter @sti/web preview` |
+| 打包中繼伺服器 docker image（部署用） | `make relay` | — |
 
 `check` 依序跑 format、lint、型別檢查、測試、build。
 
@@ -22,8 +23,9 @@
 |---|---|
 | `node tools/quiet-check.mjs` | 和 `pnpm check` 同樣的步驟，每步只印一行，失敗才印細節 |
 | `node tools/ui-check/run.mjs [情境…]` | 固定局面在五個驗收尺寸走一段操作，每個尺寸一行，截圖拼成一張總覽圖 |
+| `node --experimental-strip-types --no-warnings tools/online-check/run.mjs` | 連線端對端：真中繼＋打包好的網頁＋兩個瀏覽器分頁（建房、分享連結加入、開局、離開、房號不存在） |
 
-`ui-check` 用沙盒已裝好的 playwright（不是專案依賴，CI 不跑）。
+`ui-check`、`online-check` 用沙盒已裝好的 playwright（不是專案依賴，CI 不跑）。
 
 ## 結構
 

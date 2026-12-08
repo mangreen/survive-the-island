@@ -1,34 +1,142 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
-import { openSolo, startSolo } from './game/newGame';
+import { openSolo, startSolo, type SoloGame } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
+import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
 import { offlineStore } from './offline';
-import type { Session } from './game/session';
+import {
+  HostLobbyScreen,
+  JoinScreen,
+  useConnectionLost,
+  useRoster,
+  type OnlineGame,
+} from './online/OnlineScreens';
+import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
+import { t } from './i18n';
 import { DEFAULT_SELECTION, gameSettings } from './room-settings/options';
 import { SetupScreen, type SetupChoice } from './setup/SetupScreen';
 
 type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
+  /** 連線：房主建房等人／客人輸入房號 */
+  | { kind: 'online-host'; settings: GameSettings; shuffle: boolean; name: string }
+  | { kind: 'online-join'; code: string }
+  /** 連線的一局：離開時要收掉房間或連線 */
+  | { kind: 'online-game'; game: OnlineGame }
   /** round 每開一局加一，讓遊戲畫面整個重建，不留上一局的選擇 */
-  | { kind: 'game'; session: Session; settings: GameSettings; shuffle: boolean; round: number };
+  | ({ kind: 'game'; settings: GameSettings; shuffle: boolean; round: number } & SoloGame);
+
+/** 打開的是朋友分享的連結（?room=房號）就直接進加入畫面；沒有中繼可連時不用 */
+function firstScreen(): Screen {
+  const code = currentRelayUrl() ? roomFromSearch(location.search) : null;
+  return code ? { kind: 'online-join', code } : { kind: 'setup' };
+}
+
+function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
+  const lost = useConnectionLost(game.guest);
+  const roster = useRoster(game.guest);
+  return (
+    <>
+      <GameScreen
+        session={game.session}
+        onLeave={onLeave}
+        onRestart={onLeave}
+        online
+        roster={roster}
+      />
+      {lost && (
+        <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
+          <h2>{t.online.game.lost}</h2>
+          <button type="button" className="primary" onClick={onLeave}>
+            {t.online.game.leave}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ kind: 'setup' });
-  const [choice, setChoice] = useState<SetupChoice>({ opponents: 3, room: DEFAULT_SELECTION });
+  const [screen, setScreen] = useState<Screen>(firstScreen);
+  const [choice, setChoice] = useState<SetupChoice>(() => ({
+    mode: 'offline',
+    opponents: 3,
+    nickname: loadNickname(),
+    room: DEFAULT_SELECTION,
+  }));
   // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
   const [saved, setSaved] = useState(loadSave);
   const offline = useSyncExternalStore(offlineStore.subscribe, offlineStore.get);
+  const relay = currentRelayUrl();
+  // 開局要等房間的 Worker 回應（通常不到一眨眼）；這段時間再按一次開始不要開兩局
+  const starting = useRef(false);
   const back = () => {
+    if (screen.kind === 'game') screen.dispose();
     setSaved(loadSave());
     setScreen({ kind: 'setup' });
+    // 分享連結帶的房號用過就拿掉，重新整理才不會又跳進加入畫面
+    if (location.search) history.replaceState(null, '', location.pathname);
   };
-  const start = (settings: GameSettings, shuffle: boolean, round: number) =>
-    setScreen({ kind: 'game', session: startSolo(settings, shuffle), settings, shuffle, round });
+  /** `replacing`：重玩時要收掉的上一局 */
+  const enter = async (
+    open: () => Promise<SoloGame>,
+    settings: GameSettings,
+    shuffle: boolean,
+    round: number,
+    replacing?: () => void,
+  ) => {
+    if (starting.current) return;
+    starting.current = true;
+    try {
+      const solo = await open();
+      replacing?.();
+      setScreen({ kind: 'game', ...solo, settings, shuffle, round });
+    } finally {
+      starting.current = false;
+    }
+  };
+  const start = (settings: GameSettings, shuffle: boolean, round: number, replacing?: () => void) =>
+    enter(() => startSolo(settings, shuffle), settings, shuffle, round, replacing);
 
   if (screen.kind === 'prototype') return <PrototypeScreen onBack={back} />;
+  if (screen.kind === 'online-host' && relay) {
+    return (
+      <HostLobbyScreen
+        relay={relay}
+        settings={screen.settings}
+        shuffle={screen.shuffle}
+        name={screen.name}
+        onStarted={(game) => setScreen({ kind: 'online-game', game })}
+        onBack={back}
+      />
+    );
+  }
+  if (screen.kind === 'online-join' && relay) {
+    return (
+      <JoinScreen
+        relay={relay}
+        initialCode={screen.code}
+        initialName={choice.nickname}
+        onJoined={(game) => setScreen({ kind: 'online-game', game })}
+        onBack={back}
+      />
+    );
+  }
+  if (screen.kind === 'online-game') {
+    const { game } = screen;
+    return (
+      <OnlineGameScreen
+        game={game}
+        onLeave={() => {
+          game.close();
+          back();
+        }}
+      />
+    );
+  }
   if (screen.kind === 'game') {
     return (
       <GameScreen
@@ -36,7 +144,9 @@ export function App() {
         session={screen.session}
         onLeave={back}
         // 重玩沿用這一局的設定；接續的局和開局畫面目前選的可能不同
-        onRestart={() => start(screen.settings, screen.shuffle, screen.round + 1)}
+        onRestart={() =>
+          void start(screen.settings, screen.shuffle, screen.round + 1, screen.dispose)
+        }
       />
     );
   }
@@ -53,12 +163,30 @@ export function App() {
         const { settings } = saved.room.record().setup;
         // 接續的局有顏色排列，代表當初開了隨機分配；重玩時要不要再抽照這個
         const shuffle = settings.colorOrder !== undefined;
-        setScreen({ kind: 'game', session: openSolo(saved), settings, shuffle, round: 0 });
+        void enter(() => openSolo(saved), settings, shuffle, 0);
       }}
       onStart={() =>
-        start(gameSettings(choice.room, choice.opponents + 1), choice.room.seating === 'random', 0)
+        void start(
+          gameSettings(choice.room, choice.opponents + 1),
+          choice.room.seating === 'random',
+          0,
+        )
       }
       onPrototype={() => setScreen({ kind: 'prototype' })}
+      online={
+        relay
+          ? {
+              host: () =>
+                setScreen({
+                  kind: 'online-host',
+                  settings: gameSettings(choice.room, choice.opponents + 1),
+                  shuffle: choice.room.seating === 'random',
+                  name: choice.nickname,
+                }),
+              join: () => setScreen({ kind: 'online-join', code: '' }),
+            }
+          : null
+      }
     />
   );
 }

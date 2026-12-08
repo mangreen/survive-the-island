@@ -4,6 +4,7 @@
  */
 import type { Room } from '@sti/room';
 import type { Action, GameEvent, PlayerId, PlayerView, Route } from '@sti/rules';
+import { localPort, type RoomPort, type RoomState, type StepResult } from './roomPort';
 import { isImportant, type LogStep } from './log';
 import { showFor, showMillis } from './shows';
 
@@ -39,6 +40,21 @@ export interface Timers {
   clear(handle: unknown): void;
 }
 
+/**
+ * 電腦下一步要等多久：布置階段走快一點、有演出就等演完、要緊的事多留時間讀。
+ * 同一個執行緒的 Session 和連線房主（`pace`）共用，兩邊節奏一致。
+ */
+export function botDelay(events: readonly GameEvent[], view: PlayerView, fast: boolean): number {
+  const slow = view.phase.kind === 'turn' ? BOT_DELAY.turn : BOT_DELAY.setup;
+  // 有演出就等演完，電腦才不會蓋掉畫面
+  const show = showFor(events, view);
+  const watching = showMillis(show, fast);
+  const reading = !isImportant(events) ? 0 : fast ? READ_DELAY.fast : READ_DELAY.normal;
+  // 說明在大場面演完才出現，要再留時間讀；擲骰停下時就看得到了
+  const after = show && show.kind !== 'die' ? watching + reading : Math.max(watching, reading);
+  return Math.max(fast ? BOT_DELAY.fast : slow, after);
+}
+
 /** 電腦每一步的間隔（毫秒）；布置階段步數多，走快一點 */
 export const BOT_DELAY = { turn: 900, setup: 300, fast: 120 } as const;
 /** 發生要緊的事之後多停一下，讓玩家讀完說明 */
@@ -56,9 +72,30 @@ export interface SessionOptions {
   readonly onStep?: () => void;
 }
 
+/** 同一個執行緒裡的房間；開局時的狀態同步取得，所以可以馬上建立 */
 export function createLocalSession(
   room: Room,
   viewer: PlayerId,
+  timers: Timers = WINDOW_TIMERS,
+  options: SessionOptions = {},
+): Session {
+  const initial: RoomState = {
+    view: room.view(viewer),
+    actions: room.actions(viewer),
+    routes: room.routes(viewer),
+    actor: room.actor(),
+  };
+  return createSession(localPort(room), viewer, initial, timers, options);
+}
+
+/**
+ * 房間透過 port 溝通：每次呼叫都是非同步的，Session 把呼叫排成一條佇列，一個做完才做下一個，
+ * 所以動作的先後和送出的順序一致。畫面看到的快照在呼叫完成後才更新。
+ */
+export function createSession(
+  port: RoomPort,
+  viewer: PlayerId,
+  initial: RoomState,
   timers: Timers = WINDOW_TIMERS,
   options: SessionOptions = {},
 ): Session {
@@ -69,12 +106,23 @@ export function createLocalSession(
   let history: readonly LogStep[] = options.history ?? [];
   let step = history.length;
   let events: readonly GameEvent[] = [];
+  let state = initial;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** 排進佇列；失敗時把錯誤丟到全域，不吞掉也不卡住後面的呼叫 */
+  function enqueue(job: () => Promise<void>) {
+    queue = queue.then(job).catch((error: unknown) => {
+      queueMicrotask(() => {
+        throw error;
+      });
+    });
+  }
 
   const take = (): Snapshot => ({
-    view: room.view(viewer),
-    actions: room.actions(viewer),
-    routes: room.routes(viewer),
-    actor: room.actor(),
+    view: state.view,
+    actions: state.actions,
+    routes: state.routes,
+    actor: state.actor,
     step,
     events,
     history,
@@ -82,6 +130,8 @@ export function createLocalSession(
     fast,
   });
   let snapshot = take();
+  // 連線房間：別人（或電腦）走的步由房主推過來，和自己的呼叫共用同一條佇列，順序不亂
+  port.subscribe?.((result) => enqueue(async () => applied(result)));
 
   function cancel() {
     if (pending !== null) timers.clear(pending);
@@ -91,35 +141,30 @@ export function createLocalSession(
   function schedule() {
     cancel();
     const { actor, view } = snapshot;
-    if (paused || listeners.size === 0 || actor === null || room.seats[actor] !== 'bot') return;
-    const slow = view.phase.kind === 'turn' ? BOT_DELAY.turn : BOT_DELAY.setup;
-    // 有演出就等演完，電腦才不會蓋掉畫面
-    const show = showFor(snapshot.events, view);
-    const watching = showMillis(show, fast);
-    const reading = !isImportant(snapshot.events) ? 0 : fast ? READ_DELAY.fast : READ_DELAY.normal;
-    // 說明在大場面演完才出現，要再留時間讀；擲骰停下時就看得到了
-    const after = show && show.kind !== 'die' ? watching + reading : Math.max(watching, reading);
+    if (port.drivesBots === false) return;
+    if (paused || listeners.size === 0 || actor === null || port.seats[actor] !== 'bot') return;
     pending = timers.set(
       () => {
         pending = null;
-        const hand = room.view(viewer).hand.length;
-        const result = room.stepBot();
-        if (result && !result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
-        record(result?.events ?? [], hand);
-        publish();
+        enqueue(async () => applied(await port.stepBot(viewer)));
       },
-      Math.max(fast ? BOT_DELAY.fast : slow, after),
+      botDelay(snapshot.events, view, fast),
     );
   }
 
-  /** 記下這一步；手牌多了代表自己收下一片板塊（加在最後面） */
-  function record(happened: readonly GameEvent[], handBefore: number) {
-    events = happened;
+  /** 房間前進了：記下這一步、更新快照、通知畫面。null 代表房間沒有改變 */
+  function applied(result: StepResult | null) {
+    if (result === null) return;
+    // 手牌多了代表自己收下一片板塊（加在最後面）
+    const handBefore = state.view.hand.length;
+    state = result.state;
+    events = result.events;
     step++;
-    const { hand } = room.view(viewer);
+    const { hand } = state.view;
     const gained = hand.length > handBefore ? hand.at(-1) : undefined;
     history = [...history, { step, events, ...(gained ? { gained } : {}) }];
     options.onStep?.();
+    publish();
   }
 
   function publish() {
@@ -139,19 +184,7 @@ export function createLocalSession(
     },
     getSnapshot: () => snapshot,
     submit(...steps) {
-      const happened: GameEvent[] = [];
-      const hand = room.view(viewer).hand.length;
-      let moved = false;
-      for (const action of steps) {
-        const result = room.submit(viewer, action);
-        if (!result.ok) break;
-        moved = true;
-        happened.push(...result.events);
-      }
-      // 被拒絕時房間沒有任何改變，不用通知
-      if (!moved) return;
-      record(happened, hand);
-      publish();
+      enqueue(async () => applied(await port.submit(viewer, steps)));
     },
     setPaused(next) {
       paused = next;

@@ -82,18 +82,33 @@ export function loadSave(store: Store | null = browserStore()): Loaded {
   }
 }
 
+/**
+ * 把這局現在的樣子編成要存的文字；打完的局不用接續，回傳 null（代表要刪掉存檔）。
+ * 房間在 Web Worker 裡時，編碼在 Worker 做，主執行緒只負責寫進瀏覽器（Worker 沒有 localStorage）。
+ */
+export function encodeSave(room: Room): string | null {
+  if (room.actor() === null) return null;
+  const record = room.record();
+  const check = fingerprint(room.view(viewerOf(record.setup.seats)));
+  return JSON.stringify({ version: VERSION, check, record });
+}
+
+/** 寫入編好的存檔（null = 刪掉）；存不進去（空間滿了或被封鎖）不影響這局 */
+export function writeSave(text: string | null, store: Store | null = browserStore()): void {
+  try {
+    if (text === null) store?.removeItem(SAVE_KEY);
+    else store?.setItem(SAVE_KEY, text);
+  } catch {
+    // 存不進去不影響這局
+  }
+}
+
 /** 每走一步呼叫一次；打完的局不用接續，直接刪掉 */
 export function keepSave(room: Room, store: Store | null = browserStore()): void {
   try {
-    if (room.actor() === null) {
-      store?.removeItem(SAVE_KEY);
-      return;
-    }
-    const record = room.record();
-    const check = fingerprint(room.view(viewerOf(record.setup.seats)));
-    store?.setItem(SAVE_KEY, JSON.stringify({ version: VERSION, check, record }));
+    writeSave(encodeSave(room), store);
   } catch {
-    // 存不進去（空間滿了或被封鎖）不影響這局
+    // 編碼失敗也不影響這局
   }
 }
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
 import { isImportant, logItems, type LogNames, type LogStep } from './log';
 import { createLocalSession } from './session';
+import { settle } from './testing';
 
 const owners = new Map([
   [1, 1],
@@ -160,7 +161,7 @@ describe('遊戲紀錄', () => {
     120_000,
   );
 
-  it('房間裡只有自己收的板塊帶著內容', () => {
+  it('房間裡只有自己收的板塊帶著內容', async () => {
     const room = createRoom({
       settings: settings(3),
       seed: [4, 4, 4, 4],
@@ -173,7 +174,10 @@ describe('遊戲紀錄', () => {
       clear: () => void queue.pop(),
     });
     session.subscribe(() => {});
-    while (queue.length > 0) queue.shift()!();
+    while (queue.length > 0) {
+      queue.shift()!();
+      await settle();
+    }
     const { history, view } = session.getSnapshot();
     expect(view.phase.kind).toBe('over');
     const kept = history.flatMap((entry) =>

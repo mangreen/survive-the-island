@@ -1,0 +1,209 @@
+/**
+ * 沙盒用的連線端對端檢查：真的中繼（apps/relay）＋ 打包好的網頁 ＋ 兩個瀏覽器分頁。
+ * 房主建房 → 客人用分享連結加入 → 房主開始 → 兩邊都進到遊戲 → 客人離開／房主離開的畫面。
+ *
+ *   node --experimental-strip-types --no-warnings tools/online-check/run.mjs [--out 目錄]
+ *
+ * 需要環境裡已經裝好的 playwright 與 Chromium（不是本專案的依賴，CI 不跑）。
+ */
+/* global process, URL, document, innerWidth, getComputedStyle */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const say = (line) => process.stdout.write(`${line}\n`);
+const { chromium } = createRequire(import.meta.url)('playwright');
+const here = fileURLToPath(new URL('.', import.meta.url));
+const root = resolve(here, '../..');
+const argv = process.argv.slice(2);
+const out = resolve(argv[0] === '--out' ? argv[1] : join(tmpdir(), 'sti-online-check'));
+mkdirSync(out, { recursive: true });
+
+const freePort = () =>
+  new Promise((done) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+const webPort = await freePort();
+const relayPort = await freePort();
+const webOrigin = `http://127.0.0.1:${webPort}`;
+
+// 中繼：用正式的程式，來源只允許這個網頁
+const { startRelay } = await import(resolve(root, 'apps/relay/src/relay.ts'));
+// 和正式環境一樣用嚴格模式：只有「survive-the-island」這個遊戲代號、只有這個網頁來源能開房
+const relay = await startRelay({
+  port: relayPort,
+  host: '127.0.0.1',
+  games: { 'survive-the-island': { origins: [webOrigin] } },
+});
+
+// 網頁：打包時指定中繼位址（正式版沒指定就不開放連線）
+const dist = join(out, 'dist');
+execFileSync('npx', ['--no-install', 'vite', 'build', '--outDir', dist, '--emptyOutDir'], {
+  cwd: join(root, 'apps/web'),
+  stdio: ['ignore', 'ignore', 'inherit'],
+  env: { ...process.env, VITE_RELAY_URL: `http://127.0.0.1:${relayPort}` },
+});
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+const server = createServer((request, response) => {
+  const path = new URL(request.url, 'http://local').pathname;
+  const file = join(dist, path === '/' ? 'index.html' : path);
+  try {
+    if (!file.startsWith(dist + sep)) throw new Error('outside');
+    response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    response.end(readFileSync(file));
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(webPort, '127.0.0.1', done));
+
+const browser = await chromium.launch({
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const problems = [];
+const check = (ok, what) => {
+  say(`${ok ? '✓' : '✗'} ${what}`);
+  if (!ok) problems.push(what);
+};
+const open = async (name, size = { width: 1366, height: 768 }) => {
+  const context = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  page.on(
+    'console',
+    (m) => m.type() === 'error' && problems.push(`${name} 主控台錯誤：${m.text()}`),
+  );
+  page.on('pageerror', (e) => problems.push(`${name} 頁面錯誤：${e.message}`));
+  return page;
+};
+const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) });
+
+try {
+  const host = await open('房主');
+  await host.goto(webOrigin);
+  check(
+    (await host.getByRole('radio', { name: /離線單機/ }).isChecked()) &&
+      (await host.getByRole('button', { name: '開始遊戲' }).count()) === 1 &&
+      (await host.getByRole('button', { name: '建立房間' }).count()) === 0,
+    '預設是離線單機：只看得到離線的按鈕',
+  );
+  await shot(host, '0-setup-offline');
+  await host.getByRole('radio', { name: /線上對戰/ }).check();
+  check(
+    (await host.getByRole('button', { name: '開始遊戲' }).count()) === 0,
+    '選線上對戰後，離線的按鈕不見',
+  );
+  await host.fill('.nickname input', '阿明');
+  await shot(host, '0-setup-online');
+  // 開局畫面在 5 種驗收尺寸：不橫向捲動、選擇卡和按鈕夠大、選中的卡是黃色
+  for (const [w, h] of [
+    [390, 844],
+    [844, 390],
+    [768, 1024],
+    [1366, 768],
+    [1920, 1080],
+  ]) {
+    await host.setViewportSize({ width: w, height: h });
+    const m = await host.evaluate(() => {
+      const small = [
+        ...document.querySelectorAll('.mode-card, .setup-actions button, .nickname input'),
+      ]
+        .filter((el) => el.getBoundingClientRect().height < 44)
+        .map((el) => el.textContent?.slice(0, 12) ?? el.className);
+      const on = document.querySelector('.mode-card:has(input:checked)');
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        small,
+        color: on ? getComputedStyle(on).backgroundColor : null,
+      };
+    });
+    check(
+      !m.overflow && m.small.length === 0 && m.color === 'rgb(246, 216, 103)',
+      `${w}×${h}：沒有橫向捲動、控制項 ≥44px、選中的卡是黃色${m.small.length ? '（太小：' + m.small + '）' : ''}`,
+    );
+    await shot(host, `0-setup-online-${w}x${h}`);
+  }
+  await host.setViewportSize({ width: 1366, height: 768 });
+  await host.getByRole('button', { name: '建立房間' }).click();
+  await host.waitForSelector('.room-code', { timeout: 15_000 });
+  const code = (await host.textContent('.room-code')).trim();
+  check(/^[A-HJ-NP-Z2-9]{5}$/.test(code), `房主拿到房號 ${code}`);
+  const link = await host.inputValue('.room-link input');
+  check(link === `${webOrigin}/?room=${code}`, '分享連結格式正確');
+  await shot(host, '1-host-lobby');
+
+  const guest = await open('客人', { width: 390, height: 844 });
+  await guest.goto(link);
+  check((await guest.inputValue('.room-code-input input')) === code, '分享連結自動帶入房號');
+  await guest.fill('.room-nickname input', '小華');
+  await guest.getByRole('button', { name: '加入', exact: true }).click();
+  await guest.waitForSelector('text=等房主按', { timeout: 15_000 });
+  await host.waitForSelector('text=已加入 1 /', { timeout: 15_000 });
+  check(true, '客人進房，房主看到已加入 1 位');
+  check(
+    (await host.locator('.room-players li').allTextContents()).join('|') === '阿明（你）|小華',
+    '房主的大廳列出暱稱：阿明（你）、小華',
+  );
+  await shot(guest, '2-guest-waiting');
+
+  await host.getByRole('button', { name: '開始遊戲' }).click();
+  await host.waitForSelector('main.game', { timeout: 30_000 });
+  await guest.waitForSelector('main.game', { timeout: 30_000 });
+  check(true, '開局後兩邊都進到遊戲畫面');
+  const who = async (page) =>
+    (await page.textContent('.player-list, .players, body')).includes('你');
+  check((await who(host)) && (await who(guest)), '兩邊都看得到「你」');
+  const text = async (page) => page.textContent('body');
+  check(
+    (await text(host)).includes('小華') && !(await text(host)).includes('玩家 '),
+    '房主在遊戲中看到客人的暱稱「小華」',
+  );
+  check((await text(guest)).includes('阿明'), '客人在遊戲中看到房主的暱稱「阿明」');
+  check((await text(host)).includes('電腦 1'), '沒人坐的座位顯示成「電腦」');
+  check(!(await guest.getByRole('button', { name: '重玩' }).count()), '連線房間沒有重玩');
+  check(!(await guest.getByRole('button', { name: '暫停' }).count()), '連線房間沒有暫停');
+  await shot(host, '3-host-game');
+  await shot(guest, '4-guest-game');
+
+  // 房主離開：房間關閉，客人看到連線中斷
+  await host.getByRole('button', { name: '離開' }).click();
+  await guest.waitForSelector('text=連線中斷了', { timeout: 15_000 });
+  check(true, '房主離開後客人看到連線中斷的說明');
+  await shot(guest, '5-guest-lost');
+  await guest.getByRole('button', { name: '回開局畫面' }).click();
+  await guest.waitForSelector('.setup-actions', { timeout: 5000 });
+  check(true, '客人可以回開局畫面');
+
+  // 找不到房號
+  await guest.getByRole('radio', { name: /線上對戰/ }).check();
+  await guest.getByRole('button', { name: '輸入房號加入' }).click();
+  await guest.fill('.room-code-input input', 'ZZZZZ');
+  await guest.getByRole('button', { name: '加入', exact: true }).click();
+  await guest.waitForSelector('text=找不到這個房間', { timeout: 15_000 });
+  check(true, '房號不存在時顯示說明');
+} catch (error) {
+  problems.push(`流程中斷：${error.message}`);
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  server.close();
+  await relay.close();
+}
+say(
+  problems.length === 0 ? '全部通過' : `有 ${problems.length} 個問題：\n- ${problems.join('\n- ')}`,
+);
+say(`截圖在 ${out}`);
+process.exit(problems.length === 0 ? 0 : 1);

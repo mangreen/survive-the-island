@@ -1,19 +1,66 @@
 import { createRoom, type GameRecord, type Seat } from '@sti/room';
 import type { GameSettings } from '@sti/rules';
-import { keepSave, replay, viewerOf, type Replayed } from './save';
-import { createLocalSession, type Session } from './session';
+import { keepSave, replay, viewerOf, writeSave, type Replayed } from './save';
+import { openWorkerRoom, type WorkerLike } from './roomWorker';
+import { createLocalSession, createSession, type Session } from './session';
 
-/** 開局或接續一局；之後盤面每變一次就自動存檔 */
-export function openSolo({ room, history }: Replayed): Session {
-  const viewer = viewerOf(room.record().setup.seats);
-  return createLocalSession(room, viewer, undefined, { history, onStep: () => keepSave(room) });
+/** 一局單機：畫面用的 Session，加上離開時要呼叫的 `dispose`（收掉 Worker） */
+export interface SoloGame {
+  readonly session: Session;
+  readonly dispose: () => void;
 }
 
-/** 開一局新的。一開局就存，上一局的存檔才不會在新局走第一步前被當成「上一局」 */
-export function startSolo(settings: GameSettings, shuffle: boolean): Session {
-  const game = newRoom(settings, shuffle);
-  keepSave(game.room);
-  return openSolo(game);
+/** 開 Web Worker 的方法；瀏覽器不支援或測試環境沒有就是 null，直接用主執行緒的房間 */
+export type WorkerFactory = () => WorkerLike;
+
+export const browserWorker = (): WorkerFactory | null =>
+  typeof Worker === 'undefined'
+    ? null
+    : () =>
+        new Worker(new URL('./room.worker.ts', import.meta.url), {
+          type: 'module',
+        }) as unknown as WorkerLike;
+
+/**
+ * 開局或接續一局；之後盤面每變一次就自動存檔。
+ * 房間優先放在 Web Worker（規則運算和電腦思考不卡動畫）；Worker 開不起來就退回主執行緒，玩家不會察覺。
+ * 接續時 `history` 是主執行緒重播出來的遊戲紀錄，Worker 只要接回盤面。
+ */
+export async function openSolo(
+  { room, history }: Replayed,
+  makeWorker: WorkerFactory | null = browserWorker(),
+): Promise<SoloGame> {
+  const record = room.record();
+  const viewer = viewerOf(record.setup.seats);
+  if (makeWorker) {
+    try {
+      const remote = await openWorkerRoom(makeWorker(), record);
+      // 開局時 Worker 已經編好第一份存檔：馬上存，上一局的存檔才不會被當成「上一局」
+      writeSave(remote.latestSave() ?? null);
+      const session = createSession(remote.port, viewer, remote.state, undefined, {
+        history,
+        onStep: () => writeSave(remote.latestSave() ?? null),
+      });
+      return { session, dispose: remote.close };
+    } catch (error) {
+      console.warn('房間的 Web Worker 開不起來，改用主執行緒：', error);
+    }
+  }
+  keepSave(room);
+  const session = createLocalSession(room, viewer, undefined, {
+    history,
+    onStep: () => keepSave(room),
+  });
+  return { session, dispose: () => {} };
+}
+
+/** 開一局新的 */
+export function startSolo(
+  settings: GameSettings,
+  shuffle: boolean,
+  makeWorker: WorkerFactory | null = browserWorker(),
+): Promise<SoloGame> {
+  return openSolo(newRoom(settings, shuffle), makeWorker);
 }
 
 /** 0…n-1 的隨機排列（Fisher–Yates） */
@@ -30,21 +77,38 @@ function shuffled(n: number, entropy: Uint32Array): number[] {
  * 排座位和顏色。`shuffle` 時，真人隨機坐一個座位（座位順序就是回合順序），
  * 顏色另外抽一次排列，所以順序和顏色互不相關；不然真人坐第一位、顏色依座位。
  * 抽到的結果直接寫進設定與座位，存檔與重播不用再抽。`entropy` 至少要有「顏色數」個亂數。
+ * 連線房間有好幾位真人（`humans`）：隨機時從所有座位抽出 `humans` 個給真人（`entropy` 再多要有「座位數」個）；
+ * 不隨機時真人坐前面幾位。單人（預設）的行為和結果不變。
  */
 export function assignSeats(
   settings: GameSettings,
   shuffle: boolean,
   entropy: Uint32Array,
+  humans = 1,
 ): { settings: GameSettings; seats: Seat[] } {
   // 重玩或接續來的設定可能已經帶著上一局的顏色排列，先拿掉
   const { colorOrder, ...base } = settings;
   void colorOrder;
-  const human = shuffle ? entropy[0]! % settings.playerCount : 0;
-  const seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
-    i === human ? 'human' : 'bot',
-  );
-  if (!shuffle) return { settings: base, seats };
   const colors = settings.playerCount * (settings.twoColors ? 2 : 1);
+  let seats: Seat[];
+  if (humans === 1) {
+    const human = shuffle ? entropy[0]! % settings.playerCount : 0;
+    seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
+      i === human ? 'human' : 'bot',
+    );
+  } else {
+    if (humans < 1 || humans > settings.playerCount)
+      throw new RangeError('真人數要在 1 到玩家數之間');
+    // 另外用 colors 之後的亂數抽座位，不和顏色的亂數共用
+    const order = shuffle
+      ? shuffled(settings.playerCount, entropy.subarray(colors))
+      : Array.from({ length: settings.playerCount }, (_, i) => i);
+    const taken = new Set(order.slice(0, humans));
+    seats = Array.from({ length: settings.playerCount }, (_, i): Seat =>
+      taken.has(i) ? 'human' : 'bot',
+    );
+  }
+  if (!shuffle) return { settings: base, seats };
   return { settings: { ...base, colorOrder: shuffled(colors, entropy) }, seats };
 }
 

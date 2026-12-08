@@ -1,0 +1,83 @@
+# @sti/relay — 中繼伺服器
+
+只負責「房號配對」與「轉送訊息」，不懂遊戲規則，看不到也不解讀訊息內容。
+房主與客人都主動連到這裡（socket.io），所以雙方不需要開 port、也不需要 WebRTC。
+
+## 本機執行
+
+```
+pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
+```
+
+環境變數（完整說明在 `src/main.ts` 開頭）：
+
+| 變數 | 說明 |
+| ---- | ---- |
+| `PORT`、`HOST` | 預設 8787、127.0.0.1 |
+| `GAME` + `ORIGINS` | **正式用法**：只有這一款遊戲能開房，`ORIGINS` 是它的網頁來源（逗號分隔） |
+| `GAMES` | 多款遊戲，JSON：`{"遊戲代號":{"origins":["https://…"],"maxRooms":50,"maxGuests":5}}`，各有自己的來源與限額 |
+| 只有 `ORIGINS` 或都不設 | 開放模式（開發用）：任何遊戲代號都收；不設就是 localhost 的 5173／4173 |
+| `TRUST_PROXY` | 前面有幾層可信的反向代理（Render、Railway 是 1），預設 0 |
+| `BUDGET_MB_PER_HOUR` | 全域流量預算，預設 200（暫訂，依主機額度調整） |
+| `MAX_CONNECTIONS_PER_IP`、`ROOMS_PER_IP_PER_MIN` | 每個 IP 同時連線數（預設 20）、每分鐘開房數（預設 10，暫訂） |
+| `ALLOW_INSECURE_ORIGINS=1` | 只給測試環境 |
+
+## 事件
+
+| 方向            | 事件                                                       |
+| --------------- | ---------------------------------------------------------- |
+| 客戶端 → 伺服器 | `host:create` `guest:join` `to-host` `to-peer` `kick`      |
+| 伺服器 → 客戶端 | `peer-open` `peer-msg` `peer-close` `host-msg` `host-down` |
+
+## 防護（M3 本機版）
+
+- 每則事件用 zod 驗證，格式不對一律忽略。
+- 流量限制（token bucket）：客人每條連線 burst 60、每秒 30；房主放大 maxGuests 倍。連續超限 50 次斷線。
+- 單則訊息上限 256 KB；房間數上限 200；每房客人上限 7。
+- 有帶 Origin 的連線必須在白名單內（瀏覽器 WebSocket 不受 CORS 限制，所以要在伺服器檢查）。
+  **這不是認證**：沒帶 Origin 的程式（curl、Node）不檢查，帶了也能偽造。它擋的是「別的網站上的瀏覽器」。
+- **遊戲代號**（嚴格模式）：開房時要帶遊戲代號，沒列出的拒絕（`unknown-game`）；來源要符合那款遊戲的清單（`forbidden`）；各款遊戲有自己的房間數、每房人數、單則大小、流量上限，互不影響。
+  注意：同一個網域底下所有頁面的 Origin 相同（例如 `mangreen.github.io` 下的每個 repo），所以代號是「分類與限額」，不是「只有這個 repo 的網頁才能用」。要硬分開就用各自的網域。
+- **每個 IP**：同時連線數上限（超過直接斷線）、每分鐘開房數上限（`rate-limited`）。IP 來源看 `TRUST_PROXY`：設 0 時用連線的位址；在代理後面要設成代理層數，取 `X-Forwarded-For` 由右數來第 N 個。**設錯會出事**：在代理後面卻設 0，所有玩家看起來都是代理的 IP，一個人被限制全部人都被限制；沒有代理卻設 1，玩家可以自己偽造標頭躲開限制。
+- **每條連線的位元組流量**（客人每秒 128 KB、burst 512 KB，房主乘以客人數上限）與**全域預算**（最近一小時轉發的總位元組，預設 200 MB）：預算用完就不收新房間與新客人（`busy`），還在送訊息的房間會被關閉（`room-closed`，原因 `busy`），用量掉到一半以下才恢復。目的：不要把免費主機的流量額度燒光而被整個停掉。**暫訂的數字，要依你的主機額度調整**。
+- 房主斷線＝房間關閉（斷線接回留到 M4）。
+- 房間閒置關閉：`idleRoomMs`（預設 30 分鐘）內沒有任何轉發訊息就關房，通知（`room-closed`，原因 `idle`）並斷開所有人；底層 ping 不算活動。
+
+## 啟動前的設定檢查（`config.ts`）
+
+設定不安全或不合理就**不啟動**，並列出所有問題：
+
+- 來源（`ORIGINS`）至少一個；不能有萬用字元、路徑、結尾斜線；非本機的來源必須是 `https`。
+  - **測試環境可以放寬**：環境變數 `ALLOW_INSECURE_ORIGINS=1`（程式選項 `allowInsecureOrigins`）讓非本機的 `http://` 來源也通過，例如用區網的手機連開發機：`RELAY_ORIGINS=http://192.168.1.20:5173 BIND_ADDR=0.0.0.0 make dev`。啟動時會印警告。只放寬 http 這一條：萬用字元、路徑、結尾斜線照樣擋，來源仍要一個一個列。預設關閉，正式環境不要開（http 上的房號與憑證沒有加密）。
+- 所有上限都要是有限的整數／數字，沒有「不限制」：房間數、客人數、單則大小、流量、房號長度（至少 4）、閒置時間。
+- `main.ts`：`HOST` 不是本機位址時，必須明確設定 `ORIGINS`（不會套用開發用預設）；`PORT` 要是 0～65535 的整數。
+- 不讀、不寫任何金鑰；沒有硬寫的憑證。
+
+## 部署（打包成 docker image）
+
+```sh
+make relay      # 建出 survive-the-island-relay:latest（可用 RELAY_IMAGE=名稱 改名）
+```
+
+映像（`Dockerfile` 的 `relay` 階段）只裝中繼的正式依賴，用非 root 執行，內建健康檢查（`/healthz`）。
+預設設定：`HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-island`、`ORIGINS=https://mangreen.github.io`、`TRUST_PROXY=1`。
+中繼沒有機密：不需要金鑰、資料庫或磁碟；房間只存在記憶體裡，重啟就消失。`ORIGINS` 與遊戲代號不是機密。
+
+**網頁那邊**：Pages 版要在建置時指定 `VITE_RELAY_URL=https://你的中繼網址`（用 `https`，socket.io 會自己升級成 `wss`），再把建置結果推到 `gh-pages`。
+
+### Render（免費 Web Service）
+
+- 從 GitHub repo 建置時選 Docker；`Dockerfile` 最後一個階段就是中繼，不用指定 target。或用上面打包的映像推到映像庫再讓 Render 拉取。
+- 它會自己提供 `PORT`；`TRUST_PROXY` 保持 1。環境變數可以不改（預設已經是 mangreen.github.io）。
+- 免費方案：閒置 15 分鐘沒有流量就休眠，**休眠後第一個連線要等約 1 分鐘**（網頁會顯示「中繼伺服器還沒回應…」）；有人在玩時不會睡（既有連線上的 WebSocket 訊息算流量）。每月 750 小時、任何時候可能重啟（房間會消失）、異常高的流量可能被暫停。
+- 以上是 2026-12 查到的免費方案說明（<https://render.com/docs/free>），方案可能改，部署前再確認。
+
+### Railway
+
+- 同樣用 Dockerfile 建置，`TRUST_PROXY=1`。免費方案每月 $5 用量、閒置會休眠；要常駐需升級。細節見 <https://docs.railway.com/pricing/free-trial>。
+
+### 部署之後檢查
+
+1. `https://你的中繼網址/healthz` 回 `{"ok":true,…}`。
+2. 用 Pages 上的網頁建房、用另一台裝置加入。
+3. 從別的網址（不是 mangreen.github.io）的瀏覽器連看看，應該被拒絕。

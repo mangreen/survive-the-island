@@ -1,0 +1,283 @@
+/** 連線大廳的兩個畫面：房主（建房、等人、開始）與客人（輸入房號、等房主開始）。邏輯在 game/lobby.ts。 */
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { GameSettings } from '@sti/rules';
+import type { OnlineGuest } from '../game/guestPort';
+import { joinLobby, openHostLobby, type HostLobby, type LobbyState } from '../game/lobby';
+import { limitName, saveNickname } from '../game/profile';
+import type { Session } from '../game/session';
+import { t } from '../i18n';
+import { cleanCode, connectRelay, joinerFor, openerFor, ROOM_CODE, shareLink } from './relay';
+
+/** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
+export interface OnlineGame {
+  readonly session: Session;
+  /** 這一端的連線（名單與斷線都從這裡看） */
+  readonly guest: OnlineGuest;
+  readonly close: () => void;
+}
+
+const reasonText = (reason: string): string =>
+  (t.online.reasons as Record<string, string>)[reason] ?? t.online.reasons.closed;
+
+interface HostProps {
+  readonly relay: string;
+  readonly settings: GameSettings;
+  readonly shuffle: boolean;
+  readonly name: string;
+  readonly onStarted: (game: OnlineGame) => void;
+  readonly onBack: () => void;
+}
+
+export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onBack }: HostProps) {
+  const text = t.online;
+  const [lobby, setLobby] = useState<HostLobby | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  // 連線拖了一陣子：免費主機休眠後要等約 1 分鐘才醒來
+  const [slow, setSlow] = useState(false);
+  const state = useLobbyState(lobby);
+  // 開局後房間交給 App 管，離開這個畫面時就不要再關掉
+  const handedOver = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let opened: HostLobby | null = null;
+    void (async () => {
+      const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
+      if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
+      if (!connection.ok) return setError(text.relayFailed);
+      saveNickname(name);
+      const result = await openHostLobby(openerFor(connection.socket), settings, name);
+      if (cancelled) {
+        if (result.ok) result.lobby.close();
+        return;
+      }
+      if (!result.ok) return setError(reasonText(result.reason));
+      opened = result.lobby;
+      setLobby(result.lobby);
+    })();
+    return () => {
+      cancelled = true;
+      if (!handedOver.current) opened?.close();
+    };
+  }, [relay, settings, name, text]);
+
+  const link = lobby ? shareLink(lobby.code) : '';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied('yes');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  const start = async () => {
+    if (!lobby || starting) return;
+    setStarting(true);
+    try {
+      const game = await lobby.start(shuffle);
+      if (!game) return;
+      handedOver.current = true;
+      onStarted({ session: game.session, guest: game.guest, close: () => lobby.close() });
+    } catch {
+      setStarting(false);
+      setError(text.reasons.closed);
+    }
+  };
+  const humans = 1 + (state?.guests ?? 0);
+
+  return (
+    <main className="setup">
+      <div className="setup-body">
+        <h1>{text.host.heading}</h1>
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : !lobby ? (
+          <>
+            <p role="status">{text.host.connecting}</p>
+            {slow && <p role="status">{text.relaySlow}</p>}
+          </>
+        ) : (
+          <>
+            <p>{text.host.codeHelp}</p>
+            <p className="room-code" aria-label={text.host.code}>
+              {lobby.code}
+            </p>
+            <p className="room-link">
+              <input
+                readOnly
+                value={link}
+                aria-label={text.host.link}
+                onFocus={(e) => e.target.select()}
+              />
+              <button type="button" onClick={() => void copy()}>
+                {copied === 'yes' ? text.host.copied : text.host.copy}
+              </button>
+            </p>
+            {copied === 'failed' && <p role="status">{text.host.copyFailed}</p>}
+            <p role="status" className="room-guests">
+              {text.host.guests(state?.guests ?? 0, state?.capacity ?? 0)}
+            </p>
+            <ol className="room-players" aria-label={text.host.who}>
+              {(state?.names ?? []).map((who, i) => (
+                <li key={i}>
+                  {who}
+                  {i === 0 && text.host.you}
+                </li>
+              ))}
+            </ol>
+            <p>{text.host.startHelp(humans, settings.playerCount)}</p>
+          </>
+        )}
+      </div>
+      <footer className="setup-actions">
+        {lobby && !error && (
+          <button
+            type="button"
+            className="primary"
+            disabled={starting}
+            onClick={() => void start()}
+          >
+            {starting ? text.host.starting : text.host.start}
+          </button>
+        )}
+        <button type="button" onClick={onBack}>
+          {text.host.cancel}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+function useLobbyState(lobby: HostLobby | null): LobbyState | null {
+  // 大廳每次有人進出就通知一次；重畫時再讀最新的狀態
+  const [, bump] = useState(0);
+  useEffect(() => lobby?.subscribe(() => bump((n) => n + 1)), [lobby]);
+  return lobby?.getState() ?? null;
+}
+
+interface JoinProps {
+  readonly relay: string;
+  readonly initialCode: string;
+  readonly initialName: string;
+  readonly onJoined: (game: OnlineGame) => void;
+  readonly onBack: () => void;
+}
+
+export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }: JoinProps) {
+  const text = t.online;
+  const [code, setCode] = useState(initialCode);
+  const [name, setName] = useState(initialName);
+  const [phase, setPhase] = useState<'form' | 'connecting' | 'waiting'>('form');
+  const [slow, setSlow] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 離開畫面時要收掉進行到一半的連線（開局後由 App 接手）
+  const pending = useRef<{ close: () => void } | null>(null);
+  const handedOver = useRef(false);
+  useEffect(
+    () => () => {
+      if (!handedOver.current) pending.current?.close();
+    },
+    [],
+  );
+
+  const join = async () => {
+    if (phase !== 'form' || !ROOM_CODE.test(code)) return;
+    setError(null);
+    setPhase('connecting');
+    setSlow(false);
+    const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
+    if (!connection.ok) {
+      setPhase('form');
+      return setError(text.relayFailed);
+    }
+    saveNickname(name);
+    const joined = await joinLobby(joinerFor(connection.socket, code), name);
+    if (!joined.ok) {
+      setPhase('form');
+      return setError(reasonText(joined.reason));
+    }
+    pending.current = { close: () => joined.guest.close() };
+    setPhase('waiting');
+    const ready = await joined.ready;
+    if (!ready.ok) {
+      pending.current = null;
+      setPhase('form');
+      return setError(reasonText(ready.reason));
+    }
+    handedOver.current = true;
+    onJoined({ session: ready.session, guest: joined.guest, close: () => joined.guest.close() });
+  };
+
+  return (
+    <main className="setup">
+      <div className="setup-body">
+        <h1>{text.join.heading}</h1>
+        <label className="room-nickname">
+          {text.join.nickname}
+          <input
+            value={name}
+            maxLength={16}
+            autoComplete="nickname"
+            disabled={phase !== 'form'}
+            aria-describedby="join-nickname-help"
+            onChange={(e) => setName(limitName(e.target.value))}
+            onKeyDown={(e) => e.key === 'Enter' && void join()}
+          />
+          <small id="join-nickname-help">{text.join.nicknameHelp}</small>
+        </label>
+        <label className="room-code-input">
+          {text.join.code}
+          <input
+            value={code}
+            inputMode="text"
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={5}
+            disabled={phase !== 'form'}
+            aria-describedby="code-help"
+            onChange={(e) => setCode(cleanCode(e.target.value))}
+            onKeyDown={(e) => e.key === 'Enter' && void join()}
+          />
+        </label>
+        <p id="code-help">{text.join.codeHelp}</p>
+        {error && <p role="alert">{error}</p>}
+        {phase === 'connecting' && <p role="status">{text.join.connecting}</p>}
+        {phase === 'connecting' && slow && <p role="status">{text.relaySlow}</p>}
+        {phase === 'waiting' && <p role="status">{text.join.waiting}</p>}
+      </div>
+      <footer className="setup-actions">
+        {phase === 'form' && (
+          <button
+            type="button"
+            className="primary"
+            disabled={!ROOM_CODE.test(code)}
+            onClick={() => void join()}
+          >
+            {text.join.connect}
+          </button>
+        )}
+        <button type="button" onClick={onBack}>
+          {phase === 'waiting' ? text.join.leave : text.back}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+/** 連線遊戲中，客人這一端的連線斷了：蓋一層說明，讓玩家回開局畫面 */
+export function useConnectionLost(guest: OnlineGuest): boolean {
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    const check = () => setLost(guest.getState().status === 'closed');
+    check();
+    return guest.subscribe(check);
+  }, [guest]);
+  return lost;
+}
+
+/** 名單上每個座位的名字（座位順序）；沒有名字的座位是電腦。名單有變就重畫 */
+export function useRoster(guest: OnlineGuest): readonly (string | null)[] {
+  return useSyncExternalStore(guest.subscribe, () => guest.getState().roster);
+}
