@@ -4,6 +4,17 @@ export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';
 // 連線抽象
 export { loopbackPair, type Link } from './link';
 
+// 測試用的網路模擬（虛擬時鐘、延遲／抖動／掉包／斷線）
+export {
+  manualClock,
+  seededRandom,
+  simulatedPair,
+  type ManualClock,
+  type NetworkConditions,
+  type SimulatedControl,
+  type SimulatedOptions,
+} from './simulated';
+
 // 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
 export {
   joinRelayRoom,
@@ -23,6 +34,7 @@ export {
   type DenyReason,
   type FromHub,
   type Hub,
+  type SendOptions,
   type HubOptions,
   type PeerClient,
   type PeerClientOptions,
@@ -46,6 +58,7 @@ export { createHost, type Host, type HostOptions } from './host';
 export {
   DEFAULT_HEARTBEAT,
   DEFAULT_HOST_LIMITS,
+  DEFAULT_MAX_BUFFERED,
   resolveHeartbeat,
   systemTimers,
   withDefaults,

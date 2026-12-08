@@ -64,6 +64,9 @@ export function resolveHeartbeat(setting: HeartbeatSetting | undefined): Heartbe
   return resolved;
 }
 
+/** 廣播反壓的預設門檻（位元組）：256 KB。連線的送出佇列超過它，可丟的訊息就不再送給那位客人 */
+export const DEFAULT_MAX_BUFFERED = 262_144;
+
 /** 房主端（輪替制套件）的限制預設值 */
 export interface HostLimits {
   /** 客人一次最多送幾個動作（超過整批拒絕），擋住用超大批次拖垮房主 */

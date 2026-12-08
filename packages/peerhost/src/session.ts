@@ -4,7 +4,13 @@
  * 輪替制遊戲套件（host.ts、guest.ts）建在它上面，king-of-tokyo 這類自有協定的遊戲可以直接用它。
  */
 import type { Link } from './link';
-import { resolveHeartbeat, systemTimers, type HeartbeatSetting, type Timers } from './options';
+import {
+  DEFAULT_MAX_BUFFERED,
+  resolveHeartbeat,
+  systemTimers,
+  type HeartbeatSetting,
+  type Timers,
+} from './options';
 
 /** 玩家身分：座位號碼或任何字串，由遊戲決定 */
 export type PeerId = string | number;
@@ -16,15 +22,25 @@ export type ToHub =
   /** 打招呼：沒帶憑證就領一個新身分；帶了就接回原來的 */
   | { readonly t: 'hello'; readonly v: number; readonly token?: string; readonly meta?: unknown }
   | { readonly t: 'msg'; readonly body: unknown }
-  /** 回應心跳（只有對方開了心跳才會用到；收到不認得的訊息一律忽略，所以不改版本號） */
-  | { readonly t: 'pong' };
+  /** 回應心跳（只有對方開了心跳才會用到；收到不認得的訊息一律忽略，所以不改版本號）。`ts` 是 ping 帶來的時間戳，原樣送回 */
+  | { readonly t: 'pong'; readonly ts?: number }
+  /** 客人量來回時間：`ts` 是客人自己的時鐘，房主原樣用 `pong` 送回 */
+  | { readonly t: 'ping'; readonly ts?: number };
 
 /** 房主 → 客人 */
 export type FromHub<Body> =
   | { readonly t: 'hi'; readonly id: PeerId; readonly token: string; readonly resumed: boolean }
   | { readonly t: 'denied'; readonly reason: DenyReason }
   | { readonly t: 'msg'; readonly body: Body }
-  | { readonly t: 'ping' };
+  | { readonly t: 'ping'; readonly ts?: number }
+  /** 回應客人的 ping，`ts` 原樣送回 */
+  | { readonly t: 'pong'; readonly ts?: number };
+
+/** 來回時間的平滑：第一次直接採用，之後 EWMA（新樣本占 1/4）；負數（時鐘不一致）當 0 */
+const smooth = (previous: number | null, sample: number): number => {
+  const s = Math.max(0, sample);
+  return previous === null ? s : previous * 0.75 + s * 0.25;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -55,12 +71,30 @@ export interface HubOptions {
   /** 心跳與閒置偵測用的計時器與時鐘；沒傳就用系統的 setTimeout 與 Date.now */
   readonly timers?: Timers;
   readonly now?: () => number;
+  /**
+   * 反壓門檻（位元組）：連線的 `buffered()` 超過這個數，「可丟」的訊息（`droppable: true`）就不送給他，
+   * 慢的客人不會拖垮房主。預設 `DEFAULT_MAX_BUFFERED`；連線沒有 `buffered()` 就不做反壓
+   */
+  readonly maxBuffered?: number;
+}
+
+/** `send`／`broadcast` 的選項 */
+export interface SendOptions {
+  /** 這則訊息可以丟（例如即時快照，下一則會蓋掉它）：對方的送出佇列塞住時就不送。預設 false＝一定送 */
+  readonly droppable?: boolean;
 }
 
 export interface Hub<Out> {
   attach(link: Link<ToHub, FromHub<Out>>): void;
-  /** 送給某個身分；他目前沒連線就丟掉，回傳有沒有送出 */
-  send(id: PeerId, body: Out): boolean;
+  /** 送給某個身分；他目前沒連線（或可丟的訊息遇到反壓）就丟掉，回傳有沒有送出 */
+  send(id: PeerId, body: Out, options?: SendOptions): boolean;
+  /** 送給目前連線中的每個身分（可排除一位）；回傳實際送出與被反壓丟掉的身分 */
+  broadcast(
+    body: Out,
+    options?: SendOptions & { readonly except?: PeerId },
+  ): { readonly sent: PeerId[]; readonly dropped: PeerId[] };
+  /** 這位客人的來回時間（毫秒，平滑後）；還沒量到、或沒連線就是 null。需要開心跳才會量 */
+  rtt(id: PeerId): number | null;
   /** 目前連線中的身分 */
   connected(): PeerId[];
   close(): void;
@@ -77,7 +111,11 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
   if (idleMs !== undefined && !(idleMs > 0)) throw new RangeError('idleMs 要大於 0');
   const now = options.now ?? (() => Date.now());
   /** 每條連線：最後聽到任何訊息的時間、最後一次應用訊息的時間、是否已通知過閒置 */
-  const seen = new Map<HubLink, { heard: number; acted: number; idle: boolean }>();
+  const seen = new Map<
+    HubLink,
+    { heard: number; acted: number; idle: boolean; rtt: number | null }
+  >();
+  const maxBuffered = options.maxBuffered ?? DEFAULT_MAX_BUFFERED;
   let lastPing = now();
   let tickHandle: unknown = null;
   const tickMs = Math.min(
@@ -110,7 +148,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
         drop(link); // 不等傳輸層回報
         continue;
       }
-      if (pingNow) link.send({ t: 'ping' });
+      if (pingNow) link.send({ t: 'ping', ts: t });
       if (idleMs !== undefined && !info.idle && t - info.acted > idleMs) {
         info.idle = true;
         options.onIdle?.(id);
@@ -141,7 +179,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
     links.set(id, link);
     idOf.set(link, id);
     const t = now();
-    seen.set(link, { heard: t, acted: t, idle: false });
+    seen.set(link, { heard: t, acted: t, idle: false, rtt: null });
     schedule();
     link.send({ t: 'hi', id, token: tokens.get(id)!, resumed });
     options.onJoin(id, resumed, meta);
@@ -163,14 +201,39 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
         if (message['t'] === 'msg') {
           if (info) Object.assign(info, { acted: info.heard, idle: false });
           options.onMessage(id, message['body']);
+        } else if (message['t'] === 'pong') {
+          const ts = message['ts'];
+          if (info && typeof ts === 'number') info.rtt = smooth(info.rtt, info.heard - ts);
+        } else if (message['t'] === 'ping') {
+          const ts = message['ts'];
+          link.send(typeof ts === 'number' ? { t: 'pong', ts } : { t: 'pong' });
         }
       });
       link.onClose(() => drop(link));
     },
-    send: (id, body) => {
+    send: (id, body, sendOptions) => {
       const link = links.get(id);
-      link?.send({ t: 'msg', body });
-      return link !== undefined;
+      if (!link) return false;
+      if (sendOptions?.droppable && (link.buffered?.() ?? 0) > maxBuffered) return false;
+      link.send({ t: 'msg', body });
+      return true;
+    },
+    broadcast(body, sendOptions) {
+      const sent: PeerId[] = [];
+      const dropped: PeerId[] = [];
+      for (const [id, link] of links) {
+        if (sendOptions?.except !== undefined && id === sendOptions.except) continue;
+        if (sendOptions?.droppable && (link.buffered?.() ?? 0) > maxBuffered) dropped.push(id);
+        else {
+          link.send({ t: 'msg', body });
+          sent.push(id);
+        }
+      }
+      return { sent, dropped };
+    },
+    rtt: (id) => {
+      const link = links.get(id);
+      return (link && seen.get(link)?.rtt) ?? null;
     },
     connected: () => [...links.keys()],
     close() {
@@ -193,6 +256,8 @@ export interface PeerClient<In, Out> {
   /** 房主發的憑證；存起來斷線後帶著它可以接回原來的身分 */
   readonly token: string | null;
   readonly resumed: boolean;
+  /** 到房主的來回時間（毫秒，平滑後）；沒開心跳、或還沒量到就是 null */
+  readonly rtt: number | null;
   /** 還沒 ready 時送出會被丟掉，回傳 false */
   send(body: Out): boolean;
   /** 收到房主的訊息 */
@@ -207,7 +272,7 @@ export interface PeerClientOptions {
   readonly token?: string;
   /** 打招呼時附上的自我介紹（例如暱稱），任何 JSON；房主端的 `onJoin` 會收到 */
   readonly meta?: unknown;
-  /** 太久沒聽到房主任何訊息就當作斷線（需要房主也開心跳，否則閒著時聽不到）。預設不啟用 */
+  /** 太久沒聽到房主任何訊息就當作斷線。客人會定期送 ping 而房主會回，所以只開客人這邊就夠（舊版房主不回 ping，要房主也開心跳）。預設不啟用 */
   readonly heartbeat?: HeartbeatSetting;
   readonly timers?: Timers;
   readonly now?: () => number;
@@ -225,6 +290,7 @@ export function createPeerClient<In, Out>(
     id: null as PeerId | null,
     token: options.token ?? null,
     resumed: false,
+    rtt: null as number | null,
   };
   const changed = () => {
     for (const handler of statusHandlers) handler();
@@ -252,6 +318,7 @@ export function createPeerClient<In, Out>(
       closeNow(); // 不等傳輸層回報
       return;
     }
+    if (state.status === 'ready') link.send({ t: 'ping', ts: now() });
     watch = timers.set(check, heartbeat.intervalMs);
   }
   if (heartbeat !== null) watch = timers.set(check, heartbeat.intervalMs);
@@ -259,7 +326,9 @@ export function createPeerClient<In, Out>(
   link.onMessage((message) => {
     heard = now();
     if (message.t === 'ping') {
-      link.send({ t: 'pong' });
+      link.send(typeof message.ts === 'number' ? { t: 'pong', ts: message.ts } : { t: 'pong' });
+    } else if (message.t === 'pong') {
+      if (typeof message.ts === 'number') state.rtt = smooth(state.rtt, heard - message.ts);
     } else if (message.t === 'hi') {
       Object.assign(state, {
         status: 'ready',
@@ -295,6 +364,9 @@ export function createPeerClient<In, Out>(
     },
     get token() {
       return state.token;
+    },
+    get rtt() {
+      return state.rtt;
     },
     get resumed() {
       return state.resumed;
