@@ -34,6 +34,8 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
+  // 連線拖了一陣子：免費主機休眠後要等約 1 分鐘才醒來
+  const [slow, setSlow] = useState(false);
   const state = useLobbyState(lobby);
   // 開局後房間交給 App 管，離開這個畫面時就不要再關掉
   const handedOver = useRef(false);
@@ -42,7 +44,7 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
     let cancelled = false;
     let opened: HostLobby | null = null;
     void (async () => {
-      const connection = await connectRelay(relay);
+      const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
       if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
@@ -92,7 +94,10 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
         {error ? (
           <p role="alert">{error}</p>
         ) : !lobby ? (
-          <p role="status">{text.host.connecting}</p>
+          <>
+            <p role="status">{text.host.connecting}</p>
+            {slow && <p role="status">{text.relaySlow}</p>}
+          </>
         ) : (
           <>
             <p>{text.host.codeHelp}</p>
@@ -165,6 +170,7 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState(initialName);
   const [phase, setPhase] = useState<'form' | 'connecting' | 'waiting'>('form');
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 離開畫面時要收掉進行到一半的連線（開局後由 App 接手）
   const pending = useRef<{ close: () => void } | null>(null);
@@ -180,7 +186,8 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     if (phase !== 'form' || !ROOM_CODE.test(code)) return;
     setError(null);
     setPhase('connecting');
-    const connection = await connectRelay(relay);
+    setSlow(false);
+    const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
     if (!connection.ok) {
       setPhase('form');
       return setError(text.relayFailed);
@@ -237,6 +244,7 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
         <p id="code-help">{text.join.codeHelp}</p>
         {error && <p role="alert">{error}</p>}
         {phase === 'connecting' && <p role="status">{text.join.connecting}</p>}
+        {phase === 'connecting' && slow && <p role="status">{text.relaySlow}</p>}
         {phase === 'waiting' && <p role="status">{text.join.waiting}</p>}
       </div>
       <footer className="setup-actions">

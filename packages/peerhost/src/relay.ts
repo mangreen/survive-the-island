@@ -12,7 +12,17 @@ export interface SocketLike {
   disconnect(): unknown;
 }
 
-export type RelayDeny = 'no-room' | 'room-full' | 'too-many-rooms' | 'bad-request';
+/** 中繼拒絕的原因：找不到房、房滿了、房間太多、格式不對、遊戲代號不認得、來源不允許、
+ * 太忙（流量預算用完）、開房太頻繁 */
+export type RelayDeny =
+  | 'no-room'
+  | 'room-full'
+  | 'too-many-rooms'
+  | 'bad-request'
+  | 'unknown-game'
+  | 'forbidden'
+  | 'busy'
+  | 'rate-limited';
 
 /** 事件名稱與內容（客人與房主各自可以送、收的） */
 export const RELAY_EVENTS = {
@@ -33,7 +43,7 @@ export const RELAY_EVENTS = {
   /** 中繼 → 客人 */
   hostMsg: 'host-msg',
   hostDown: 'host-down',
-  /** 中繼 → 房主與客人：房間被中繼關閉（資訊用，接著連線會被斷開）；目前原因只有 `idle`（閒置） */
+  /** 中繼 → 房主與客人：房間被中繼關閉（資訊用，接著連線會被斷開）；原因有 `idle`（閒置）、`busy`（中繼的流量預算用完） */
   roomClosed: 'room-closed',
 } as const;
 

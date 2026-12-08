@@ -35,17 +35,27 @@ type FromHost = FromHub<KitToGuest<SeatState, GameEvent>>;
 /** 連線逾時或失敗就回傳 `unreachable` */
 export function connectRelay(
   url: string,
-  timeoutMs = 8000,
+  options: {
+    /** 逾時（毫秒）。免費主機閒置後會休眠，第一次連線要等約 1 分鐘，所以預設給 75 秒 */
+    readonly timeoutMs?: number;
+    /** 連線超過 `slowMs` 還沒好時通知一次（畫面可以提示「中繼可能在喚醒中」） */
+    readonly onSlow?: () => void;
+    readonly slowMs?: number;
+  } = {},
 ): Promise<{ readonly ok: true; readonly socket: SocketLike } | { readonly ok: false }> {
+  const timeoutMs = options.timeoutMs ?? 75_000;
   return new Promise((resolve) => {
     const socket = io(url, { transports: ['websocket'], reconnection: false, timeout: timeoutMs });
     const fail = () => {
+      clearTimeout(slow);
       socket.disconnect();
       resolve({ ok: false });
     };
     const timer = setTimeout(fail, timeoutMs + 500);
+    const slow = setTimeout(() => options.onSlow?.(), options.slowMs ?? 3000);
     socket.once('connect', () => {
       clearTimeout(timer);
+      clearTimeout(slow);
       resolve({ ok: true, socket: socket as unknown as SocketLike });
     });
     socket.once('connect_error', () => {
@@ -55,10 +65,13 @@ export function connectRelay(
   });
 }
 
+/** 這款遊戲在中繼上的代號（中繼的 GAME／GAMES 要列同一個） */
+export const RELAY_GAME = 'survive-the-island';
+
 export const openerFor =
   (socket: SocketLike): OpenRoom =>
   (onPeer) =>
-    openRelayRoom<ToHub, FromHost>(socket, { game: 'survive' }, onPeer);
+    openRelayRoom<ToHub, FromHost>(socket, { game: RELAY_GAME }, onPeer);
 
 export const joinerFor =
   (socket: SocketLike, code: string): JoinRoom =>

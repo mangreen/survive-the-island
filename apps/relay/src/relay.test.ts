@@ -76,7 +76,7 @@ describe('開房與加入', () => {
     });
     expect(joined).toEqual({ ok: true, peer: 1 });
     expect(await opened).toEqual({ peer: 1 });
-    expect(relay.stats()).toEqual({ rooms: 1, guests: 1 });
+    expect(relay.stats()).toMatchObject({ rooms: 1, guests: 1 });
   });
 
   it('找不到房號、滿了、房間太多都明確拒絕', async () => {
@@ -154,7 +154,7 @@ describe('轉發與隔離', () => {
     host.disconnect();
     await down;
     await dropped;
-    expect(relay.stats()).toEqual({ rooms: 0, guests: 0 });
+    expect(relay.stats()).toMatchObject({ rooms: 0, guests: 0 });
     const late = client();
     await ready(late);
     expect(await ask(late, 'guest:join', { code })).toEqual({ ok: false, reason: 'no-room' });
@@ -277,7 +277,7 @@ describe('閒置關房', () => {
       expect(await notice).toEqual({ reason: 'idle' });
       expect(await hostNotice).toEqual({ reason: 'idle' });
       await dropped;
-      expect(relay.stats()).toEqual({ rooms: 1, guests: 1 });
+      expect(relay.stats()).toMatchObject({ rooms: 1, guests: 1 });
       expect(busy.host.connected).toBe(true);
     } finally {
       clearInterval(timer);

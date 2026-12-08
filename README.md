@@ -19,6 +19,7 @@
 ```sh
 make dev     # http://localhost:5173
 make check   # 格式、lint、型別、測試、build
+make relay   # 把中繼伺服器打包成 docker image（部署用，見 apps/relay/README.md）
 ```
 
 M0 驗收步驟見 [docs/runbooks/m0-acceptance.md](docs/runbooks/m0-acceptance.md)。

@@ -36,7 +36,12 @@ const webOrigin = `http://127.0.0.1:${webPort}`;
 
 // 中繼：用正式的程式，來源只允許這個網頁
 const { startRelay } = await import(resolve(root, 'apps/relay/src/relay.ts'));
-const relay = await startRelay({ port: relayPort, host: '127.0.0.1', origins: [webOrigin] });
+// 和正式環境一樣用嚴格模式：只有「survive-the-island」這個遊戲代號、只有這個網頁來源能開房
+const relay = await startRelay({
+  port: relayPort,
+  host: '127.0.0.1',
+  games: { 'survive-the-island': { origins: [webOrigin] } },
+});
 
 // 網頁：打包時指定中繼位址（正式版沒指定就不開放連線）
 const dist = join(out, 'dist');
