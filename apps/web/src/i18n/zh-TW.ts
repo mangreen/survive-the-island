@@ -177,6 +177,16 @@ export const zhTW = {
     game: {
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',
+      reconnecting: '你的連線中斷了，正在重新連線…',
+      // 其他玩家離線的提示（房主與所有人都看得到）
+      away: (name: string, seconds: number) => `${name} 斷線了，等他回來（還剩 ${seconds} 秒）`,
+      expiredGuest: (name: string) => `${name} 還沒回來，房主正在決定怎麼處理他的座位…`,
+      expiredHost: (name: string) => `${name} 還沒回來。要讓電腦暫時代打，還是繼續等？`,
+      waiting: (name: string) => `繼續等 ${name} 回來。`,
+      auto: (name: string) => `${name} 斷線中，由電腦暫時代打；他回來就接回座位。`,
+      takeOver: '電腦暫時代打',
+      keepWaiting: '繼續等',
+      takeOverNow: '改由電腦代打',
     },
   },
   game: {

@@ -12,6 +12,7 @@ import {
   useRoster,
   type OnlineGame,
 } from './online/OnlineScreens';
+import { PresenceNotice } from './online/PresenceNotice';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { t } from './i18n';
@@ -47,6 +48,7 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         online
         roster={roster}
       />
+      <PresenceNotice guest={game.guest} host={game.host} roster={roster} />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>

@@ -1458,3 +1458,32 @@ button:disabled {
     display: none;
   }
 }
+
+/* 連線遊戲中的離線提示：浮在畫面上方，不擋住場景；房主的選擇按鈕在裡面 */
+.presence {
+  position: fixed;
+  inset: 8px 8px auto 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.presence p {
+  max-width: min(520px, 100%);
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.9rem;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+  pointer-events: auto;
+}
+
+.presence button {
+  min-height: 44px;
+  margin-top: 4px;
+}

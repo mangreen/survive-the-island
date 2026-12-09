@@ -195,6 +195,8 @@ export async function openHostLobby(
         timers: deps.timers,
         newToken: deps.newToken,
         profile: profileOf,
+        // 客人斷線超過寬限：不自動代打，畫面會問房主（`away` 狀態是 `expired`）
+        onAwayExpired: () => {},
         // 電腦由房主走，節奏和單人一樣：等房主自己這邊的演出演完
         pace: (events) => {
           const view = own?.getState().view?.view;
@@ -241,6 +243,8 @@ export async function joinLobby(
   const meta = profileMeta(name);
   const guest = createGuest<Action, SeatState, GameEvent, string>(joined.link, {
     ...(meta ? { meta } : {}),
+    // 入座之後斷線不算結束：畫面會自動重連，用同一張憑證接回座位
+    resumable: true,
   });
   return { ok: true, guest, ready: openOnlineSession(guest) };
 }

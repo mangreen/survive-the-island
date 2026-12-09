@@ -27,6 +27,8 @@ function fakeRelay() {
   let onPeer: ((link: HostSide, peer: number) => void) | null = null;
   let peers = 0;
   let closed = false;
+  /** 每次 join 建出來的客人連線端（測試用來模擬「網路斷了」） */
+  const links: GuestSide[] = [];
   const open: OpenRoom = async (handler) => {
     onPeer = handler;
     return { ok: true, room: { code: 'ABCDE', close: () => void (closed = true) } };
@@ -49,9 +51,10 @@ function fakeRelay() {
       onClose: (h: () => void) => (gone ? h() : void lateClose.push(h)),
       close: () => guestEnd.close(),
     };
+    links.push(link as unknown as GuestSide);
     return { ok: true, link: link as unknown as GuestSide };
   };
-  return { open, join, isClosed: () => closed };
+  return { open, join, links, isClosed: () => closed };
 }
 
 function manualTimers() {
@@ -209,6 +212,55 @@ describe('連線大廳', () => {
     expect(new Set(finals.map((s) => JSON.stringify(s.view.phase))).size).toBe(1);
     started.host.close();
   }, 60_000);
+
+  it('客人斷線：大家看到離線；同一張憑證重新連上就接回；寬限到了由房主決定代打', async () => {
+    const relay = fakeRelay();
+    const clock = manualTimers();
+    const opened = await openHostLobby(relay.open, settings(3), '', deps(clock.timers));
+    if (!opened.ok) throw new Error('開房失敗');
+    const a = await joinLobby(relay.join, '');
+    const b = await joinLobby(relay.join, '');
+    if (!a.ok || !b.ok) throw new Error('連線失敗');
+    await later();
+    await flush();
+    const started = await opened.lobby.start(false);
+    if (!started) throw new Error('開局失敗');
+    const [ra, rb] = await Promise.all([a.ready, b.ready]);
+    if (!ra.ok || !rb.ok) throw new Error('客人沒入座');
+    expect(rb.seat).toBe(2);
+
+    // 網路把 b 的連線切斷（不是 b 自己關的）
+    relay.links[1]!.close();
+    await later();
+    await flush();
+    expect(b.guest.getState().status).toBe('offline');
+    for (const guest of [started.guest, a.guest]) {
+      expect(guest.getState().away).toMatchObject([{ seat: 2, state: 'away' }]);
+    }
+
+    // 用同一張憑證重新連上：接回座位，離線名單清空
+    const again = await relay.join();
+    if (!again.ok) throw new Error('重連失敗');
+    b.guest.rebind(again.link);
+    await later();
+    await flush();
+    expect(b.guest.getState()).toMatchObject({ status: 'playing', seat: 2 });
+    expect(started.guest.getState().away).toEqual([]);
+
+    // 再斷一次，寬限到了：房主的畫面看到 expired（沒有自動代打），由房主決定
+    relay.links[2]!.close();
+    await later();
+    await flush();
+    for (const run of clock.jobs.splice(0)) run(); // 跑計時器：寬限到期
+    await later();
+    await flush();
+    expect(started.guest.getState().away).toEqual([{ seat: 2, state: 'expired' }]);
+    expect(started.host.takeOver(2)).toBe(true);
+    await later();
+    await flush();
+    expect(started.guest.getState().away).toEqual([{ seat: 2, state: 'auto' }]);
+    expect(a.guest.getState().away).toEqual([{ seat: 2, state: 'auto' }]);
+  });
 
   it('暱稱：大廳先看得到，開局後每個人的名單一致；電腦座位沒有名字；重名自動加號', async () => {
     const relay = fakeRelay();

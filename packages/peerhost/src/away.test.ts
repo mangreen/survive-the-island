@@ -217,6 +217,20 @@ describe('客人端的 resumable', () => {
     expect(await pending).toEqual({ ok: false, reason: 'closed' });
   });
 
+  it('等待接回（offline）時自己 close：狀態變成 closed 並通知', async () => {
+    const r = room();
+    const a = r.connect(0);
+    await r.c.advance(100);
+    r.nets[0]!.drop();
+    await r.c.advance(100);
+    expect(a.getState().status).toBe('offline');
+    let notified = 0;
+    a.subscribe(() => notified++);
+    a.close();
+    expect(a.getState().status).toBe('closed');
+    expect(notified).toBeGreaterThan(0);
+  });
+
   it('斷線時等待中的動作以 closed 結束；offline 時送動作會被拒絕；接回後可以再送', async () => {
     const r = room();
     const a = r.connect(0);
