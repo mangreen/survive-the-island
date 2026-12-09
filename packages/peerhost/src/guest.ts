@@ -221,6 +221,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       closedByUser = true;
       lost = false;
       client.close();
+      update(); // 連線早就斷了、正在等接回時，狀態要從 offline 變成 closed
     },
   };
 }

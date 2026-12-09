@@ -1,9 +1,18 @@
 /** 連線大廳的兩個畫面：房主（建房、等人、開始）與客人（輸入房號、等房主開始）。邏輯在 game/lobby.ts。 */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { GameSettings } from '@sti/rules';
+import type { Host } from '@sti/peerhost';
+import type { SeatState } from '@sti/room';
+import type { GameEvent, GameSettings } from '@sti/rules';
 import type { OnlineGuest } from '../game/guestPort';
-import { joinLobby, openHostLobby, type HostLobby, type LobbyState } from '../game/lobby';
+import {
+  browserDeps,
+  joinLobby,
+  openHostLobby,
+  type HostLobby,
+  type LobbyState,
+} from '../game/lobby';
 import { limitName, saveNickname } from '../game/profile';
+import { keepConnected, type ReconnectResult } from '../game/reconnect';
 import type { Session } from '../game/session';
 import { t } from '../i18n';
 import { cleanCode, connectRelay, joinerFor, openerFor, ROOM_CODE, shareLink } from './relay';
@@ -13,6 +22,8 @@ export interface OnlineGame {
   readonly session: Session;
   /** 這一端的連線（名單與斷線都從這裡看） */
   readonly guest: OnlineGuest;
+  /** 房主才有：離線的客人寬限到了要由房主決定（電腦代打或繼續等） */
+  readonly host?: Pick<Host<SeatState, GameEvent>, 'takeOver' | 'keepWaiting'>;
   readonly close: () => void;
 }
 
@@ -79,7 +90,12 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
       const game = await lobby.start(shuffle);
       if (!game) return;
       handedOver.current = true;
-      onStarted({ session: game.session, guest: game.guest, close: () => lobby.close() });
+      onStarted({
+        session: game.session,
+        guest: game.guest,
+        host: game.host,
+        close: () => lobby.close(),
+      });
     } catch {
       setStarting(false);
       setError(text.reasons.closed);
@@ -198,7 +214,12 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
       setPhase('form');
       return setError(reasonText(joined.reason));
     }
-    pending.current = { close: () => joined.guest.close() };
+    let keeper: { stop(): void } | null = null;
+    const closeAll = () => {
+      keeper?.stop();
+      joined.guest.close();
+    };
+    pending.current = { close: closeAll };
     setPhase('waiting');
     const ready = await joined.ready;
     if (!ready.ok) {
@@ -207,7 +228,12 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
       return setError(reasonText(ready.reason));
     }
     handedOver.current = true;
-    onJoined({ session: ready.session, guest: joined.guest, close: () => joined.guest.close() });
+    // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位
+    keeper = keepConnected(joined.guest, {
+      timers: browserDeps().timers,
+      connect: () => reconnectOnce(relay, code),
+    });
+    onJoined({ session: ready.session, guest: joined.guest, close: closeAll });
   };
 
   return (
@@ -266,11 +292,25 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
   );
 }
 
-/** 連線遊戲中，客人這一端的連線斷了：蓋一層說明，讓玩家回開局畫面 */
+/** 重連一次：連中繼、進同一個房間。房間不在了（房主離開或房號失效）就不用再試 */
+async function reconnectOnce(relay: string, code: string): Promise<ReconnectResult> {
+  const connection = await connectRelay(relay, { timeoutMs: 10_000 });
+  if (!connection.ok) return { kind: 'retry' };
+  const joined = await joinerFor(connection.socket, code)();
+  if (joined.ok) return { kind: 'link', link: joined.link };
+  connection.socket.disconnect();
+  // 房間不存在（房主走了、房間被關）＝回不去；其他（擁擠、限流、斷了）稍後再試
+  return joined.reason === 'no-room' ? { kind: 'gone' } : { kind: 'retry' };
+}
+
+/** 連線遊戲中，客人這一端的連線真的結束了（不是暫時斷線）：蓋一層說明，讓玩家回開局畫面 */
 export function useConnectionLost(guest: OnlineGuest): boolean {
   const [lost, setLost] = useState(false);
   useEffect(() => {
-    const check = () => setLost(guest.getState().status === 'closed');
+    const check = () => {
+      const { status } = guest.getState();
+      setLost(status === 'closed' || status === 'denied');
+    };
     check();
     return guest.subscribe(check);
   }, [guest]);

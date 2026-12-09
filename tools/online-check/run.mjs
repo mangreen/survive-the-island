@@ -84,7 +84,11 @@ const open = async (name, size = { width: 1366, height: 768 }) => {
   const page = await context.newPage();
   page.on(
     'console',
-    (m) => m.type() === 'error' && problems.push(`${name} 主控台錯誤：${m.text()}`),
+    (m) =>
+      m.type() === 'error' &&
+      // 測試時故意斷網，瀏覽器會為重連失敗印出這行；不算問題
+      !m.text().includes('ERR_INTERNET_DISCONNECTED') &&
+      problems.push(`${name} 主控台錯誤：${m.text()}`),
   );
   page.on('pageerror', (e) => problems.push(`${name} 頁面錯誤：${e.message}`));
   return page;
@@ -178,9 +182,26 @@ try {
   await shot(host, '3-host-game');
   await shot(guest, '4-guest-game');
 
+  // 客人斷網：兩邊都看到提示；網路回來後自動接回座位
+  await guest.context().setOffline(true);
+  await guest.waitForSelector('text=正在重新連線', { timeout: 20_000 });
+  await host.waitForSelector('text=等他回來', { timeout: 20_000 });
+  check(true, '客人斷網：客人看到「正在重新連線」，房主看到「斷線了，等他回來」');
+  await shot(guest, '4b-guest-offline');
+  await shot(host, '4b-host-sees-away');
+  await guest.context().setOffline(false);
+  await guest.waitForSelector('text=正在重新連線', { state: 'detached', timeout: 40_000 });
+  await host.waitForSelector('text=等他回來', { state: 'detached', timeout: 15_000 });
+  check(
+    (await guest.locator('.presence').count()) === 0 && (await who(guest)),
+    '網路回來後客人自動接回座位，兩邊的提示都消失',
+  );
+  await shot(guest, '4c-guest-back');
+
   // 房主離開：房間關閉，客人看到連線中斷
   await host.getByRole('button', { name: '離開' }).click();
-  await guest.waitForSelector('text=連線中斷了', { timeout: 15_000 });
+  // 房間已經關了：重連會被告知房間不在，最後蓋上「無法繼續」的說明
+  await guest.waitForSelector('text=這一局無法繼續', { timeout: 30_000 });
   check(true, '房主離開後客人看到連線中斷的說明');
   await shot(guest, '5-guest-lost');
   await guest.getByRole('button', { name: '回開局畫面' }).click();
