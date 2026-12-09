@@ -105,6 +105,7 @@ try {
     '預設是離線單機：只看得到離線的按鈕',
   );
   await shot(host, '0-setup-offline');
+  check((await host.getByRole('radio', { name: /60 秒/ }).count()) === 0, '離線單機不顯示每步限時');
   await host.getByRole('radio', { name: /線上對戰/ }).check();
   check(
     (await host.getByRole('button', { name: '開始遊戲' }).count()) === 0,
@@ -141,6 +142,11 @@ try {
     await shot(host, `0-setup-online-${w}x${h}`);
   }
   await host.setViewportSize({ width: 1366, height: 768 });
+  check(
+    (await host.getByRole('radio', { name: /60 秒/ }).isChecked()) &&
+      (await host.getByRole('radio', { name: /不限時|90 秒/ }).count()) === 0,
+    '線上對戰的每步限時：預設 60 秒，沒有不限時與 90 秒',
+  );
   await host.getByRole('radio', { name: /30 秒/ }).check();
   await host.getByRole('button', { name: '建立房間' }).click();
   await host.waitForSelector('.room-code', { timeout: 15_000 });
