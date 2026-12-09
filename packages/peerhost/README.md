@@ -213,6 +213,13 @@ const guest = createGuest(link, { meta: { name: '小明' } });
 - **反壓**：標 `droppable: true` 的訊息（例如之後即時遊戲的快照，下一則會蓋掉它）遇到「送出佇列塞住」的客人就不送。判斷靠 `Link.buffered?()`（位元組；WebSocket 與資料通道的 `bufferedAmount`），門檻是 `maxBuffered`，預設 `DEFAULT_MAX_BUFFERED`（256 KB）。沒有 `buffered()` 的連線不做反壓。不標 `droppable` 的訊息一律送。
 - **壞網路測試**：`manualClock()`（虛擬時鐘）與 `simulatedPair({ timers, now, latencyMs, jitterMs, lossRate, reliable })`。可靠模式像 TCP（抖動只會讓後面的一起等，依序、不掉）；`reliable: false` 才會掉包與亂序。回傳的第三個值可以 `cut()`／`heal()`（黑洞：訊息默默消失、連線不關）、`drop()`（立刻斷線）、`set()`（中途改狀況）。亂數用種子，結果可重現。
 
+## 客人離線、電腦代打與接回
+
+- 真人座位的連線斷了（或心跳判斷太久沒回應），房主會把他列為**離線**，並對所有人送 `presence`：客人端 `getState().away`（`away`＝等他回來，帶收到當下剩餘的寬限 `graceMs`，倒數用 `awaySince`；`expired`＝寬限到了；`auto`＝電腦代打中）。
+- 局面自然停在他那一步（輪到他才需要他）；電腦座位照常走。寬限預設 60 秒（`awayGraceMs`、`DEFAULT_AWAY_GRACE_MS`，暫訂）。
+- 寬限到了：沒給 `onAwayExpired` 就直接讓電腦代打；有給就交給遊戲決定（例如問房主），遊戲呼叫 `host.takeOver(seat)` 或 `host.keepWaiting(seat)`。代打要遊戲實作 `GameInstance.setAutoplay`／`autoplay`（沒實作就只能等）；代打只決定之後誰來走，動作日誌不變，重放不受影響。
+- 他帶著憑證回來（`token`，同一條路：新連線＋打招呼）就接回座位、代打結束。客人端：建立時給 `resumable: true`，入座後連線意外斷掉狀態會是 `offline` 而不是 `closed`，之後用 `guest.rebind(新連線)` 接回；憑證對不上（房間已不存在）就是 `denied`。自己呼叫 `close()` 仍是 `closed`。
+
 ## 規則（遊戲作者要知道）
 
 - 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。

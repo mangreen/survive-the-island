@@ -25,6 +25,7 @@ export const toyGame: HostedGame<ToySetup, ToyAction, ToyView, ToyEvent> = {
   create(setup, history = []): GameInstance<ToyAction, ToyView, ToyEvent> {
     let total = 0;
     let turn = 0;
+    const auto = new Set<number>();
     const apply = (action: ToyAction): ToyEvent[] => {
       if (action.type === 'bump') total++;
       else turn = (turn + 1) % setup.seats.length;
@@ -43,18 +44,23 @@ export const toyGame: HostedGame<ToySetup, ToyAction, ToyView, ToyEvent> = {
       }),
       submit(seat, action) {
         if (action.player === 13) throw new Error('壞掉了');
-        if (action.player !== seat) return { ok: false, reason: 'not-your-seat' };
+        if (action.player !== seat || auto.has(seat)) return { ok: false, reason: 'not-your-seat' };
         if (game.actor() !== seat) return { ok: false, reason: 'not-your-turn' };
         return { ok: true, events: apply(action) };
       },
       stepBot() {
         const actor = game.actor();
-        if (actor === null || setup.seats[actor] !== 'bot') return null;
+        if (actor === null || (setup.seats[actor] !== 'bot' && !auto.has(actor))) return null;
         return {
           ok: true,
           events: apply({ type: total % 2 === 0 ? 'bump' : 'end', player: actor }),
         };
       },
+      setAutoplay(seat, on) {
+        if (on) auto.add(seat);
+        else auto.delete(seat);
+      },
+      autoplay: (seat) => auto.has(seat),
     };
     for (const action of history) apply(action);
     return game;

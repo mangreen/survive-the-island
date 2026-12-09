@@ -1,7 +1,8 @@
 import type { GameInstance, HostedGame } from './game';
 import type { Link } from './link';
-import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+import { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
 import {
+  DEFAULT_AWAY_GRACE_MS,
   DEFAULT_HOST_LIMITS,
   withDefaults,
   type HeartbeatSetting,
@@ -36,6 +37,16 @@ export interface HostOptions<Setup, Action, View, Event> {
    * `taken` 是其他座位目前的介紹，可以用來避免重名。回傳 null 代表沒有。沒給就不收任何自我介紹。
    */
   readonly profile?: (meta: unknown, taken: readonly unknown[]) => unknown;
+  /**
+   * 真人座位離線後，房主等他帶憑證回來的寬限（毫秒），預設 `DEFAULT_AWAY_GRACE_MS`。
+   * 等的時候局面自然停在他那一步（輪到他才需要他）；電腦座位照常走。
+   */
+  readonly awayGraceMs?: number;
+  /**
+   * 寬限到了還沒回來：交給遊戲決定。呼叫 `host.takeOver(seat)` 讓電腦代打，或 `host.keepWaiting(seat)` 繼續等。
+   * 沒給的話預設直接讓電腦代打（遊戲要支援 `setAutoplay`）。
+   */
+  readonly onAwayExpired?: (seat: number) => void;
 }
 
 export interface Host<View, Event> {
@@ -43,6 +54,12 @@ export interface Host<View, Event> {
   attach(link: Link<ToHub, FromHub<KitToGuest<View, Event>>>): void;
   /** 目前走了幾步 */
   step(): number;
+  /** 讓電腦代打一位離線的座位；他回來會接回。座位不是離線中、或遊戲不支援代打就回傳 false */
+  takeOver(seat: number): boolean;
+  /** 寬限到了之後決定繼續等：不再問，座位維持「等待中」直到他回來 */
+  keepWaiting(seat: number): void;
+  /** 目前離線的座位 */
+  away(): readonly AwaySeat[];
   close(): void;
 }
 
@@ -65,6 +82,42 @@ export function createHost<Setup, Action, View, Event>(
   /** 每個座位的自我介紹，座位順序 */
   const profiles: unknown[] = [];
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
+  const graceMs = options.awayGraceMs ?? DEFAULT_AWAY_GRACE_MS;
+  const now = options.now ?? (() => Date.now());
+  /** 離線的座位：寬限計時器與狀態 */
+  const absent = new Map<number, { state: AwaySeat['state']; since: number; timer: unknown }>();
+
+  const awayList = (): AwaySeat[] =>
+    [...absent]
+      .sort((a, b) => a[0] - b[0])
+      .map(([seat, a]) =>
+        a.state === 'away'
+          ? { seat, state: a.state, graceMs: Math.max(0, graceMs - (now() - a.since)) }
+          : { seat, state: a.state },
+      );
+  const announce = () => {
+    hub.broadcast({ t: 'presence', away: awayList() });
+  };
+  function expire(seat: number) {
+    const entry = absent.get(seat);
+    if (!entry || entry.state !== 'away' || closed) return;
+    entry.timer = null;
+    entry.state = 'expired';
+    announce();
+    if (options.onAwayExpired) options.onAwayExpired(seat);
+    else takeOver(seat);
+  }
+  function takeOver(seat: number): boolean {
+    const entry = absent.get(seat);
+    if (!entry || entry.state === 'auto' || closed || !instance.setAutoplay) return false;
+    if (entry.timer !== null) timers.clear(entry.timer);
+    entry.timer = null;
+    entry.state = 'auto';
+    instance.setAutoplay(seat, true);
+    announce();
+    scheduleBot([]);
+    return true;
+  }
 
   const hub = createHub<KitToGuest<View, Event>>({
     version: KIT_VERSION,
@@ -78,8 +131,24 @@ export function createHost<Setup, Action, View, Event>(
       const seat = instance.seats.findIndex((kind, i) => kind === 'human' && !taken.has(i));
       return seat < 0 ? null : seat;
     },
+    onLeave(id) {
+      const seat = id as number;
+      if (closed || absent.has(seat)) return;
+      absent.set(seat, {
+        state: 'away',
+        since: now(),
+        timer: timers.set(() => expire(seat), graceMs),
+      });
+      announce();
+    },
     onJoin(id, resumed, meta) {
       const seat = id as number;
+      const was = absent.get(seat);
+      if (was) {
+        if (was.timer !== null) timers.clear(was.timer);
+        absent.delete(seat);
+        if (was.state === 'auto') instance.setAutoplay?.(seat, false);
+      }
       if (!resumed && options.profile) {
         const others = profiles.map((p, i) => (i === seat ? null : p));
         profiles[seat] = options.profile(meta, others) ?? null;
@@ -90,6 +159,8 @@ export function createHost<Setup, Action, View, Event>(
         const roster = instance.seats.map((_, i) => profiles[i] ?? null);
         for (const other of hub.connected()) hub.send(other, { t: 'roster', profiles: roster });
       }
+      // 離線名單（他自己剛回來也要拿到最新的；有人離線時其他人也要看到）
+      if (was || absent.size > 0) announce();
       // 第一位客人入座後，輪到電腦的局面才開始走
       if (botTimer === null) scheduleBot([]);
     },
@@ -121,7 +192,8 @@ export function createHost<Setup, Action, View, Event>(
     if (botTimer !== null) timers.clear(botTimer);
     botTimer = null;
     const actor = instance.actor();
-    if (closed || actor === null || instance.seats[actor] !== 'bot') return;
+    if (closed || actor === null) return;
+    if (instance.seats[actor] !== 'bot' && !instance.autoplay?.(actor)) return;
     botTimer = timers.set(
       () => {
         botTimer = null;
@@ -179,8 +251,15 @@ export function createHost<Setup, Action, View, Event>(
   return {
     attach: (link) => hub.attach(link),
     step: () => step,
+    takeOver,
+    keepWaiting(seat) {
+      const entry = absent.get(seat);
+      if (entry?.state === 'expired') announce();
+    },
+    away: awayList,
     close() {
       closed = true;
+      for (const entry of absent.values()) if (entry.timer !== null) timers.clear(entry.timer);
       if (botTimer !== null) timers.clear(botTimer);
       hub.close();
     },
