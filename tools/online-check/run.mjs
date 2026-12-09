@@ -141,6 +141,7 @@ try {
     await shot(host, `0-setup-online-${w}x${h}`);
   }
   await host.setViewportSize({ width: 1366, height: 768 });
+  await host.getByRole('radio', { name: /30 秒/ }).check();
   await host.getByRole('button', { name: '建立房間' }).click();
   await host.waitForSelector('.room-code', { timeout: 15_000 });
   const code = (await host.textContent('.room-code')).trim();
@@ -181,6 +182,20 @@ try {
   check(!(await guest.getByRole('button', { name: '暫停' }).count()), '連線房間沒有暫停');
   await shot(host, '3-host-game');
   await shot(guest, '4-guest-game');
+
+  // 每步限時（房間設定選了 30 秒）：兩邊都看到同一個倒數，而且會往下走
+  const clockText = (page) => page.locator('.turn-clock [role=timer]').first().textContent();
+  await host.waitForSelector('.turn-clock [role=timer]', { timeout: 10_000 });
+  await guest.waitForSelector('.turn-clock [role=timer]', { timeout: 10_000 });
+  const secondsOf = (s) => Number(/(\d+) 秒/.exec(s ?? '')?.[1] ?? NaN);
+  const [h1, g1] = [secondsOf(await clockText(host)), secondsOf(await clockText(guest))];
+  await host.waitForTimeout(2500);
+  const [h2, g2] = [secondsOf(await clockText(host)), secondsOf(await clockText(guest))];
+  check(
+    h1 <= 30 && g1 <= 30 && h2 < h1 && g2 < g1 && Math.abs(h2 - g2) <= 2,
+    `每步限時：兩邊都看到倒數並往下走（房主 ${h1}→${h2}、客人 ${g1}→${g2}）`,
+  );
+  await shot(guest, '4a-turn-clock');
 
   // 客人斷網：兩邊都看到提示；網路回來後自動接回座位
   await guest.context().setOffline(true);

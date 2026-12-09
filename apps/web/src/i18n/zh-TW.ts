@@ -58,6 +58,15 @@ const roomSettings: RoomSettingText = {
       fixed: { label: '固定', effect: '你坐第一位，顏色依座位。' },
     },
   },
+  turnLimit: {
+    title: '每步限時',
+    options: {
+      off: { label: '不限時', effect: '想多久都行。' },
+      '30': { label: '30 秒', effect: '線上：逾時電腦代走一步。' },
+      '60': { label: '60 秒', effect: '線上：逾時電腦代走一步。' },
+      '90': { label: '90 秒', effect: '線上：逾時電腦代走一步。' },
+    },
+  },
 };
 
 export const zhTW = {
@@ -186,6 +195,9 @@ export const zhTW = {
       auto: (name: string) => `${name} 斷線中，由電腦暫時代打；他回來就接回座位。`,
       takeOver: '電腦暫時代打',
       keepWaiting: '繼續等',
+      clockYou: (seconds: number) => `輪到你，還有 ${seconds} 秒`,
+      clockOther: (name: string, seconds: number) => `${name} 還有 ${seconds} 秒`,
+      timedOut: (name: string) => `${name} 時間到，電腦替他走了這一步。`,
       takeOverNow: '改由電腦代打',
     },
   },

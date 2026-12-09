@@ -1487,3 +1487,32 @@ button:disabled {
   min-height: 44px;
   margin-top: 4px;
 }
+
+/* 每步限時的倒數：右上角的小標籤，所有人看到同一個；剩 10 秒以內變紅加粗 */
+.turn-clock {
+  position: fixed;
+  inset: 8px 8px auto auto;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.turn-clock p {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+}
+
+.turn-clock p.urgent {
+  font-weight: 700;
+  color: #b3261e;
+  border-color: #b3261e;
+}

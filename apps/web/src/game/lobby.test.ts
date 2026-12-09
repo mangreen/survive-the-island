@@ -262,6 +262,55 @@ describe('連線大廳', () => {
     expect(a.guest.getState().away).toEqual([{ seat: 2, state: 'auto' }]);
   });
 
+  it('每步限時：開局後所有人都看到同一個倒數；時間到由電腦代走一步，大家都看到', async () => {
+    const relay = fakeRelay();
+    const clock = manualTimers();
+    const opened = await openHostLobby(relay.open, settings(2), '', deps(clock.timers), 30_000);
+    if (!opened.ok) throw new Error('開房失敗');
+    const a = await joinLobby(relay.join, '');
+    if (!a.ok) throw new Error('連線失敗');
+    await later();
+    await flush();
+    const started = await opened.lobby.start(false);
+    if (!started) throw new Error('開局失敗');
+    const ra = await a.ready;
+    if (!ra.ok) throw new Error('客人沒入座');
+    await later();
+    await flush();
+    for (const guest of [started.guest, a.guest]) {
+      const clock = guest.getState().clock;
+      expect(clock?.actor).toBe(0);
+      // 房主算的是「剩下多久」，經過幾毫秒的處理會略少於上限
+      expect(clock?.ms).toBeGreaterThan(29_000);
+      expect(clock?.ms).toBeLessThanOrEqual(30_000);
+    }
+    expect(a.guest.getState().lastTimeout).toBeNull();
+
+    for (const run of clock.jobs.splice(0)) run(); // 跑計時器：時間到
+    await later();
+    await flush();
+    for (const guest of [started.guest, a.guest]) {
+      expect(guest.getState().lastTimeout).toMatchObject({ seat: 0 });
+    }
+  });
+
+  it('沒設限時就沒有倒數', async () => {
+    const relay = fakeRelay();
+    const clock = manualTimers();
+    const opened = await openHostLobby(relay.open, settings(2), '', deps(clock.timers));
+    if (!opened.ok) throw new Error('開房失敗');
+    const a = await joinLobby(relay.join, '');
+    if (!a.ok) throw new Error('連線失敗');
+    await later();
+    await flush();
+    const started = await opened.lobby.start(false);
+    if (!started) throw new Error('開局失敗');
+    await a.ready;
+    await later();
+    await flush();
+    expect(a.guest.getState().clock).toBeNull();
+  });
+
   it('暱稱：大廳先看得到，開局後每個人的名單一致；電腦座位沒有名字；重名自動加號', async () => {
     const relay = fakeRelay();
     const clock = manualTimers();

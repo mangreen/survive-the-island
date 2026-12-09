@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
-import { ROOM_SETTINGS, type RoomSettingId } from './options';
+import { DEFAULT_SELECTION, ROOM_SETTINGS, turnLimitMs, type RoomSettingId } from './options';
 
 const ids = Object.keys(ROOM_SETTINGS) as RoomSettingId[];
 
@@ -31,5 +31,13 @@ describe('房間設定', () => {
         expect(option.effect.length).toBeLessThanOrEqual(18);
       }
     }
+  });
+});
+
+describe('每步限時', () => {
+  it('預設不限時（0），其餘是秒數換成毫秒', () => {
+    expect(turnLimitMs(DEFAULT_SELECTION)).toBe(0);
+    expect(turnLimitMs({ ...DEFAULT_SELECTION, turnLimit: '30' })).toBe(30_000);
+    expect(turnLimitMs({ ...DEFAULT_SELECTION, turnLimit: '90' })).toBe(90_000);
   });
 });
