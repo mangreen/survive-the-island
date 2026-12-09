@@ -133,6 +133,8 @@ export async function openHostLobby(
   /** 房主自己的暱稱（可以是空字串） */
   hostName: string,
   deps: LobbyDeps = browserDeps(),
+  /** 每一步的限時（毫秒）；0＝不限時 */
+  turnLimitMs = 0,
 ): Promise<
   { readonly ok: true; readonly lobby: HostLobby } | { readonly ok: false; readonly reason: string }
 > {
@@ -195,6 +197,7 @@ export async function openHostLobby(
         timers: deps.timers,
         newToken: deps.newToken,
         profile: profileOf,
+        ...(turnLimitMs > 0 ? { turnLimitMs } : {}),
         // 客人斷線超過寬限：不自動代打，畫面會問房主（`away` 狀態是 `expired`）
         onAwayExpired: () => {},
         // 電腦由房主走，節奏和單人一樣：等房主自己這邊的演出演完

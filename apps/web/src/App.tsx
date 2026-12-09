@@ -13,17 +13,24 @@ import {
   type OnlineGame,
 } from './online/OnlineScreens';
 import { PresenceNotice } from './online/PresenceNotice';
+import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { t } from './i18n';
-import { DEFAULT_SELECTION, gameSettings } from './room-settings/options';
+import { DEFAULT_SELECTION, gameSettings, turnLimitMs } from './room-settings/options';
 import { SetupScreen, type SetupChoice } from './setup/SetupScreen';
 
 type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
   /** 連線：房主建房等人／客人輸入房號 */
-  | { kind: 'online-host'; settings: GameSettings; shuffle: boolean; name: string }
+  | {
+      kind: 'online-host';
+      settings: GameSettings;
+      turnLimitMs: number;
+      shuffle: boolean;
+      name: string;
+    }
   | { kind: 'online-join'; code: string }
   /** 連線的一局：離開時要收掉房間或連線 */
   | { kind: 'online-game'; game: OnlineGame }
@@ -49,6 +56,7 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         roster={roster}
       />
       <PresenceNotice guest={game.guest} host={game.host} roster={roster} />
+      <TurnClock guest={game.guest} roster={roster} />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>
@@ -109,6 +117,7 @@ export function App() {
       <HostLobbyScreen
         relay={relay}
         settings={screen.settings}
+        turnLimitMs={screen.turnLimitMs}
         shuffle={screen.shuffle}
         name={screen.name}
         onStarted={(game) => setScreen({ kind: 'online-game', game })}
@@ -182,6 +191,7 @@ export function App() {
                 setScreen({
                   kind: 'online-host',
                   settings: gameSettings(choice.room, choice.opponents + 1),
+                  turnLimitMs: turnLimitMs(choice.room),
                   shuffle: choice.room.seating === 'random',
                   name: choice.nickname,
                 }),

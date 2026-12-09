@@ -33,13 +33,23 @@ const reasonText = (reason: string): string =>
 interface HostProps {
   readonly relay: string;
   readonly settings: GameSettings;
+  /** 每一步的限時（毫秒）；0＝不限時 */
+  readonly turnLimitMs: number;
   readonly shuffle: boolean;
   readonly name: string;
   readonly onStarted: (game: OnlineGame) => void;
   readonly onBack: () => void;
 }
 
-export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onBack }: HostProps) {
+export function HostLobbyScreen({
+  relay,
+  settings,
+  turnLimitMs,
+  shuffle,
+  name,
+  onStarted,
+  onBack,
+}: HostProps) {
   const text = t.online;
   const [lobby, setLobby] = useState<HostLobby | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +69,13 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
       if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
-      const result = await openHostLobby(openerFor(connection.socket), settings, name);
+      const result = await openHostLobby(
+        openerFor(connection.socket),
+        settings,
+        name,
+        undefined,
+        turnLimitMs,
+      );
       if (cancelled) {
         if (result.ok) result.lobby.close();
         return;
@@ -72,7 +88,7 @@ export function HostLobbyScreen({ relay, settings, shuffle, name, onStarted, onB
       cancelled = true;
       if (!handedOver.current) opened?.close();
     };
-  }, [relay, settings, name, text]);
+  }, [relay, settings, turnLimitMs, name, text]);
 
   const link = lobby ? shareLink(lobby.code) : '';
   const copy = async () => {

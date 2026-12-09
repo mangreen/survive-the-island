@@ -14,6 +14,8 @@ export const ROOM_SETTINGS = {
   placement: { options: ['linear', 'snake'], defaultValue: 'linear' },
   /** 座位順序與顏色是否開局隨機抽（不影響規則，只決定 `newGame` 怎麼排座位） */
   seating: { options: ['random', 'fixed'], defaultValue: 'random' },
+  /** 每一步的限時（秒）：只有線上對戰會倒數；時間到由電腦替他走這一步。不影響規則 */
+  turnLimit: { options: ['off', '30', '60', '90'], defaultValue: 'off' },
 } as const;
 
 export type RoomSettingId = keyof typeof ROOM_SETTINGS;
@@ -26,6 +28,10 @@ export type RoomSelection = { readonly [K in RoomSettingId]: RoomSettingValue<K>
 export const DEFAULT_SELECTION = Object.fromEntries(
   Object.entries(ROOM_SETTINGS).map(([id, setting]) => [id, setting.defaultValue]),
 ) as unknown as RoomSelection;
+
+/** 每步限時（毫秒）；不限時是 0 */
+export const turnLimitMs = (selection: RoomSelection): number =>
+  selection.turnLimit === 'off' ? 0 : Number(selection.turnLimit) * 1000;
 
 export function gameSettings(selection: RoomSelection, playerCount: number): GameSettings {
   return {
