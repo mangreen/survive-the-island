@@ -19,6 +19,8 @@ export type KitToGuest<View, Event> =
       readonly step: number;
       readonly actor: number | null;
       readonly view: View;
+      /** 這一步限時，到現在還剩多少毫秒；沒有限時就沒有這個欄位 */
+      readonly clockMs?: number;
     }
   /**
    * 局面往前一步或好幾步。`events` 是這次發生的公開事件；`view` 是**收件人自己**的畫面。
@@ -31,6 +33,10 @@ export type KitToGuest<View, Event> =
       readonly events: readonly Event[];
       readonly view: View;
       readonly ack?: { readonly n: number; readonly applied: number };
+      /** 這一步限時，到現在還剩多少毫秒（輪到的人是真人且有設限時）；沒有就沒有這個欄位 */
+      readonly clockMs?: number;
+      /** 這一步是時間到、由電腦替這個座位走的 */
+      readonly timedOut?: number;
     }
   /**
    * 每個座位的自我介紹（座位順序，沒有就是 null，例如電腦座位）。有人入座時對所有人重送；

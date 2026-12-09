@@ -220,6 +220,10 @@ const guest = createGuest(link, { meta: { name: '小明' } });
 - 寬限到了：沒給 `onAwayExpired` 就直接讓電腦代打；有給就交給遊戲決定（例如問房主），遊戲呼叫 `host.takeOver(seat)` 或 `host.keepWaiting(seat)`。代打要遊戲實作 `GameInstance.setAutoplay`／`autoplay`（沒實作就只能等）；代打只決定之後誰來走，動作日誌不變，重放不受影響。
 - 他帶著憑證回來（`token`，同一條路：新連線＋打招呼）就接回座位、代打結束。客人端：建立時給 `resumable: true`，入座後連線意外斷掉狀態會是 `offline` 而不是 `closed`，之後用 `guest.rebind(新連線)` 接回；憑證對不上（房間已不存在）就是 `denied`。自己呼叫 `close()` 仍是 `closed`。
 
+## 每一步的限時
+
+`turnLimitMs`（房主選項，0 或不給＝不限時）：輪到**真人**時開始倒數，每一步重新計。時間到由電腦替他走這一步（遊戲要實作 `GameInstance.autoStep`，沒實作就不支援），之後他還是自己玩；電腦座位與代打中的座位不倒數。每則 `full`／`step` 都附 `clockMs`（到現在還剩多少毫秒），客人端 `getState().clock = { actor, ms, since }`，所有人看到同一個時間限制；`lastTimeout = { seat, step }` 告訴畫面「剛剛是逾時代打」。重連回來拿到的是剩餘時間，不是重新計。
+
 ## 規則（遊戲作者要知道）
 
 - 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。

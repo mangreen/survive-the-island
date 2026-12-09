@@ -29,6 +29,13 @@ export interface GuestState<View, Event, Profile = unknown> {
   readonly away: readonly AwaySeat[];
   /** 收到離線名單的時間（用客人的 `now`，沒傳就是 Date.now），用來倒數 `graceMs` */
   readonly awaySince: number;
+  /**
+   * 這一步的限時倒數（輪到的人是真人、房主有設限時才有）：`ms` 是**收到那一刻**還剩的時間，
+   * 倒數用 `since`（客人的 `now`）算，每位客人看到的是同一個時間限制。沒有限時就是 null。
+   */
+  readonly clock: { readonly actor: number; readonly ms: number; readonly since: number } | null;
+  /** 最近一次「時間到、由電腦代打」：哪個座位、發生在第幾步；還沒發生過是 null */
+  readonly lastTimeout: { readonly seat: number; readonly step: number } | null;
 }
 
 export type SubmitResult<View, Event, Profile = unknown> =
@@ -84,6 +91,8 @@ export function createGuest<Action, View, Event, Profile = unknown>(
     roster: [] as readonly (Profile | null)[],
     away: [] as readonly AwaySeat[],
     awaySince: 0,
+    clock: null as GuestState<View, Event>['clock'],
+    lastTimeout: null as GuestState<View, Event>['lastTimeout'],
   };
   const listeners = new Set<() => void>();
   const pending = new Map<number, (result: SubmitResult<View, Event, Profile>) => void>();
@@ -115,6 +124,8 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       roster: game.roster,
       away: game.away,
       awaySince: game.awaySince,
+      clock: game.clock,
+      lastTimeout: game.lastTimeout,
     };
   }
   const update = () => {
@@ -157,6 +168,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
             step: message.step,
             events: [],
             started: true,
+            clock: clockOf(message.actor, message.clockMs),
           };
           update();
           break;
@@ -169,6 +181,11 @@ export function createGuest<Action, View, Event, Profile = unknown>(
             actor: message.actor,
             step: message.step,
             events: message.events,
+            clock: clockOf(message.actor, message.clockMs),
+            lastTimeout:
+              message.timedOut === undefined
+                ? game.lastTimeout
+                : { seat: message.timedOut, step: message.step },
           };
           update();
           if (message.ack) {
@@ -191,6 +208,12 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       }
     });
   }
+
+  const clockOf = (
+    actor: number | null,
+    ms: number | undefined,
+  ): GuestState<View, Event>['clock'] =>
+    actor === null || ms === undefined ? null : { actor, ms, since: nowMs() };
 
   connect(link);
   state = snapshot();

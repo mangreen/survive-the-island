@@ -39,6 +39,10 @@ export const survivePeerGame: HostedGame<RoomSetup, Action, SeatState, GameEvent
         const result = room.stepBot();
         return result === null ? null : outcome(result);
       },
+      autoStep() {
+        const result = room.autoStep();
+        return result === null ? null : outcome(result);
+      },
       setAutoplay: (seat, on) => void room.setAutoplay(seat, on),
       autoplay: (seat) => room.autoplay(seat),
     };

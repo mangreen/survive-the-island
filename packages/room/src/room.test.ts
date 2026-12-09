@@ -111,6 +111,21 @@ describe('房間', () => {
     expect(replay.view(1)).toEqual(room.view(1));
   });
 
+  it('autoStep：不管座位種類，電腦替目前輪到的人走一步；座位不變、日誌可重放', () => {
+    const room = createRoom(setup(settings(2), ['human', 'human'], 3));
+    const actor = room.actor()!;
+    const result = room.autoStep();
+    expect(result?.ok).toBe(true);
+    expect(room.autoplay(actor)).toBe(false); // 沒有變成代打
+    expect(room.record().actions).toHaveLength(1);
+    const record = room.record();
+    const replay = createRoom(record.setup, record.actions);
+    expect(replay.view(0)).toEqual(room.view(0));
+    // 結束的局面沒有輪到的人
+    for (let i = 0; i < 3000 && room.actor() !== null; i++) room.autoStep();
+    if (room.actor() === null) expect(room.autoStep()).toBeNull();
+  });
+
   it('電腦座位不能設代打，也不受影響', () => {
     const room = createRoom(setup(settings(2), ['human', 'bot'], 3));
     expect(room.setAutoplay(1, true)).toBe(false);

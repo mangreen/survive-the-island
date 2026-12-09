@@ -43,6 +43,11 @@ export interface HostOptions<Setup, Action, View, Event> {
    */
   readonly awayGraceMs?: number;
   /**
+   * 每一步的限時（毫秒），0 或不給就是不限時。輪到真人時開始倒數，時間到由電腦替他走這一步
+   * （`GameInstance.autoStep`），之後他還是自己玩。每一步重新計時；回應會附上剩餘時間，所有人看到同一個倒數。
+   */
+  readonly turnLimitMs?: number;
+  /**
    * 寬限到了還沒回來：交給遊戲決定。呼叫 `host.takeOver(seat)` 讓電腦代打，或 `host.keepWaiting(seat)` 繼續等。
    * 沒給的話預設直接讓電腦代打（遊戲要支援 `setAutoplay`）。
    */
@@ -83,6 +88,33 @@ export function createHost<Setup, Action, View, Event>(
   const profiles: unknown[] = [];
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
   const graceMs = options.awayGraceMs ?? DEFAULT_AWAY_GRACE_MS;
+  const turnLimit = options.turnLimitMs && options.turnLimitMs > 0 ? options.turnLimitMs : 0;
+  /** 目前這一步的限時：到期時間與計時器（沒有限時、或輪到電腦就是 null） */
+  let turnClock: { deadline: number; timer: unknown } | null = null;
+  const clockLeft = (): number | undefined =>
+    turnClock ? Math.max(0, turnClock.deadline - now()) : undefined;
+  function armClock() {
+    if (turnClock) timers.clear(turnClock.timer);
+    turnClock = null;
+    const actor = instance.actor();
+    if (turnLimit <= 0 || closed || actor === null || !instance.autoStep) return;
+    if (instance.seats[actor] !== 'human' || instance.autoplay?.(actor)) return;
+    const at = step;
+    turnClock = {
+      deadline: now() + turnLimit,
+      timer: timers.set(() => {
+        if (closed || step !== at) return;
+        turnClock = null;
+        const result = instance.autoStep?.();
+        if (!result) return;
+        if (!result.ok) throw new Error(`限時代打送出無效動作：${result.reason}`);
+        step++;
+        armClock();
+        broadcast(result.events, undefined, actor);
+        scheduleBot(result.events);
+      }, turnLimit),
+    };
+  }
   const now = options.now ?? (() => Date.now());
   /** 離線的座位：寬限計時器與狀態 */
   const absent = new Map<number, { state: AwaySeat['state']; since: number; timer: unknown }>();
@@ -115,6 +147,7 @@ export function createHost<Setup, Action, View, Event>(
     entry.state = 'auto';
     instance.setAutoplay(seat, true);
     announce();
+    armClock();
     scheduleBot([]);
     return true;
   }
@@ -153,7 +186,16 @@ export function createHost<Setup, Action, View, Event>(
         const others = profiles.map((p, i) => (i === seat ? null : p));
         profiles[seat] = options.profile(meta, others) ?? null;
       }
-      hub.send(seat, { t: 'full', step, actor: instance.actor(), view: instance.view(seat) });
+      // 第一位真人入座時開始第一步的計時（要在送出畫面之前，他才拿得到倒數）
+      if (turnClock === null && step === 0) armClock();
+      const left = clockLeft();
+      hub.send(seat, {
+        t: 'full',
+        step,
+        actor: instance.actor(),
+        view: instance.view(seat),
+        ...(left === undefined ? {} : { clockMs: left }),
+      });
       // 名單：座位順序，沒人介紹的是 null；大家都重送一份
       if (options.profile) {
         const roster = instance.seats.map((_, i) => profiles[i] ?? null);
@@ -161,7 +203,7 @@ export function createHost<Setup, Action, View, Event>(
       }
       // 離線名單（他自己剛回來也要拿到最新的；有人離線時其他人也要看到）
       if (was || absent.size > 0) announce();
-      // 第一位客人入座後，輪到電腦的局面才開始走
+      // 第一位客人入座後，輪到電腦的局面才開始走；第一位真人的計時也從這裡開始
       if (botTimer === null) scheduleBot([]);
     },
     onMessage(id, body) {
@@ -171,7 +213,12 @@ export function createHost<Setup, Action, View, Event>(
     },
   });
 
-  function broadcast(events: readonly Event[], ack?: { seat: number; n: number; applied: number }) {
+  function broadcast(
+    events: readonly Event[],
+    ack?: { seat: number; n: number; applied: number },
+    timedOut?: number,
+  ) {
+    const left = clockLeft();
     for (const id of hub.connected()) {
       const seat = id as number;
       const base = {
@@ -180,6 +227,8 @@ export function createHost<Setup, Action, View, Event>(
         actor: instance.actor(),
         events,
         view: instance.view(seat),
+        ...(left === undefined ? {} : { clockMs: left }),
+        ...(timedOut === undefined ? {} : { timedOut }),
       } as const;
       hub.send(
         seat,
@@ -202,6 +251,7 @@ export function createHost<Setup, Action, View, Event>(
         // 電腦送出無效動作是遊戲的 bug，不是網路問題：丟出去讓它被看見
         if (!result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
         step++;
+        armClock();
         broadcast(result.events);
         scheduleBot(result.events);
       },
@@ -244,6 +294,7 @@ export function createHost<Setup, Action, View, Event>(
       return;
     }
     step += applied;
+    if (applied > 0) armClock();
     broadcast(events, { seat, n, applied });
     scheduleBot(events);
   }
@@ -260,6 +311,8 @@ export function createHost<Setup, Action, View, Event>(
     close() {
       closed = true;
       for (const entry of absent.values()) if (entry.timer !== null) timers.clear(entry.timer);
+      if (turnClock) timers.clear(turnClock.timer);
+      turnClock = null;
       if (botTimer !== null) timers.clear(botTimer);
       hub.close();
     },
