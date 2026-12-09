@@ -52,6 +52,8 @@ export interface HubOptions {
   readonly version: number;
   /** 憑證由呼叫端用安全亂數產生（peerhost 自己不抽） */
   readonly newToken: () => string;
+  /** 還原：房主重整後帶回之前發出去的憑證（身分 → 憑證），這些身分的客人帶憑證來就能接回 */
+  readonly tokens?: ReadonlyMap<PeerId, string>;
   /** 新客人（沒有憑證）要領什麼身分；`taken` 是已經有人領走的；回傳 null 代表滿了 */
   readonly admit: (taken: ReadonlySet<PeerId>) => PeerId | null;
   /** 客人入座（`resumed` 代表是帶著憑證回來的）。這時可以開始送訊息給他 */
@@ -95,6 +97,8 @@ export interface Hub<Out> {
   ): { readonly sent: PeerId[]; readonly dropped: PeerId[] };
   /** 這位客人的來回時間（毫秒，平滑後）；還沒量到、或沒連線就是 null。需要開心跳才會量 */
   rtt(id: PeerId): number | null;
+  /** 目前發出去的憑證（身分 → 憑證），給房主存起來以便重整後還原 */
+  tokens(): ReadonlyMap<PeerId, string>;
   /** 目前連線中的身分 */
   connected(): PeerId[];
   close(): void;
@@ -103,7 +107,7 @@ export interface Hub<Out> {
 export function createHub<Out>(options: HubOptions): Hub<Out> {
   type HubLink = Link<ToHub, FromHub<Out>>;
   let closed = false;
-  const tokens = new Map<PeerId, string>();
+  const tokens = new Map<PeerId, string>(options.tokens);
   const links = new Map<PeerId, HubLink>();
   const idOf = new Map<HubLink, PeerId>();
   const heartbeat = resolveHeartbeat(options.heartbeat);
@@ -236,6 +240,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
       return (link && seen.get(link)?.rtt) ?? null;
     },
     connected: () => [...links.keys()],
+    tokens: () => new Map(tokens),
     close() {
       closed = true;
       if (tickHandle !== null) timers.clear(tickHandle);

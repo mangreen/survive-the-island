@@ -52,7 +52,13 @@ export {
   type GuestStatus,
   type SubmitResult,
 } from './guest';
-export { createHost, type Host, type HostOptions } from './host';
+export {
+  createHost,
+  type Host,
+  type HostOptions,
+  type HostRestore,
+  type HostSnapshot,
+} from './host';
 
 // 選項與預設值
 export {

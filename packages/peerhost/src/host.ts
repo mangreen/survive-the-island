@@ -13,6 +13,24 @@ import { createHub, type FromHub, type ToHub } from './session';
 
 export type { Timers };
 
+/**
+ * 房主的可還原狀態：重整頁面後把它（連同 `setup`）交給 `createHost` 的 `history`／`restore`，
+ * 局面、座位憑證、名單與代打狀態都回得來。**含座位憑證，只能放在房主自己的裝置**。
+ */
+export interface HostSnapshot<Action> {
+  readonly step: number;
+  readonly history: readonly Action[];
+  /** 座位 → 憑證 */
+  readonly tokens: readonly (readonly [number, string])[];
+  /** 座位順序的自我介紹 */
+  readonly profiles: readonly unknown[];
+  /** 目前由電腦代打的座位 */
+  readonly auto: readonly number[];
+}
+
+/** 還原用的部分（動作日誌另外用 `history` 傳） */
+export type HostRestore = Pick<HostSnapshot<never>, 'tokens' | 'profiles' | 'auto'>;
+
 export interface HostOptions<Setup, Action, View, Event> {
   readonly game: HostedGame<Setup, Action, View, Event>;
   readonly setup: Setup;
@@ -52,9 +70,16 @@ export interface HostOptions<Setup, Action, View, Event> {
    * 沒給的話預設直接讓電腦代打（遊戲要支援 `setAutoplay`）。
    */
   readonly onAwayExpired?: (seat: number) => void;
+  /**
+   * 房主重整後還原：連同 `history` 一起傳。還原的座位一開始都算「離線」，各自有一份寬限，
+   * 帶著憑證回來就接回原座位（代打中的座位繼續代打直到他回來）。
+   */
+  readonly restore?: HostRestore;
+  /** 局面或座位名單有變（走了一步、有人入座、改代打）時呼叫；要存檔就在這裡呼叫 `host.snapshot()` */
+  readonly onChange?: () => void;
 }
 
-export interface Host<View, Event> {
+export interface Host<View, Event, Action = unknown> {
   /** 收下一條新的連線（客人要先打招呼） */
   attach(link: Link<ToHub, FromHub<KitToGuest<View, Event>>>): void;
   /** 目前走了幾步 */
@@ -65,6 +90,8 @@ export interface Host<View, Event> {
   keepWaiting(seat: number): void;
   /** 目前離線的座位 */
   away(): readonly AwaySeat[];
+  /** 現在的可還原狀態；遊戲沒實作 `history` 時是 null */
+  snapshot(): HostSnapshot<Action> | null;
   close(): void;
 }
 
@@ -78,14 +105,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 export function createHost<Setup, Action, View, Event>(
   options: HostOptions<Setup, Action, View, Event>,
-): Host<View, Event> {
+): Host<View, Event, Action> {
   const { game, timers } = options;
   const instance: GameInstance<Action, View, Event> = game.create(options.setup, options.history);
   let step = options.history?.length ?? 0;
   let closed = false;
   let botTimer: unknown = null;
   /** 每個座位的自我介紹，座位順序 */
-  const profiles: unknown[] = [];
+  const profiles: unknown[] = [...(options.restore?.profiles ?? [])];
+  /** 剛還原、還沒開始計時：第一位真人回來時要開始這一步的限時 */
+  let restoring = options.restore !== undefined;
+  const changed = () => options.onChange?.();
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
   const graceMs = options.awayGraceMs ?? DEFAULT_AWAY_GRACE_MS;
   const turnLimit = options.turnLimitMs && options.turnLimitMs > 0 ? options.turnLimitMs : 0;
@@ -149,12 +179,14 @@ export function createHost<Setup, Action, View, Event>(
     announce();
     armClock();
     scheduleBot([]);
+    changed();
     return true;
   }
 
   const hub = createHub<KitToGuest<View, Event>>({
     version: KIT_VERSION,
     newToken: options.newToken,
+    ...(options.restore ? { tokens: new Map(options.restore.tokens) } : {}),
     timers,
     ...(options.now ? { now: options.now } : {}),
     ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
@@ -187,7 +219,10 @@ export function createHost<Setup, Action, View, Event>(
         profiles[seat] = options.profile(meta, others) ?? null;
       }
       // 第一位真人入座時開始第一步的計時（要在送出畫面之前，他才拿得到倒數）
-      if (turnClock === null && step === 0) armClock();
+      if (turnClock === null && (step === 0 || restoring)) {
+        restoring = false;
+        armClock();
+      }
       const left = clockLeft();
       hub.send(seat, {
         t: 'full',
@@ -205,6 +240,7 @@ export function createHost<Setup, Action, View, Event>(
       if (was || absent.size > 0) announce();
       // 第一位客人入座後，輪到電腦的局面才開始走；第一位真人的計時也從這裡開始
       if (botTimer === null) scheduleBot([]);
+      changed();
     },
     onMessage(id, body) {
       if (isRecord(body) && body['t'] === 'act') {
@@ -212,6 +248,20 @@ export function createHost<Setup, Action, View, Event>(
       }
     },
   });
+
+  // 還原：有憑證的座位一開始都算離線（各自一份寬限）；代打中的繼續代打
+  for (const [seat] of options.restore?.tokens ?? []) {
+    if (options.restore?.auto.includes(seat) && instance.setAutoplay) {
+      instance.setAutoplay(seat, true);
+      absent.set(seat, { state: 'auto', since: now(), timer: null });
+    } else {
+      absent.set(seat, {
+        state: 'away',
+        since: now(),
+        timer: timers.set(() => expire(seat), graceMs),
+      });
+    }
+  }
 
   function broadcast(
     events: readonly Event[],
@@ -235,6 +285,7 @@ export function createHost<Setup, Action, View, Event>(
         ack && ack.seat === seat ? { ...base, ack: { n: ack.n, applied: ack.applied } } : base,
       );
     }
+    changed();
   }
 
   function scheduleBot(lastEvents: readonly Event[]) {
@@ -308,6 +359,17 @@ export function createHost<Setup, Action, View, Event>(
       if (entry?.state === 'expired') announce();
     },
     away: awayList,
+    snapshot() {
+      const history = instance.history?.();
+      if (!history) return null;
+      return {
+        step,
+        history: [...history],
+        tokens: [...hub.tokens()].map(([id, token]) => [id as number, token] as const),
+        profiles: instance.seats.map((_, i) => profiles[i] ?? null),
+        auto: instance.seats.flatMap((_, i) => (instance.autoplay?.(i) ? [i] : [])),
+      };
+    },
     close() {
       closed = true;
       for (const entry of absent.values()) if (entry.timer !== null) timers.clear(entry.timer);

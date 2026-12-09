@@ -224,6 +224,26 @@ const guest = createGuest(link, { meta: { name: '小明' } });
 
 `turnLimitMs`（房主選項，0 或不給＝不限時）：輪到**真人**時開始倒數，每一步重新計。時間到由電腦替他走這一步（遊戲要實作 `GameInstance.autoStep`，沒實作就不支援），之後他還是自己玩；電腦座位與代打中的座位不倒數。每則 `full`／`step` 都附 `clockMs`（到現在還剩多少毫秒），客人端 `getState().clock = { actor, ms, since }`，所有人看到同一個時間限制；`lastTimeout = { seat, step }` 告訴畫面「剛剛是逾時代打」。重連回來拿到的是剩餘時間，不是重新計。
 
+## 房主重整後接回
+
+房主的頁面重整（或瀏覽器當掉重開）時，局面可以從房主**自己裝置**上的存檔回來：
+
+```ts
+// 平常：局面一有變動就存（onChange 在走一步、有人入座、改代打時呼叫）
+const host = createHost({ game, setup, timers, newToken, onChange: () => save(host.snapshot()) });
+
+// 重整後：把存下來的日誌與憑證交回去
+const snap = load();
+const host = createHost({ game, setup, timers, newToken, history: snap.history,
+  restore: { tokens: snap.tokens, profiles: snap.profiles, auto: snap.auto } });
+```
+
+- 遊戲要實作 `GameInstance.history()`（所有動作的日誌，用它重建要得到同一個局面）；沒實作時 `snapshot()` 是 `null`。
+- 還原後每個有憑證的座位一開始都算離線，各有一份寬限；帶著原憑證回來就接回原座位，沒人認領的憑證不會發給新來的人。
+- 代打中的座位繼續代打，回來才還給他；每步限時從第一位真人回來開始重新計時。
+- **快照含座位憑證與（遊戲日誌裡的）隱藏資訊，只能存在房主自己的裝置**，不要上傳。
+- 這一層只管房主端；客人怎麼找到重新上線的房主（中繼的房主憑證）是另一件事，見中繼的說明。
+
 ## 規則（遊戲作者要知道）
 
 - 房主不信任任何客人傳來的東西：格式錯誤、讓遊戲丟錯誤都只回拒絕，不會讓房主當掉。

@@ -36,6 +36,11 @@ export interface GameInstance<Action, View, Event> {
    */
   setAutoplay?(seat: number, on: boolean): void;
   autoplay?(seat: number): boolean;
+  /**
+   * 選用：到目前為止所有動作（含電腦與代打走的），依序。拿它加上 `setup` 呼叫 `create(setup, history)`
+   * 必須重建出同一個局面——規則是確定性的遊戲才能支援。沒實作就不能做房主重整接回（`Host.snapshot()` 回傳 null）。
+   */
+  history?(): readonly Action[];
 }
 
 export interface HostedGame<Setup, Action, View, Event> {
