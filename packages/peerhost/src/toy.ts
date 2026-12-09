@@ -56,6 +56,14 @@ export const toyGame: HostedGame<ToySetup, ToyAction, ToyView, ToyEvent> = {
           events: apply({ type: total % 2 === 0 ? 'bump' : 'end', player: actor }),
         };
       },
+      autoStep() {
+        const actor = game.actor();
+        if (actor === null) return null;
+        return {
+          ok: true,
+          events: apply({ type: total % 2 === 0 ? 'bump' : 'end', player: actor }),
+        };
+      },
       setAutoplay(seat, on) {
         if (on) auto.add(seat);
         else auto.delete(seat);

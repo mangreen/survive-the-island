@@ -57,6 +57,11 @@ export interface Room {
   /** 輪到電腦時走一步；沒輪到電腦（或代打中的座位）回傳 null */
   stepBot(): RoomResult | null;
   /**
+   * 不管輪到的是真人還是電腦，都由電腦替目前輪到的人走這一步（限時到了用）；結束了回傳 null。
+   * 只影響這一步，座位種類不變；動作像一般動作一樣記進日誌。
+   */
+  autoStep(): RoomResult | null;
+  /**
    * 讓電腦暫時代打一個真人座位（他離線時）；`on = false` 還給真人。
    * 只決定之後誰來走：動作日誌照常記錄，重放時不需要知道誰代打過，所以不影響存檔格式。
    * 電腦座位不能設定（本來就是電腦）；回傳是否有改變。
@@ -118,6 +123,12 @@ export function createRoom(
     stepBot() {
       const player = actor();
       if (player === null || (seats[player] !== 'bot' && !auto.has(player))) return null;
+      const random = createRandom([botSeed >>> 0, log.length, player, 0x626f74]);
+      return apply(chooseAction(viewFor(state, player), legalActions(state), random));
+    },
+    autoStep() {
+      const player = actor();
+      if (player === null) return null;
       const random = createRandom([botSeed >>> 0, log.length, player, 0x626f74]);
       return apply(chooseAction(viewFor(state, player), legalActions(state), random));
     },
