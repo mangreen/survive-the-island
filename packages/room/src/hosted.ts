@@ -45,6 +45,7 @@ export const survivePeerGame: HostedGame<RoomSetup, Action, SeatState, GameEvent
       },
       setAutoplay: (seat, on) => void room.setAutoplay(seat, on),
       autoplay: (seat) => room.autoplay(seat),
+      history: () => room.record().actions,
     };
   },
   /** 只確認長得像動作；合不合法由規則引擎判斷（不合法的會被拒絕，不會改變局面） */

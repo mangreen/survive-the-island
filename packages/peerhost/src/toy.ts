@@ -26,7 +26,9 @@ export const toyGame: HostedGame<ToySetup, ToyAction, ToyView, ToyEvent> = {
     let total = 0;
     let turn = 0;
     const auto = new Set<number>();
+    const log: ToyAction[] = [];
     const apply = (action: ToyAction): ToyEvent[] => {
+      log.push(action);
       if (action.type === 'bump') total++;
       else turn = (turn + 1) % setup.seats.length;
       return [{ type: action.type === 'bump' ? 'bumped' : 'ended', player: action.player }];
@@ -69,6 +71,7 @@ export const toyGame: HostedGame<ToySetup, ToyAction, ToyView, ToyEvent> = {
         else auto.delete(seat);
       },
       autoplay: (seat) => auto.has(seat),
+      history: () => log,
     };
     for (const action of history) apply(action);
     return game;

@@ -106,4 +106,27 @@ describe('房間接上 peerhost：房主＋客人跑完整局', () => {
     expect(sizes.at(-1)!).toBeLessThan(256 * 1024);
     expect(sizes[sizes.length >> 1]!).toBeLessThan(16 * 1024);
   });
+
+  it('history：電腦與玩家走的動作都在日誌裡，拿它重建得到同一個局面（房主重整接回用）', () => {
+    const setup: RoomSetup = {
+      settings: settings(2),
+      seed: [5, 6, 7, 8],
+      botSeed: 9,
+      seats: ['human', 'bot'],
+    };
+    const live = survivePeerGame.create(setup);
+    for (let i = 0; i < 40 && live.actor() !== null; i++) {
+      const view = live.view(0);
+      const actor = live.actor()!;
+      const result = live.seats[actor] === 'bot' ? live.stepBot() : live.autoStep?.();
+      expect(result?.ok).toBe(true);
+      expect(view).toBeDefined();
+    }
+    const history = live.history!();
+    expect(history.length).toBeGreaterThanOrEqual(40);
+    const rebuilt = survivePeerGame.create(setup, history);
+    expect(rebuilt.history!()).toEqual(history);
+    for (const seat of [0, 1]) expect(rebuilt.view(seat)).toEqual(live.view(seat));
+    expect(rebuilt.actor()).toBe(live.actor());
+  });
 });
