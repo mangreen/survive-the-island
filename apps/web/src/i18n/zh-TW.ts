@@ -61,10 +61,8 @@ const roomSettings: RoomSettingText = {
   turnLimit: {
     title: '每步限時',
     options: {
-      off: { label: '不限時', effect: '想多久都行。' },
-      '30': { label: '30 秒', effect: '線上：逾時電腦代走一步。' },
-      '60': { label: '60 秒', effect: '線上：逾時電腦代走一步。' },
-      '90': { label: '90 秒', effect: '線上：逾時電腦代走一步。' },
+      '30': { label: '30 秒', effect: '逾時電腦代走一步，節奏較快。' },
+      '60': { label: '60 秒', effect: '逾時電腦代走一步，時間較寬裕。' },
     },
   },
 };

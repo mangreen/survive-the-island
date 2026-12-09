@@ -127,6 +127,7 @@ export function SetupScreen(props: Props) {
         <RoomSettingsHelp
           value={value.room}
           playerCount={value.opponents + 1}
+          online={online}
           onChange={(room) => onChange({ ...value, room })}
         />
       </div>
