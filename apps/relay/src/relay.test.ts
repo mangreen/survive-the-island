@@ -1,8 +1,10 @@
 import {
   createGuest,
   createHost,
+  type Host,
   joinRelayRoom,
   openRelayRoom,
+  resumeRelayRoom,
   type Guest,
   type FromHub,
   type KitToGuest,
@@ -379,4 +381,261 @@ describe('整局遊戲經過中繼', () => {
     for (const state of finals) expect(state.view!.view).toEqual(reference.view(state.seat!));
     host.close();
   }, 60_000);
+});
+
+const KEY = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4';
+
+describe('房主金鑰：重整頁面後接回房間', () => {
+  const create = async (hostKey: string | null = KEY) => {
+    const host = client();
+    await ready(host);
+    const created = await ask<{ ok: true; code: string }>(host, 'host:create', {
+      game: 'survive',
+      ...(hostKey === null ? {} : { hostKey }),
+    });
+    return { host, code: created.code };
+  };
+  const join = async (code: string) => {
+    const guest = client();
+    await ready(guest);
+    return {
+      guest,
+      ack: await ask<{ ok: boolean; reason?: string }>(guest, 'guest:join', { code }),
+    };
+  };
+
+  it('房主斷線：客人被通知並斷開；房間保留，新客人暫時進不去（host-away）', async () => {
+    const { host, code } = await create();
+    const first = await join(code);
+    expect(first.ack.ok).toBe(true);
+    const down = next(first.guest, 'host-down');
+    const gone = next(first.guest, 'disconnect');
+    host.disconnect();
+    await down;
+    await gone;
+    await vi.waitFor(() => expect(relay.stats()).toMatchObject({ rooms: 1, guests: 0 }));
+    expect((await join(code)).ack).toEqual({ ok: false, reason: 'host-away' });
+  });
+
+  it('用房號與金鑰接回：客人可以重新進來，訊息送到新的房主', async () => {
+    const { host, code } = await create();
+    host.disconnect();
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(1));
+    const back = client();
+    await ready(back);
+    expect(await ask(back, 'host:resume', { code: code.toLowerCase(), hostKey: KEY })).toEqual({
+      ok: true,
+      code,
+    });
+    const opened = next<{ peer: number }>(back, 'peer-open');
+    const { guest, ack } = await join(code);
+    expect(ack.ok).toBe(true);
+    await opened;
+    const heard = next<{ body: unknown }>(back, 'peer-msg');
+    guest.emit('to-host', { body: 'hello again' });
+    expect(await heard).toMatchObject({ body: 'hello again' });
+    const reply = next<{ body: unknown }>(guest, 'host-msg');
+    back.emit('to-peer', { peer: 1, body: 'welcome back' });
+    expect(await reply).toEqual({ body: 'welcome back' });
+  });
+
+  it('金鑰不對、房號不存在、沒帶金鑰開的房間，都不能接回', async () => {
+    const { host, code } = await create();
+    const plain = await create(null);
+    host.disconnect();
+    plain.host.disconnect();
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(1)); // 沒帶金鑰的房間照舊直接關
+    const thief = client();
+    await ready(thief);
+    expect(await ask(thief, 'host:resume', { code, hostKey: 'x'.repeat(40) })).toEqual({
+      ok: false,
+      reason: 'forbidden',
+    });
+    expect(await ask(thief, 'host:resume', { code: 'ZZZZZ', hostKey: KEY })).toEqual({
+      ok: false,
+      reason: 'no-room',
+    });
+    expect(await ask(thief, 'host:resume', { code: plain.code, hostKey: KEY })).toEqual({
+      ok: false,
+      reason: 'no-room',
+    });
+    expect(await ask(thief, 'host:resume', { code, hostKey: 'short' })).toEqual({
+      ok: false,
+      reason: 'bad-request',
+    });
+    // 金鑰對的人還是接得回來（前面的嘗試沒有破壞房間）
+    const owner = client();
+    await ready(owner);
+    expect(await ask(owner, 'host:resume', { code, hostKey: KEY })).toEqual({ ok: true, code });
+  });
+
+  it('金鑰太短的開房請求被拒絕（猜得到的金鑰沒有保護作用）', async () => {
+    const host = client();
+    await ready(host);
+    expect(await ask(host, 'host:create', { game: 'survive', hostKey: 'short' })).toEqual({
+      ok: false,
+      reason: 'bad-request',
+    });
+  });
+
+  it('舊的房主連線還沒被發現斷了：接回的新連線取代它，客人被斷開重連', async () => {
+    const { host: old, code } = await create();
+    const { guest } = await join(code);
+    const gone = next(guest, 'disconnect');
+    const oldGone = next(old, 'disconnect');
+    const fresh = client();
+    await ready(fresh);
+    expect(await ask(fresh, 'host:resume', { code, hostKey: KEY })).toEqual({ ok: true, code });
+    await gone;
+    await oldGone;
+    expect(relay.stats()).toMatchObject({ rooms: 1, guests: 0 });
+  });
+
+  it('房主明確離開（host:close）：馬上關房，不保留', async () => {
+    const { host, code } = await create();
+    const gone = next(host, 'disconnect');
+    host.emit('host:close', {});
+    await gone;
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(0));
+    expect((await join(code)).ack).toEqual({ ok: false, reason: 'no-room' });
+  });
+
+  it('房主離開太久沒接回：房間關閉，之後客人得到「沒有這間房」', async () => {
+    await relay.close();
+    await start({ hostResumeMs: 300, idleSweepMs: 50 });
+    const { host, code } = await create();
+    host.disconnect();
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(1));
+    expect((await join(code)).ack).toEqual({ ok: false, reason: 'host-away' });
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(0), { timeout: 3000 });
+    expect((await join(code)).ack).toEqual({ ok: false, reason: 'no-room' });
+    const late = client();
+    await ready(late);
+    expect(await ask(late, 'host:resume', { code, hostKey: KEY })).toEqual({
+      ok: false,
+      reason: 'no-room',
+    });
+  });
+
+  it('接回有次數限制：同一個 IP 一分鐘內嘗試太多次會被限流', async () => {
+    await relay.close();
+    await start({ perIp: { maxConnections: 20, roomsPerMinute: 1 } });
+    const { host, code } = await create();
+    host.disconnect();
+    const results: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const thief = client();
+      await ready(thief);
+      const ack = await ask<{ ok: boolean; reason?: string }>(thief, 'host:resume', {
+        code,
+        hostKey: 'x'.repeat(40),
+      });
+      results.push(ack.reason ?? 'ok');
+    }
+    expect(results).toEqual(['forbidden', 'forbidden', 'forbidden', 'rate-limited']);
+  });
+
+  it('整合：真的 socket 打到一半房主重整，房主用快照還原，客人用原憑證接回同一座位，繼續打', async () => {
+    await relay.close();
+    await start({ rate: { burst: 1e6, perSecond: 1e6 } });
+    type FromHost = FromHub<KitToGuest<SeatState, GameEvent>>;
+    type Snapshot = NonNullable<ReturnType<Host<SeatState, GameEvent, Action>['snapshot']>>;
+    const setup: RoomSetup = {
+      settings: settings(2),
+      seed: [4, 4, 4, 4],
+      botSeed: 1,
+      seats: ['human', 'human'],
+    };
+    const timers = { set: () => 0, clear: () => {} };
+    let tokens = 0;
+    const startHost = (snap?: Snapshot) =>
+      createHost<RoomSetup, Action, SeatState, GameEvent>({
+        game: survivePeerGame,
+        setup,
+        timers,
+        newToken: () => `t${tokens++}`,
+        ...(snap
+          ? {
+              history: snap.history,
+              restore: { tokens: snap.tokens, profiles: snap.profiles, auto: snap.auto },
+            }
+          : {}),
+      });
+    const hostA = startHost();
+    const socketA = client();
+    await ready(socketA);
+    const opened = await openRelayRoom<ToHub, FromHost>(
+      socketA as SocketLike,
+      { game: 'survive', hostKey: KEY },
+      (link) => hostA.attach(link),
+    );
+    if (!opened.ok) throw new Error(opened.reason);
+    const { code } = opened.room;
+
+    const guests: Guest<Action, SeatState, GameEvent>[] = [];
+    for (let i = 0; i < 2; i++) {
+      const socket = client();
+      await ready(socket);
+      const joined = await joinRelayRoom<FromHost, ToHub>(socket as SocketLike, code);
+      if (!joined.ok) throw new Error(joined.reason);
+      guests.push(
+        createGuest<Action, SeatState, GameEvent>(joined.link as Link<FromHost, ToHub>, {
+          resumable: true,
+        }),
+      );
+    }
+    const allPlaying = () => guests.every((g) => g.getState().status === 'playing');
+    await vi.waitFor(() => expect(allPlaying()).toBe(true));
+    const random = createRandom([9, 9, 9, 9]);
+    const playOne = async () => {
+      await vi.waitFor(() =>
+        expect(guests.some((g) => g.getState().view?.actions.length)).toBe(true),
+      );
+      const g = guests.find((x) => x.getState().view?.actions.length)!;
+      const view = g.getState().view!;
+      expect((await g.submit(chooseAction(view.view, view.actions, random))).ok).toBe(true);
+    };
+    for (let i = 0; i < 3; i++) await playOne();
+    // 等到每位客人都收到最後一步的畫面
+    await vi.waitFor(() =>
+      expect(guests.map((g) => g.getState().step)).toEqual([hostA.step(), hostA.step()]),
+    );
+    const before = guests.map((g) => g.getState().view!.view);
+    const seats = guests.map((g) => g.getState().seat);
+
+    // 房主頁面重整：存下快照、關掉舊房主與連線
+    const snap = JSON.parse(JSON.stringify(hostA.snapshot())) as Snapshot;
+    hostA.close();
+    socketA.disconnect();
+    await vi.waitFor(() =>
+      expect(guests.every((g) => g.getState().status === 'offline')).toBe(true),
+    );
+
+    // 新頁面：用金鑰接回房間、用快照還原房主
+    const hostB = startHost(snap);
+    const socketB = client();
+    await ready(socketB);
+    const resumed = await resumeRelayRoom<ToHub, FromHost>(
+      socketB as SocketLike,
+      { code, hostKey: KEY },
+      (link) => hostB.attach(link),
+    );
+    expect(resumed.ok).toBe(true);
+    expect(hostB.step()).toBe(snap.step);
+
+    // 客人自動重連：重新連進房間，用原本的憑證接回座位
+    for (const g of guests) {
+      const socket = client();
+      await ready(socket);
+      const joined = await joinRelayRoom<FromHost, ToHub>(socket as SocketLike, code);
+      if (!joined.ok) throw new Error(joined.reason);
+      g.rebind(joined.link as Link<FromHost, ToHub>);
+    }
+    await vi.waitFor(() => expect(allPlaying()).toBe(true));
+    expect(guests.map((g) => g.getState().seat)).toEqual(seats);
+    expect(guests.map((g) => g.getState().view!.view)).toEqual(before);
+    await playOne(); // 還原後局面照樣往下走
+    expect(hostB.step()).toBe(snap.step + 1);
+    hostB.close();
+  }, 30_000);
 });

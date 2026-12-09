@@ -127,6 +127,8 @@ describe('設定檢查', () => {
       { maxMessageBytes: NaN },
       { roomCodeLength: 2 },
       { idleRoomMs: 50 },
+      { hostResumeMs: 10 },
+      { hostResumeMs: Infinity },
       { idleRoomMs: Infinity },
       { rate: { burst: 0, perSecond: 10 } },
       { rate: { burst: 10, perSecond: Infinity } },

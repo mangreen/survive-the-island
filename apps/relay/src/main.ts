@@ -6,6 +6,7 @@
  *     GAME + ORIGINS  嚴格模式的簡寫：一款遊戲，ORIGINS 是逗號分隔的來源
  *     只有 ORIGINS（或都不設）  開放模式，開發用：任何遊戲代號都收；沒設就是 localhost 的 5173／4173
  *   TRUST_PROXY  前面有幾層可信的反向代理（Render、Railway 都是 1），預設 0
+ *   HOST_RESUME_SECONDS  房主重整頁面後房間保留多久等他接回（預設 120）
  *   BUDGET_MB_PER_HOUR（預設 200）、MAX_CONNECTIONS_PER_IP（預設 20）、ROOMS_PER_IP_PER_MIN（預設 10）
  *   ALLOW_INSECURE_ORIGINS=1  只給測試環境，允許非本機的 http 來源（預設關閉，正式環境不要開）
  * 綁在本機以外的位址（對外開放）時，一定要明確給 GAMES 或 ORIGINS，不會用開發用的預設值。
@@ -74,6 +75,7 @@ const budgetMb = number('BUDGET_MB_PER_HOUR');
 const maxConnections = number('MAX_CONNECTIONS_PER_IP');
 const roomsPerMinute = number('ROOMS_PER_IP_PER_MIN');
 const trustProxy = number('TRUST_PROXY');
+const hostResumeSeconds = number('HOST_RESUME_SECONDS');
 
 const relay = await startRelay({
   port,
@@ -81,6 +83,9 @@ const relay = await startRelay({
   ...access,
   ...(allowInsecureOrigins ? { allowInsecureOrigins } : {}),
   ...(trustProxy === undefined ? {} : { trustProxy }),
+  ...(hostResumeSeconds === undefined
+    ? {}
+    : { hostResumeMs: Math.round(hostResumeSeconds * 1000) }),
   ...(budgetMb === undefined ? {} : { budgetBytesPerHour: Math.round(budgetMb * 1024 * 1024) }),
   ...(maxConnections === undefined && roomsPerMinute === undefined
     ? {}
