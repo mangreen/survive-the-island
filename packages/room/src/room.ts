@@ -54,8 +54,15 @@ export interface Room {
   routes(seat: PlayerId): Route[];
   /** 真人座位送出動作 */
   submit(seat: PlayerId, action: Action): RoomResult;
-  /** 輪到電腦時走一步；沒輪到電腦回傳 null */
+  /** 輪到電腦時走一步；沒輪到電腦（或代打中的座位）回傳 null */
   stepBot(): RoomResult | null;
+  /**
+   * 讓電腦暫時代打一個真人座位（他離線時）；`on = false` 還給真人。
+   * 只決定之後誰來走：動作日誌照常記錄，重放時不需要知道誰代打過，所以不影響存檔格式。
+   * 電腦座位不能設定（本來就是電腦）；回傳是否有改變。
+   */
+  setAutoplay(seat: PlayerId, on: boolean): boolean;
+  autoplay(seat: PlayerId): boolean;
   record(): GameRecord;
 }
 
@@ -74,6 +81,8 @@ export function createRoom(
   if (seats.length !== settings.playerCount) throw new Error('座位數和玩家人數不符');
   let state: GameState = createGame(settings, seed);
   const log: Action[] = [];
+  /** 暫時由電腦代打的真人座位 */
+  const auto = new Set<PlayerId>();
 
   const apply = (action: Action): RoomResult => {
     const result = applyAction(state, action);
@@ -100,17 +109,26 @@ export function createRoom(
     actions,
     routes: (seat) => (actor() === seat ? copy(moveRoutes(state)) : []),
     submit(seat, action) {
-      if (seats[seat] !== 'human' || action.player !== seat) {
+      // 代打中的座位不收真人的動作：他回來之前由電腦走，避免兩邊同時操作
+      if (seats[seat] !== 'human' || action.player !== seat || auto.has(seat)) {
         return { ok: false, reason: 'not-your-seat' };
       }
       return apply(action);
     },
     stepBot() {
       const player = actor();
-      if (player === null || seats[player] !== 'bot') return null;
+      if (player === null || (seats[player] !== 'bot' && !auto.has(player))) return null;
       const random = createRandom([botSeed >>> 0, log.length, player, 0x626f74]);
       return apply(chooseAction(viewFor(state, player), legalActions(state), random));
     },
+    setAutoplay(seat, on) {
+      if (seats[seat] !== 'human') return false;
+      if (on === auto.has(seat)) return false;
+      if (on) auto.add(seat);
+      else auto.delete(seat);
+      return true;
+    },
+    autoplay: (seat) => auto.has(seat),
     record: () => copy({ setup: { settings, seed, botSeed, seats }, actions: log }),
   };
 }

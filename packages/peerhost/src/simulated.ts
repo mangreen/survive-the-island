@@ -35,6 +35,8 @@ export function manualClock(start = 0): ManualClock {
     now: () => t,
     pending: () => jobs.size,
     async advance(ms) {
+      // 先讓已排隊的非同步工作（例如剛才 drop 的關閉通知）跑完，它們排的計時器才趕得上這一段時間
+      await flush();
       const end = t + ms;
       for (;;) {
         // 先到期的先跑；同一時間的依排入順序（Map 的順序）

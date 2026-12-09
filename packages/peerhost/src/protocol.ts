@@ -38,4 +38,21 @@ export type KitToGuest<View, Event> =
    */
   | { readonly t: 'roster'; readonly profiles: readonly unknown[] }
   /** 一個動作都沒套用 */
-  | { readonly t: 'rejected'; readonly n: number; readonly reason: string };
+  | { readonly t: 'rejected'; readonly n: number; readonly reason: string }
+  /**
+   * 誰目前不在線上（座位順序不拘，沒人離線就是空陣列）。有人離線、回來、寬限到期、電腦接手時，對所有人重送一份。
+   * 舊版客人看不懂就忽略。
+   */
+  | { readonly t: 'presence'; readonly away: readonly AwaySeat[] };
+
+/**
+ * 一位離線的真人座位：
+ * - `away`：離線中，房主還在等他回來；`graceMs` 是收到訊息時還剩多少寬限（客人用自己的時鐘倒數）
+ * - `expired`：寬限到了，房主還沒決定（或決定繼續等）
+ * - `auto`：房主讓電腦暫時代打；他回來就接回座位
+ */
+export interface AwaySeat {
+  readonly seat: number;
+  readonly state: 'away' | 'expired' | 'auto';
+  readonly graceMs?: number;
+}

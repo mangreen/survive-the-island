@@ -24,6 +24,13 @@ export interface GameInstance<Action, View, Event> {
   submit(seat: number, action: Action): StepResult<Event>;
   /** 輪到電腦時走一步；沒輪到電腦回傳 null */
   stepBot(): StepResult<Event> | null;
+  /**
+   * 選用：讓電腦暫時代打某個**真人**座位（他離線時）。`on = false` 還給真人。
+   * 開著的座位輪到時 `stepBot()` 會替他走；沒實作這兩個方法的遊戲就不支援代打，離線的人只能等。
+   * 代打只影響之後誰來走，不改變已經發生的步驟，所以動作日誌與重放不受影響。
+   */
+  setAutoplay?(seat: number, on: boolean): void;
+  autoplay?(seat: number): boolean;
 }
 
 export interface HostedGame<Setup, Action, View, Event> {

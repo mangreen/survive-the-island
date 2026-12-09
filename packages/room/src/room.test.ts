@@ -81,6 +81,42 @@ describe('房間', () => {
     expect(room.submit(0, room.actions(0)[0]!)).toEqual({ ok: false, reason: 'not-your-seat' });
   });
 
+  it('電腦代打真人座位：輪到他時電腦走、真人不能送；還給他之後恢復；日誌照常、可重放', () => {
+    const seats: Seat[] = ['human', 'human'];
+    const room = createRoom(setup(settings(2), seats, 3));
+    // 沒有代打時，真人座位不會被電腦走
+    expect(room.stepBot()).toBeNull();
+    const actor = room.actor()!;
+    expect(room.autoplay(actor)).toBe(false);
+    expect(room.setAutoplay(actor, true)).toBe(true);
+    expect(room.setAutoplay(actor, true)).toBe(false); // 沒有改變
+    expect(room.autoplay(actor)).toBe(true);
+    const mine = legalActions(createGame(settings(2), [3, 2, 5, 9]))[0]!;
+    expect(room.submit(actor, { ...mine, player: actor })).toEqual({
+      ok: false,
+      reason: 'not-your-seat',
+    });
+    const stepped = room.stepBot();
+    expect(stepped?.ok).toBe(true);
+    // 還給真人：電腦不再替他走
+    const next = room.actor();
+    if (next === actor) {
+      room.setAutoplay(actor, false);
+      expect(room.stepBot()).toBeNull();
+    }
+    // 日誌就是一般動作，用它重放得到同一局（不需要知道誰代打過）
+    const record = room.record();
+    const replay = createRoom(record.setup, record.actions);
+    expect(replay.view(0)).toEqual(room.view(0));
+    expect(replay.view(1)).toEqual(room.view(1));
+  });
+
+  it('電腦座位不能設代打，也不受影響', () => {
+    const room = createRoom(setup(settings(2), ['human', 'bot'], 3));
+    expect(room.setAutoplay(1, true)).toBe(false);
+    expect(room.autoplay(1)).toBe(false);
+  });
+
   it('座位數和人數不符時拒絕開房', () => {
     expect(() => createRoom(setup(settings(3), bots(2)))).toThrow();
   });

@@ -57,6 +57,7 @@ export { createHost, type Host, type HostOptions } from './host';
 // 選項與預設值
 export {
   DEFAULT_HEARTBEAT,
+  DEFAULT_AWAY_GRACE_MS,
   DEFAULT_HOST_LIMITS,
   DEFAULT_MAX_BUFFERED,
   resolveHeartbeat,
@@ -67,4 +68,4 @@ export {
   type HostLimits,
   type Timers,
 } from './options';
-export { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+export { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
