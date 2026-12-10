@@ -67,9 +67,20 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
     () => session.getSnapshot().view.phase.kind === 'over',
   );
   const isGuest = game.host === undefined;
+  // 房客自己按「離開」也算誤觸的可能：存檔留著，回開局畫面還能「回到房間」（真的不要了按「不回去了」）
+  const leaving = useRef(false);
+  const leave = () => {
+    // 進行中離開先確認，避免誤觸；已結束或連線已斷的不用問
+    if (!over && !lost) {
+      const ask = isGuest ? t.online.game.leaveGuestConfirm : t.online.game.leaveHostConfirm;
+      if (!window.confirm(ask)) return;
+    }
+    leaving.current = true;
+    onLeave();
+  };
   // 房客的存檔只在這一局還能回去時留著：結束了或連線真的斷了就清掉，不再提示回到房間
   useEffect(() => {
-    if (isGuest && (over || lost)) clearGuestSave(undefined, game.code);
+    if (isGuest && !leaving.current && (over || lost)) clearGuestSave(undefined, game.code);
   }, [isGuest, over, lost, game.code]);
   // 進行中的線上房間：誤按上一頁、關掉分頁或重新整理前先問一聲（瀏覽器會顯示自己的確認框）
   useEffect(() => {
@@ -85,8 +96,8 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
     <>
       <GameScreen
         session={game.session}
-        onLeave={onLeave}
-        onRestart={onLeave}
+        onLeave={leave}
+        onRestart={leave}
         online
         roster={roster}
         roomCode={game.code}

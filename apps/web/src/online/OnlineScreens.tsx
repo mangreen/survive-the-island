@@ -341,7 +341,6 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     const closeAll = () => {
       keeper?.stop();
       joined.guest.close();
-      clearGuestSave(undefined, code); // 自己選擇離開：不用再提示回到房間
     };
     pending.current = { close: closeAll };
     setPhase('waiting');
@@ -487,7 +486,6 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
             const closeAll = () => {
               keeper?.stop();
               joined.guest.close();
-              clearGuestSave(undefined, save.code);
             };
             closer.current = { close: closeAll };
             const ready = await joined.ready;
@@ -532,10 +530,6 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
     })();
   }, [relay, save, attempt]);
 
-  const giveUp = () => {
-    clearGuestSave(undefined, save.code);
-    onBack();
-  };
   return (
     <main className="setup">
       <div className="setup-body">
@@ -564,8 +558,8 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
             {text.rejoin.retry}
           </button>
         )}
-        <button type="button" onClick={failure === 'relay' || failure === null ? giveUp : onBack}>
-          {failure === null || failure === 'relay' ? text.join.leave : text.rejoin.back}
+        <button type="button" onClick={onBack}>
+          {text.rejoin.back}
         </button>
       </footer>
     </main>
