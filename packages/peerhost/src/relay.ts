@@ -13,7 +13,7 @@ export interface SocketLike {
 }
 
 /** 中繼拒絕的原因：找不到房、房滿了、房間太多、格式不對、遊戲代號不認得、來源不允許、
- * 太忙（流量預算用完）、開房太頻繁 */
+ * 太忙（流量預算用完）、開房太頻繁、房主重整中（`host-away`：房間還在，稍後再試） */
 export type RelayDeny =
   | 'no-room'
   | 'room-full'
@@ -22,12 +22,17 @@ export type RelayDeny =
   | 'unknown-game'
   | 'forbidden'
   | 'busy'
-  | 'rate-limited';
+  | 'rate-limited'
+  | 'host-away';
 
 /** 事件名稱與內容（客人與房主各自可以送、收的） */
 export const RELAY_EVENTS = {
   /** 房主 → 中繼：開一間房 */
   hostCreate: 'host:create',
+  /** 房主 → 中繼：頁面重整後用房號與金鑰接回自己的房間 */
+  hostResume: 'host:resume',
+  /** 房主 → 中繼：我要離開了，馬上關房（不是重整，不用保留） */
+  hostClose: 'host:close',
   /** 客人 → 中繼：用房號加入 */
   guestJoin: 'guest:join',
   /** 客人 → 房主 */
@@ -60,18 +65,45 @@ export interface RelayRoom {
 
 type PeerLink<In, Out> = Link<In, Out>;
 
+export type OpenRelayResult =
+  | { readonly ok: true; readonly room: RelayRoom }
+  | { readonly ok: false; readonly reason: RelayDeny | 'closed' };
+
 /**
  * 房主：向中繼開一間房；每位客人連進來時呼叫 `onPeer`，給一條可以直接 `host.attach` 的連線。
  * 連線上收到的是客人送來的訊息，送出的是給那位客人的訊息。
+ *
+ * `hostKey`（選用）：房主金鑰，客人端用安全亂數產生、至少 32 字元，存在房主自己的裝置。
+ * 帶了金鑰的房間，房主頁面重整後可以用 `resumeRelayRoom` 接回；沒帶就照舊，房主一斷線房間就關。
  */
 export function openRelayRoom<In, Out>(
   socket: SocketLike,
-  options: { readonly game: string },
+  options: { readonly game: string; readonly hostKey?: string },
   onPeer: (link: PeerLink<In, Out>, peer: number) => void,
-): Promise<
-  | { readonly ok: true; readonly room: RelayRoom }
-  | { readonly ok: false; readonly reason: RelayDeny | 'closed' }
-> {
+): Promise<OpenRelayResult> {
+  return hostRoom(
+    socket,
+    RELAY_EVENTS.hostCreate,
+    { game: options.game, ...(options.hostKey === undefined ? {} : { hostKey: options.hostKey }) },
+    onPeer,
+  );
+}
+
+/** 房主：頁面重整後用房號與金鑰接回自己的房間（客人會斷線並自動重連回來）。金鑰不對、房間已關都會失敗 */
+export function resumeRelayRoom<In, Out>(
+  socket: SocketLike,
+  options: { readonly code: string; readonly hostKey: string },
+  onPeer: (link: PeerLink<In, Out>, peer: number) => void,
+): Promise<OpenRelayResult> {
+  return hostRoom(socket, RELAY_EVENTS.hostResume, options, onPeer);
+}
+
+function hostRoom<In, Out>(
+  socket: SocketLike,
+  event: string,
+  request: unknown,
+  onPeer: (link: PeerLink<In, Out>, peer: number) => void,
+): Promise<OpenRelayResult> {
   const peers = new Map<
     number,
     { readonly messages: ((m: In) => void)[]; readonly closes: (() => void)[]; open: boolean }
@@ -120,10 +152,20 @@ export function openRelayRoom<In, Out>(
       }
       peers.clear();
     }) as never);
-    socket.emit(RELAY_EVENTS.hostCreate, { game: options.game }, (ack: HostCreateAck) => {
+    socket.emit(event, request, (ack: HostCreateAck) => {
       resolve(
         ack.ok
-          ? { ok: true, room: { code: ack.code, close: () => void socket.disconnect() } }
+          ? {
+              ok: true,
+              room: {
+                code: ack.code,
+                // 明確離開：先告訴中繼馬上關房（不是重整），再斷線
+                close: () => {
+                  socket.emit(RELAY_EVENTS.hostClose, {});
+                  socket.disconnect();
+                },
+              },
+            }
           : { ok: false, reason: ack.reason },
       );
     });

@@ -60,6 +60,7 @@ export interface CheckedFields {
   readonly roomCodeLength?: number | undefined;
   readonly idleRoomMs?: number | undefined;
   readonly idleSweepMs?: number | undefined;
+  readonly hostResumeMs?: number | undefined;
 }
 
 /** 回傳所有問題（空陣列 = 沒問題）。上限一律要有限：沒有「不限制」這個選項 */
@@ -107,6 +108,7 @@ export function checkRelayConfig(config: CheckedFields): string[] {
   range('roomCodeLength', config.roomCodeLength, 4, 12); // 太短容易被猜中
   range('idleRoomMs', config.idleRoomMs, 100, 24 * 60 * 60 * 1000);
   range('idleSweepMs', config.idleSweepMs, 10, 60 * 60 * 1000);
+  range('hostResumeMs', config.hostResumeMs, 100, 60 * 60 * 1000);
   rateOk('bytes', config.bytes);
   if (config.bytes && config.bytes.burst < 1024)
     problems.push('bytes.burst 太小，連一則訊息都送不出去');
