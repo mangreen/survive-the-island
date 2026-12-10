@@ -1535,6 +1535,19 @@ button:disabled {
   margin: 0 0 8px;
 }
 
+.players li.room-note {
+  border-style: dashed;
+  white-space: normal;
+}
+
+.players li.room-note strong {
+  letter-spacing: 0.08em;
+}
+
+.players li.room-note span {
+  font-size: 0.75rem;
+}
+
 .host-resume-actions {
   display: flex;
   flex-wrap: wrap;

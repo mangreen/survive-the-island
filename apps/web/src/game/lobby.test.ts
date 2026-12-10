@@ -276,6 +276,40 @@ describe('連線大廳', () => {
     expect(a.guest.getState().away).toEqual([{ seat: 2, state: 'auto' }]);
   });
 
+  it('房客關掉頁面後重開：用存下的憑證重新加入，回到原來的座位，不會被當成新來的人', async () => {
+    const relay = fakeRelay();
+    const clock = manualTimers();
+    const opened = await openHostLobby(relay.open, settings(3), '', deps(clock.timers));
+    if (!opened.ok) throw new Error('開房失敗');
+    const a = await joinLobby(relay.join, '小華');
+    const b = await joinLobby(relay.join, '阿明');
+    if (!a.ok || !b.ok) throw new Error('連線失敗');
+    await later();
+    await flush();
+    const started = await opened.lobby.start(false);
+    if (!started) throw new Error('開局失敗');
+    const [ra, rb] = await Promise.all([a.ready, b.ready]);
+    if (!ra.ok || !rb.ok) throw new Error('客人沒入座');
+    const token = b.guest.getState().token;
+    expect(token).toBeTruthy();
+
+    // 分頁被關掉：舊的客人物件消失，只剩這台裝置上存的憑證
+    relay.links[1]!.close();
+    await later();
+    await flush();
+    const back = await joinLobby(relay.join, '阿明', { token: token! });
+    if (!back.ok) throw new Error('重新加入失敗');
+    const seated = await back.ready;
+    if (!seated.ok) throw new Error('沒接回座位');
+    expect(seated.seat).toBe(rb.seat);
+    expect(back.guest.getState().token).toBe(token);
+    await later();
+    await flush();
+    expect(started.guest.getState().away).toEqual([]);
+    // 房間裡仍是同樣三個人，沒有多出新座位
+    expect(started.guest.getState().roster).toHaveLength(3);
+  });
+
   it('每步限時：開局後所有人都看到同一個倒數；時間到由電腦代走一步，大家都看到', async () => {
     const relay = fakeRelay();
     const clock = manualTimers();

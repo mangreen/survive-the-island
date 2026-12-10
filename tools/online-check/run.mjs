@@ -91,6 +91,12 @@ const open = async (name, size = { width: 1366, height: 768 }) => {
       problems.push(`${name} 主控台錯誤：${m.text()}`),
   );
   page.on('pageerror', (e) => problems.push(`${name} 頁面錯誤：${e.message}`));
+  // 進行中的線上房間重整／關頁前，頁面會跳瀏覽器的確認框；這裡記下來並放行
+  page.leaveDialogs = 0;
+  page.on('dialog', (dialog) => {
+    if (dialog.type() === 'beforeunload') page.leaveDialogs++;
+    void dialog.accept();
+  });
   return page;
 };
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) });
@@ -244,6 +250,42 @@ try {
   );
   await shot(host, '4e-host-resumed');
   await shot(guest, '4f-guest-after-host-resume');
+  check(
+    (await host.locator('.players .room-note').textContent()).includes(code) &&
+      (await guest.locator('.players .room-note').textContent()).includes(code),
+    `遊戲中兩邊的玩家欄都顯示房號 ${code}`,
+  );
+  check(host.leaveDialogs >= 1, '房主在進行中的房間重整前，瀏覽器有跳出確認框');
+
+  // 客人不小心重新整理（網址還帶著房號）：不用再輸入，直接回到原來的座位
+  const seatBack = async (what) => {
+    await guest.waitForSelector('main.game', { timeout: 40_000 });
+    await host.waitForSelector('text=等他回來', { state: 'detached', timeout: 20_000 });
+    await guest.waitForSelector('.turn-clock [role=timer]', { timeout: 15_000 });
+    check(
+      (await text(guest)).includes('阿明') &&
+        (await text(host)).includes('小華') &&
+        (await guest.locator('.players .room-note').textContent()).includes(code),
+      what,
+    );
+  };
+  guest.leaveDialogs = 0;
+  await guest.reload();
+  check(guest.leaveDialogs >= 1, '客人在進行中的房間重整前，瀏覽器有跳出確認框');
+  await seatBack('客人重整（網址帶房號）後自動回到原來的座位，名單沒有多出新座位');
+
+  // 關掉分頁、重新打開不帶房號的網址：開局畫面提示「回到房間」，按下去回到原來的座位
+  await guest.goto(webOrigin + '/');
+  await guest.waitForSelector('.host-resume', { timeout: 15_000 });
+  check(
+    (await guest.textContent('.host-resume h2')).includes(code) &&
+      (await guest.getByRole('button', { name: '回到房間' }).count()) === 1,
+    `客人重新打開網頁後，開局畫面提示回到房間 ${code}`,
+  );
+  await shot(guest, '4g-guest-reloaded');
+  await guest.getByRole('button', { name: '回到房間' }).click();
+  await seatBack('客人按「回到房間」後回到同一局原來的座位');
+  await shot(guest, '4h-guest-rejoined');
 
   // 房主離開：房間關閉，客人看到連線中斷
   await host.getByRole('button', { name: '離開' }).click();
@@ -254,6 +296,10 @@ try {
   await guest.getByRole('button', { name: '回開局畫面' }).click();
   await guest.waitForSelector('.setup-actions', { timeout: 5000 });
   check(true, '客人可以回開局畫面');
+  check(
+    (await guest.locator('.host-resume').count()) === 0,
+    '房間關閉、客人離開後，開局畫面不再提示回到房間',
+  );
 
   // 找不到房號
   await guest.getByRole('radio', { name: /線上對戰/ }).check();

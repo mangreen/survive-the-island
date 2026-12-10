@@ -117,6 +117,12 @@ export const zhTW = {
       resume: '接回房間',
       discard: '放棄這間房間',
     },
+    guestResume: {
+      title: (code: string) => `你加入的線上房間 ${code} 還沒結束`,
+      help: '剛才誤按上一頁、關掉或重新整理了頁面？按「回到房間」就能回到原來的座位。',
+      resume: '回到房間',
+      discard: '不回去了',
+    },
     offlineReady: '遊戲檔案已存在這台裝置，斷網也能玩。',
     updateReady: '有新版本。更新後頁面會重新整理；如果規則有改，上一局可能接不回來。',
     updateNow: '更新',
@@ -184,6 +190,15 @@ export const zhTW = {
       gone: '這間房間已經關閉了（離開超過約 2 分鐘，或中繼伺服器重新啟動），這一局無法接回。',
       broken: '存檔和目前版本不合，這一局無法接回。',
     },
+    rejoin: {
+      heading: '回到房間',
+      connecting: (code: string) => `正在回到房間 ${code}…`,
+      hostAway: '房主暫時離開了，等他回來…',
+      retry: '再試一次',
+      back: '回開局畫面',
+      gone: '這間房間已經關閉了（房主離開了，或中繼伺服器重新啟動），回不去了。',
+      denied: '座位已經不能接回了（房間版本不同，或座位換人了）。',
+    },
     join: {
       heading: '加入連線房間',
       code: '房號',
@@ -196,6 +211,8 @@ export const zhTW = {
       leave: '離開房間',
     },
     game: {
+      roomCode: (code: string) => `房號 ${code}`,
+      roomCodeHelp: '不小心離開了？到開局畫面按「回到房間」就能回來。',
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',
       reconnecting: '你的連線中斷了，正在重新連線…',

@@ -70,7 +70,15 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   };
 }
 
-function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
+function PlayerList({
+  view,
+  name,
+  roomCode,
+}: {
+  view: PlayerView;
+  name: NameOf;
+  roomCode?: string | undefined;
+}) {
   const text = t.game;
   const acting = playerToAct(view);
   return (
@@ -96,6 +104,12 @@ function PlayerList({ view, name }: { view: PlayerView; name: NameOf }) {
           </li>
         );
       })}
+      {roomCode && (
+        <li className="room-note">
+          <strong>{t.online.game.roomCode(roomCode)}</strong>
+          <span>{t.online.game.roomCodeHelp}</span>
+        </li>
+      )}
     </ul>
   );
 }
@@ -109,9 +123,18 @@ interface Props {
   readonly online?: boolean;
   /** 連線房間的名單（座位順序）：有名字的是真人，沒有名字（null）的是電腦；還沒收到名單時叫「玩家」 */
   readonly roster?: readonly (string | null)[];
+  /** 連線房間的房號：顯示在玩家欄，斷線的人憑它（與裝置上的憑證）回到房間 */
+  readonly roomCode?: string;
 }
 
-export function GameScreen({ session, onLeave, onRestart, online = false, roster = [] }: Props) {
+export function GameScreen({
+  session,
+  onLeave,
+  onRestart,
+  online = false,
+  roster = [],
+  roomCode,
+}: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
     session.subscribe,
@@ -543,7 +566,7 @@ export function GameScreen({ session, onLeave, onRestart, online = false, roster
         </section>
       )}
 
-      <PlayerList view={view} name={name} />
+      <PlayerList view={view} name={name} roomCode={roomCode} />
 
       <nav className="controls">
         {!online && (

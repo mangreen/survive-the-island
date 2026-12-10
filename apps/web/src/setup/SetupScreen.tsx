@@ -34,6 +34,10 @@ interface Props {
   readonly hostRoom: string | null;
   readonly onResumeHost: () => void;
   readonly onDiscardHost: () => void;
+  /** 加入過、還能回去的線上房間的房號（房客誤離頁面後用）；沒有就是 null */
+  readonly guestRoom: string | null;
+  readonly onRejoin: () => void;
+  readonly onDiscardGuest: () => void;
   /** 連線遊玩；這個版本沒有中繼伺服器可連時是 null */
   readonly online: { readonly host: () => void; readonly join: () => void } | null;
 }
@@ -80,6 +84,21 @@ export function SetupScreen(props: Props) {
               </button>
               <button type="button" onClick={props.onDiscardHost}>
                 {text.hostResume.discard}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {props.guestRoom && (
+          <section className="host-resume" aria-label={text.guestResume.title(props.guestRoom)}>
+            <h2>{text.guestResume.title(props.guestRoom)}</h2>
+            <p>{text.guestResume.help}</p>
+            <div className="host-resume-actions">
+              <button type="button" className="primary" onClick={props.onRejoin}>
+                {text.guestResume.resume}
+              </button>
+              <button type="button" onClick={props.onDiscardGuest}>
+                {text.guestResume.discard}
               </button>
             </div>
           </section>
