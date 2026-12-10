@@ -74,10 +74,12 @@ function PlayerList({
   view,
   name,
   roomCode,
+  route,
 }: {
   view: PlayerView;
   name: NameOf;
   roomCode?: string | undefined;
+  route?: 'relay' | 'direct' | undefined;
 }) {
   const text = t.game;
   const acting = playerToAct(view);
@@ -108,6 +110,11 @@ function PlayerList({
         <li className="room-note">
           <strong>{t.online.game.roomCode(roomCode)}</strong>
           <span>{t.online.game.roomCodeHelp}</span>
+          {route && (
+            <span className="link-route" data-route={route}>
+              {t.online.game.route[route]}
+            </span>
+          )}
         </li>
       )}
     </ul>
@@ -125,6 +132,8 @@ interface Props {
   readonly roster?: readonly (string | null)[];
   /** 連線房間的房號：顯示在玩家欄，斷線的人憑它（與裝置上的憑證）回到房間 */
   readonly roomCode?: string;
+  /** 客人這條連線現在走中繼還是直連（房主沒有） */
+  readonly route?: 'relay' | 'direct' | undefined;
 }
 
 export function GameScreen({
@@ -134,6 +143,7 @@ export function GameScreen({
   online = false,
   roster = [],
   roomCode,
+  route: linkRoute,
 }: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
@@ -566,7 +576,7 @@ export function GameScreen({
         </section>
       )}
 
-      <PlayerList view={view} name={name} roomCode={roomCode} />
+      <PlayerList view={view} name={name} roomCode={roomCode} route={linkRoute} />
 
       <nav className="controls">
         {!online && (

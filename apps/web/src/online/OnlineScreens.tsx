@@ -12,6 +12,7 @@ import {
   type HostLobby,
   type LobbyState,
 } from '../game/lobby';
+import { createRouteStore, type RouteStore } from './route';
 import { clearGuestSave, writeGuestSave, type GuestSave } from '../game/guestSave';
 import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
 import { limitName, saveNickname } from '../game/profile';
@@ -30,6 +31,8 @@ import {
 
 /** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
 export interface OnlineGame {
+  /** 客人這條連線現在走中繼還是直連（房主自己的那條不顯示） */
+  readonly route?: RouteStore;
   /** 房號：遊戲中顯示在玩家欄，讓斷線的人找得回來 */
   readonly code: string;
   readonly session: Session;
@@ -332,7 +335,8 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
       return setError(text.relayFailed);
     }
     saveNickname(name);
-    const joined = await joinLobby(joinerFor(connection.socket, code), name);
+    const route = createRouteStore();
+    const joined = await joinLobby(joinerFor(connection.socket, code, route), name);
     if (!joined.ok) {
       setPhase('form');
       return setError(reasonText(joined.reason));
@@ -355,9 +359,9 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位
     keeper = keepConnected(joined.guest, {
       timers: browserDeps().timers,
-      connect: () => reconnectOnce(relay, code),
+      connect: () => reconnectOnce(relay, code, route),
     });
-    onJoined({ code, session: ready.session, guest: joined.guest, close: closeAll });
+    onJoined({ route, code, session: ready.session, guest: joined.guest, close: closeAll });
   };
 
   return (
@@ -466,6 +470,7 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
     if (ran.current === attempt) return;
     ran.current = attempt;
     const { timers } = browserDeps();
+    const route = createRouteStore();
     const sleep = (ms: number) => new Promise<void>((done) => timers.set(done, ms));
     void (async () => {
       const startedAt = Date.now();
@@ -473,9 +478,13 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
         const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
         if (!alive.current) return connection.ok ? connection.socket.disconnect() : undefined;
         if (connection.ok) {
-          const joined = await joinLobby(joinerFor(connection.socket, save.code), save.name, {
-            token: save.token,
-          });
+          const joined = await joinLobby(
+            joinerFor(connection.socket, save.code, route),
+            save.name,
+            {
+              token: save.token,
+            },
+          );
           if (!alive.current) {
             if (joined.ok) joined.guest.close();
             else connection.socket.disconnect();
@@ -495,9 +504,10 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
               rememberSeat(joined.guest, relay, save.code, save.name);
               keeper = keepConnected(joined.guest, {
                 timers,
-                connect: () => reconnectOnce(relay, save.code),
+                connect: () => reconnectOnce(relay, save.code, route),
               });
               return joinedRef.current({
+                route,
                 code: save.code,
                 session: ready.session,
                 guest: joined.guest,
@@ -567,10 +577,14 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
 }
 
 /** 重連一次：連中繼、進同一個房間。房間不在了（房主離開或房號失效）就不用再試 */
-async function reconnectOnce(relay: string, code: string): Promise<ReconnectResult> {
+async function reconnectOnce(
+  relay: string,
+  code: string,
+  route: RouteStore,
+): Promise<ReconnectResult> {
   const connection = await connectRelay(relay, { timeoutMs: 10_000 });
   if (!connection.ok) return { kind: 'retry' };
-  const joined = await joinerFor(connection.socket, code)();
+  const joined = await joinerFor(connection.socket, code, route)();
   if (joined.ok) return { kind: 'link', link: joined.link };
   connection.socket.disconnect();
   // 房間不存在（房主走了、房間被關）＝回不去；其他（擁擠、限流、斷了）稍後再試
