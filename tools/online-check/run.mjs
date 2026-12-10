@@ -233,6 +233,29 @@ try {
     `升級成直連後倒數照常往下走，兩邊一致（客人 ${g3}→${g4}、房主 ${h3}→${h4}）`,
   );
   await shot(guest, '4a2-direct');
+  {
+    const note = await guest.locator('.players .room-note').boundingBox();
+    const tile = await guest.locator('.players li').first().boundingBox();
+    check(
+      note !== null && note.height <= 28 && note.height < tile.height,
+      `房號與連線路徑只占一條細列（高 ${note?.height}px，一般玩家格高 ${tile?.height}px）`,
+    );
+    check(
+      (await guest.locator('.players .room-note').textContent()).includes('連線：直連'),
+      '細列上看得到「連線：直連」',
+    );
+    await guest.setViewportSize({ width: 844, height: 390 });
+    await guest.waitForTimeout(500);
+    await shot(guest, '4a3-direct-landscape');
+    const clockBox = await guest.locator('.turn-clock p').first().boundingBox();
+    const panelBox = await guest.locator('.game .actions').boundingBox();
+    check(
+      clockBox !== null && panelBox !== null && clockBox.x + clockBox.width <= panelBox.x + 1,
+      '橫向時倒數不蓋住右側操作面板',
+    );
+    await guest.setViewportSize({ width: 390, height: 844 });
+    await guest.waitForTimeout(500);
+  }
   // 直連之後遊戲訊息不再經過中繼：等到下一步（時間到由電腦代走）送出完整畫面，中繼轉發的位元組幾乎不增加
   const relayBefore = relay.stats().bytesLastHour;
   let lastSeconds = secondsOf(await clockText(guest));

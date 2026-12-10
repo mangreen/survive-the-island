@@ -107,9 +107,8 @@ function PlayerList({
         );
       })}
       {roomCode && (
-        <li className="room-note">
+        <li className="room-note" title={t.online.game.roomCodeHelp}>
           <strong>{t.online.game.roomCode(roomCode)}</strong>
-          <span>{t.online.game.roomCodeHelp}</span>
           {route && (
             <span className="link-route" data-route={route}>
               {t.online.game.route[route]}
