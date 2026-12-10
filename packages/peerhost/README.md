@@ -11,13 +11,13 @@
 
 ## 適用範圍（先看這個）
 
-| 遊戲類型                              | 能用嗎                         | 用哪一層                                  |
-| ------------------------------------- | ------------------------------ | ----------------------------------------- |
-| 回合制（棋類、桌遊、卡牌）            | ✅ 開箱即用                    | 輪替制套件                                |
-| 有自己協定的遊戲（如 king-of-tokyo）  | ✅                             | 連線層                                    |
-| 同時行動但不即時（同時蓋牌、競標）    | ⚠ 連線層可用；套件要小幅擴充   | 規劃中（peerhost ADR-0002）                        |
-| 競速（瑪利歐賽車類）                | ❌ 現在不適合                  | 要 WebRTC 不可靠傳送＋Tick 套件的客人權威模式（ADR-0002 §4.2.1） |
-| 動作、射擊、即時戰略、格鬥            | ❌ 現在不適合                  | 要另加 Tick／鎖步套件（peerhost 的 ADR-0002 有規劃）  |
+| 遊戲類型                             | 能用嗎                       | 用哪一層                                                         |
+| ------------------------------------ | ---------------------------- | ---------------------------------------------------------------- |
+| 回合制（棋類、桌遊、卡牌）           | ✅ 開箱即用                  | 輪替制套件                                                       |
+| 有自己協定的遊戲（如 king-of-tokyo） | ✅                           | 連線層                                                           |
+| 同時行動但不即時（同時蓋牌、競標）   | ⚠ 連線層可用；套件要小幅擴充 | 規劃中（peerhost ADR-0002）                                      |
+| 競速（瑪利歐賽車類）                 | ❌ 現在不適合                | 要 WebRTC 不可靠傳送＋Tick 套件的客人權威模式（ADR-0002 §4.2.1） |
+| 動作、射擊、即時戰略、格鬥           | ❌ 現在不適合                | 要另加 Tick／鎖步套件（peerhost 的 ADR-0002 有規劃）             |
 
 為什麼即時遊戲不行：輪替制套件假設「同一時間只有一位行動者、動作一個一個送出並等房主回覆、每步廣播一次」；
 而且目前的連線只有「可靠、依序」的 JSON（沒有不可靠傳送、沒有時鐘同步）。細節與路線圖見 [peerhost 的 ADR-0002](https://github.com/mangreen/peerhost/blob/main/docs/adr/0002-other-genres.md)。
@@ -133,7 +133,13 @@ const result = await me.submit({ type: 'add', n: 2 }); // 房主回覆後完成�
 **第 4 步：換成真的網路。** `loopbackPair` 換成能連到對方的 `Link`。本專案用 `apps/relay`（socket.io 中繼，只轉送訊息）：
 
 ```ts
-import { joinRelayRoom, openRelayRoom, type FromHub, type KitToGuest, type ToHub } from '@sti/peerhost';
+import {
+  joinRelayRoom,
+  openRelayRoom,
+  type FromHub,
+  type KitToGuest,
+  type ToHub,
+} from '@sti/peerhost';
 
 type FromHost = FromHub<KitToGuest<View, Event>>;
 
@@ -197,7 +203,10 @@ const host = createHost({
 
 ```ts
 const host = createHost({
-  game, setup, timers, newToken,
+  game,
+  setup,
+  timers,
+  newToken,
   profile: (meta, taken) => uniqueName(cleanName(meta?.name) ?? '玩家', taken),
 });
 const guest = createGuest(link, { meta: { name: '小明' } });
@@ -234,8 +243,14 @@ const host = createHost({ game, setup, timers, newToken, onChange: () => save(ho
 
 // 重整後：把存下來的日誌與憑證交回去
 const snap = load();
-const host = createHost({ game, setup, timers, newToken, history: snap.history,
-  restore: { tokens: snap.tokens, profiles: snap.profiles, auto: snap.auto } });
+const host = createHost({
+  game,
+  setup,
+  timers,
+  newToken,
+  history: snap.history,
+  restore: { tokens: snap.tokens, profiles: snap.profiles, auto: snap.auto },
+});
 ```
 
 - 遊戲要實作 `GameInstance.history()`（所有動作的日誌，用它重建要得到同一個局面）；沒實作時 `snapshot()` 是 `null`。
@@ -243,6 +258,16 @@ const host = createHost({ game, setup, timers, newToken, history: snap.history,
 - 代打中的座位繼續代打，回來才還給他；每步限時從第一位真人回來開始重新計時。
 - **快照含座位憑證與（遊戲日誌裡的）隱藏資訊，只能存在房主自己的裝置**，不要上傳。
 - 這一層只管房主端；客人怎麼找到重新上線的房主（中繼的房主憑證）是另一件事，見中繼的說明。
+
+## 背景升級成 WebRTC 直連
+
+`upgradeLink(base, { role, rtc, timers })` 把一條可靠連線（通常是經過中繼的 WebSocket）包起來：兩端都有 `rtc` 時，在背景用同一條連線交換信令、打通資料通道，然後**各個方向分別切換**，切換前後的訊息不丟、不重、不亂序（做法與失敗處理見 peerhost ADR-0004 §6）。回傳的連線多兩個方法：`route()`（`'relay'`／`'direct'`）與 `onRoute(handler)`，介面可以據此顯示「直連／中繼」。
+
+- 提出方（建議客人）用 `role: 'offer'`，回應方（建議房主）用 `'answer'`；任何一端沒有 `rtc`（瀏覽器不支援、使用者關掉）就維持原樣。
+- `rtc` 是你把 `RTCPeerConnection` 包成 `RtcPeer` 的工廠；peerhost 本身不依賴 WebRTC 型別。STUN／TURN 設定在你的工廠裡，peerhost 不內建任何伺服器位址。
+- 還沒切換就失敗（打不通、逾時）：默默留在原本的連線。**切換之後**才失敗：整條連線當作中斷，走一般的斷線重連。
+- 測試用 `simulatedRtc({ timers, now })`：在虛擬時鐘下重現協商、打通、延遲、斷線，不碰真的網路。
+- 直連沒有中繼的 ping/pong：要偵測「無聲斷掉」請開 `heartbeat`。
 
 ## 規則（遊戲作者要知道）
 
