@@ -395,6 +395,8 @@ export async function resumeHostGame(
 export async function joinLobby(
   join: JoinRoom,
   name: string,
+  /** `token`：回到房間時帶上次的座位憑證，接回原來的座位 */
+  options: { readonly token?: string } = {},
 ): Promise<
   | {
       readonly ok: true;
@@ -408,6 +410,7 @@ export async function joinLobby(
   const meta = profileMeta(name);
   const guest = createGuest<Action, SeatState, GameEvent, string>(joined.link, {
     ...(meta ? { meta } : {}),
+    ...(options.token === undefined ? {} : { token: options.token }),
     // 入座之後斷線不算結束：畫面會自動重連，用同一張憑證接回座位
     resumable: true,
   });

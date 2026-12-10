@@ -12,6 +12,7 @@ import {
   type HostLobby,
   type LobbyState,
 } from '../game/lobby';
+import { clearGuestSave, writeGuestSave, type GuestSave } from '../game/guestSave';
 import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
 import { limitName, saveNickname } from '../game/profile';
 import { keepConnected, type ReconnectResult } from '../game/reconnect';
@@ -29,6 +30,8 @@ import {
 
 /** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
 export interface OnlineGame {
+  /** 房號：遊戲中顯示在玩家欄，讓斷線的人找得回來 */
+  readonly code: string;
   readonly session: Session;
   /** 這一端的連線（名單與斷線都從這裡看） */
   readonly guest: OnlineGuest;
@@ -115,6 +118,7 @@ export function HostLobbyScreen({
       if (!game) return;
       handedOver.current = true;
       onStarted({
+        code: lobby.code,
         session: game.session,
         guest: game.guest,
         host: game.host,
@@ -241,6 +245,7 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       const { game } = result;
       if (!alive.current) return game.close();
       resumed.current({
+        code: save.code,
         session: game.session,
         guest: game.guest,
         host: game.host,
@@ -336,6 +341,7 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     const closeAll = () => {
       keeper?.stop();
       joined.guest.close();
+      clearGuestSave(undefined, code); // 自己選擇離開：不用再提示回到房間
     };
     pending.current = { close: closeAll };
     setPhase('waiting');
@@ -346,12 +352,13 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
       return setError(reasonText(ready.reason));
     }
     handedOver.current = true;
+    rememberSeat(joined.guest, relay, code, name);
     // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位
     keeper = keepConnected(joined.guest, {
       timers: browserDeps().timers,
       connect: () => reconnectOnce(relay, code),
     });
-    onJoined({ session: ready.session, guest: joined.guest, close: closeAll });
+    onJoined({ code, session: ready.session, guest: joined.guest, close: closeAll });
   };
 
   return (
@@ -404,6 +411,161 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
         )}
         <button type="button" onClick={onBack}>
           {phase === 'waiting' ? text.join.leave : text.back}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+/** 入座後把座位憑證記在這台裝置：誤按上一頁或關掉分頁之後，開局畫面能「回到房間」 */
+function rememberSeat(guest: OnlineGuest, relay: string, code: string, name: string): void {
+  const { token } = guest.getState();
+  if (token) writeGuestSave({ code, name, token }, relay);
+}
+
+/** 房主離開（房主重整中）時，每隔多久再試一次、最多等多久；暫訂，接近房主的保留時間（約 2 分鐘）再多一點 */
+const REJOIN_RETRY_MS = 3000;
+const REJOIN_WAIT_MS = 3 * 60 * 1000;
+
+interface RejoinProps {
+  readonly relay: string;
+  readonly save: GuestSave;
+  readonly onJoined: (game: OnlineGame) => void;
+  /** 回不去（或玩家放棄）：存檔已經清掉，回開局畫面 */
+  readonly onBack: () => void;
+}
+
+/** 房客誤離頁面後回到房間：連中繼、用原來的座位憑證進同一個房間，畫面自動重連 */
+export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
+  const text = t.online;
+  const [failure, setFailure] = useState<'relay' | 'gone' | 'denied' | null>(null);
+  const [hostAway, setHostAway] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // 同 ResumeHostScreen：StrictMode 會把效果跑兩次，用 ref 判斷畫面還在不在、同一次嘗試只跑一遍
+  const alive = useRef(true);
+  const ran = useRef(-1);
+  const joinedRef = useRef(onJoined);
+  const closer = useRef<{ close: () => void } | null>(null);
+  const handedOver = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    joinedRef.current = onJoined;
+    return () => {
+      alive.current = false;
+    };
+  }, [onJoined]);
+  // 離開畫面時收掉進行到一半的連線
+  useEffect(
+    () => () => {
+      if (!handedOver.current) closer.current?.close();
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (ran.current === attempt) return;
+    ran.current = attempt;
+    const { timers } = browserDeps();
+    const sleep = (ms: number) => new Promise<void>((done) => timers.set(done, ms));
+    void (async () => {
+      const startedAt = Date.now();
+      while (alive.current) {
+        const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
+        if (!alive.current) return connection.ok ? connection.socket.disconnect() : undefined;
+        if (connection.ok) {
+          const joined = await joinLobby(joinerFor(connection.socket, save.code), save.name, {
+            token: save.token,
+          });
+          if (!alive.current) {
+            if (joined.ok) joined.guest.close();
+            else connection.socket.disconnect();
+            return;
+          }
+          if (joined.ok) {
+            let keeper: { stop(): void } | null = null;
+            const closeAll = () => {
+              keeper?.stop();
+              joined.guest.close();
+              clearGuestSave(undefined, save.code);
+            };
+            closer.current = { close: closeAll };
+            const ready = await joined.ready;
+            if (!alive.current) return closeAll();
+            if (ready.ok) {
+              handedOver.current = true;
+              rememberSeat(joined.guest, relay, save.code, save.name);
+              keeper = keepConnected(joined.guest, {
+                timers,
+                connect: () => reconnectOnce(relay, save.code),
+              });
+              return joinedRef.current({
+                code: save.code,
+                session: ready.session,
+                guest: joined.guest,
+                close: closeAll,
+              });
+            }
+            closer.current = null;
+            joined.guest.close();
+            if (ready.reason === 'denied') {
+              clearGuestSave(undefined, save.code);
+              return setFailure('denied');
+            }
+          } else {
+            connection.socket.disconnect();
+            // 房間不在了：回不去，存檔清掉。房主重整中（host-away）或其他暫時的狀況：稍後再試
+            if (joined.reason === 'no-room') {
+              clearGuestSave(undefined, save.code);
+              return setFailure('gone');
+            }
+            if (joined.reason === 'forbidden' || joined.reason === 'bad-request') {
+              clearGuestSave(undefined, save.code);
+              return setFailure('gone');
+            }
+            setHostAway(joined.reason === 'host-away');
+          }
+        }
+        if (Date.now() - startedAt > REJOIN_WAIT_MS) return setFailure('relay');
+        await sleep(REJOIN_RETRY_MS);
+      }
+    })();
+  }, [relay, save, attempt]);
+
+  const giveUp = () => {
+    clearGuestSave(undefined, save.code);
+    onBack();
+  };
+  return (
+    <main className="setup">
+      <div className="setup-body">
+        <h1>{text.rejoin.heading}</h1>
+        {failure === null ? (
+          <>
+            <p role="status">{text.rejoin.connecting(save.code)}</p>
+            {hostAway && <p role="status">{text.rejoin.hostAway}</p>}
+            {slow && <p role="status">{text.relaySlow}</p>}
+          </>
+        ) : (
+          <p role="alert">{failure === 'relay' ? text.relayFailed : text.rejoin[failure]}</p>
+        )}
+      </div>
+      <footer className="setup-actions">
+        {failure === 'relay' && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setFailure(null);
+              setSlow(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {text.rejoin.retry}
+          </button>
+        )}
+        <button type="button" onClick={failure === 'relay' || failure === null ? giveUp : onBack}>
+          {failure === null || failure === 'relay' ? text.join.leave : text.rejoin.back}
         </button>
       </footer>
     </main>
