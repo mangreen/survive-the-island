@@ -26,6 +26,8 @@ export interface HostSnapshot<Action> {
   readonly profiles: readonly unknown[];
   /** 目前由電腦代打的座位 */
   readonly auto: readonly number[];
+  /** 這一局已經打完（打完的局不用接回） */
+  readonly over: boolean;
 }
 
 /** 還原用的部分（動作日誌另外用 `history` 傳） */
@@ -368,6 +370,7 @@ export function createHost<Setup, Action, View, Event>(
         tokens: [...hub.tokens()].map(([id, token]) => [id as number, token] as const),
         profiles: instance.seats.map((_, i) => profiles[i] ?? null),
         auto: instance.seats.flatMap((_, i) => (instance.autoplay?.(i) ? [i] : [])),
+        over: instance.actor() === null,
       };
     },
     close() {

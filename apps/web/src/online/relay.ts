@@ -2,6 +2,7 @@
 import {
   joinRelayRoom,
   openRelayRoom,
+  resumeRelayRoom,
   type FromHub,
   type KitToGuest,
   type SocketLike,
@@ -10,7 +11,7 @@ import {
 import type { SeatState } from '@sti/room';
 import type { GameEvent } from '@sti/rules';
 import { io } from 'socket.io-client';
-import type { JoinRoom, OpenRoom } from '../game/lobby';
+import type { JoinRoom, OpenRoom, ResumeRoom } from '../game/lobby';
 
 export interface RelayEnv {
   readonly VITE_RELAY_URL?: string | undefined;
@@ -70,8 +71,18 @@ export const RELAY_GAME = 'survive-the-island';
 
 export const openerFor =
   (socket: SocketLike): OpenRoom =>
+  (onPeer, options) =>
+    openRelayRoom<ToHub, FromHost>(
+      socket,
+      { game: RELAY_GAME, ...(options?.hostKey ? { hostKey: options.hostKey } : {}) },
+      onPeer,
+    );
+
+/** 房主頁面重整後接回自己的房間（用房號與只存在房主裝置的金鑰） */
+export const resumerFor =
+  (socket: SocketLike, code: string, hostKey: string): ResumeRoom =>
   (onPeer) =>
-    openRelayRoom<ToHub, FromHost>(socket, { game: RELAY_GAME }, onPeer);
+    resumeRelayRoom<ToHub, FromHost>(socket, { code, hostKey }, onPeer);
 
 export const joinerFor =
   (socket: SocketLike, code: string): JoinRoom =>

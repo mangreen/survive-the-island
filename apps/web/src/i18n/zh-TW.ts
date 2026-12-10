@@ -111,6 +111,12 @@ export const zhTW = {
     noSaveHelp: '你是真人玩家，其他座位由電腦操作。這個瀏覽器不能存檔，離開後進度會消失。',
     brokenSave: '上一局的存檔和目前版本不合，沒辦法接續。開新局會換成新的存檔。',
     resume: '繼續上一局',
+    hostResume: {
+      title: (code: string) => `你的線上房間 ${code} 還沒結束`,
+      help: '剛才重新整理或關掉了頁面？約 2 分鐘內可以接回自己開的房間，朋友會自動重連回來。',
+      resume: '接回房間',
+      discard: '放棄這間房間',
+    },
     offlineReady: '遊戲檔案已存在這台裝置，斷網也能玩。',
     updateReady: '有新版本。更新後頁面會重新整理；如果規則有改，上一局可能接不回來。',
     updateNow: '更新',
@@ -169,6 +175,14 @@ export const zhTW = {
       start: '開始遊戲',
       starting: '開局中…',
       cancel: '取消房間',
+    },
+    resume: {
+      heading: '接回房間',
+      connecting: (code: string) => `正在接回房間 ${code}…`,
+      retry: '再試一次',
+      back: '回開局畫面',
+      gone: '這間房間已經關閉了（離開超過約 2 分鐘，或中繼伺服器重新啟動），這一局無法接回。',
+      broken: '存檔和目前版本不合，這一局無法接回。',
     },
     join: {
       heading: '加入連線房間',
