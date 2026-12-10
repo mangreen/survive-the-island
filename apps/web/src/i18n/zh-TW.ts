@@ -119,7 +119,7 @@ export const zhTW = {
     },
     guestResume: {
       title: (code: string) => `你加入的線上房間 ${code} 還沒結束`,
-      help: '剛才誤按上一頁、關掉或重新整理了頁面？按「回到房間」就能回到原來的座位。',
+      help: '剛才誤按上一頁、離開、關掉或重新整理了頁面？按「回到房間」就能回到原來的座位。',
       resume: '回到房間',
       discard: '不回去了',
     },
@@ -212,6 +212,8 @@ export const zhTW = {
     },
     game: {
       roomCode: (code: string) => `房號 ${code}`,
+      leaveGuestConfirm: '確定要離開嗎？之後可以在開局畫面按「回到房間」回來。',
+      leaveHostConfirm: '你是房主，離開會讓所有人的連線中斷。確定要離開嗎？',
       roomCodeHelp: '不小心離開了？到開局畫面按「回到房間」就能回來。',
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',

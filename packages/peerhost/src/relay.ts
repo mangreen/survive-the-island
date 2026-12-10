@@ -98,6 +98,15 @@ export function resumeRelayRoom<In, Out>(
   return hostRoom(socket, RELAY_EVENTS.hostResume, options, onPeer);
 }
 
+/** 房主明確離開時，等中繼收到「關房」後斷線的最長時間 */
+const HOST_CLOSE_FALLBACK_MS = 2000;
+
+/** 這個套件不依賴瀏覽器或 Node 的型別，計時器從全域取 */
+interface Timers {
+  setTimeout(run: () => void, ms: number): unknown;
+  clearTimeout(id: unknown): void;
+}
+
 function hostRoom<In, Out>(
   socket: SocketLike,
   event: string,
@@ -159,10 +168,16 @@ function hostRoom<In, Out>(
               ok: true,
               room: {
                 code: ack.code,
-                // 明確離開：先告訴中繼馬上關房（不是重整），再斷線
+                // 明確離開：告訴中繼馬上關房（不是重整）。斷線交給中繼收到後去做，
+                // 這樣關房訊息一定先到；如果中繼一直沒動作（舊版、網路不通），2 秒後自己斷線
                 close: () => {
                   socket.emit(RELAY_EVENTS.hostClose, {});
-                  socket.disconnect();
+                  const timers = globalThis as unknown as Timers;
+                  const fallback = timers.setTimeout(
+                    () => socket.disconnect(),
+                    HOST_CLOSE_FALLBACK_MS,
+                  );
+                  socket.on('disconnect', (() => timers.clearTimeout(fallback)) as never);
                 },
               },
             }

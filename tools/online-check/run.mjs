@@ -93,16 +93,25 @@ const open = async (name, size = { width: 1366, height: 768 }) => {
   page.on('pageerror', (e) => problems.push(`${name} 頁面錯誤：${e.message}`));
   // 進行中的線上房間重整／關頁前，頁面會跳瀏覽器的確認框；這裡記下來並放行
   page.leaveDialogs = 0;
+  page.confirms = 0;
+  page.dismissConfirm = false;
   page.on('dialog', (dialog) => {
     if (dialog.type() === 'beforeunload') page.leaveDialogs++;
+    if (dialog.type() === 'confirm' && page.dismissConfirm) {
+      page.confirms++;
+      void dialog.dismiss();
+      return;
+    }
     void dialog.accept();
   });
   return page;
 };
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) });
 
+let host;
+let guest;
 try {
-  const host = await open('房主');
+  host = await open('房主');
   await host.goto(webOrigin);
   check(
     (await host.getByRole('radio', { name: /離線單機/ }).isChecked()) &&
@@ -162,7 +171,7 @@ try {
   check(link === `${webOrigin}/?room=${code}`, '分享連結格式正確');
   await shot(host, '1-host-lobby');
 
-  const guest = await open('客人', { width: 390, height: 844 });
+  guest = await open('客人', { width: 390, height: 844 });
   await guest.goto(link);
   check((await guest.inputValue('.room-code-input input')) === code, '分享連結自動帶入房號');
   await guest.fill('.room-nickname input', '小華');
@@ -287,11 +296,41 @@ try {
   await seatBack('客人按「回到房間」後回到同一局原來的座位');
   await shot(guest, '4h-guest-rejoined');
 
+  // 客人按「離開」（可能是誤觸）：開局畫面仍有「回到房間」，回得去原座位；房主端看到他離線
+  guest.dismissConfirm = true;
+  await guest.getByRole('button', { name: '離開' }).click();
+  await guest.waitForTimeout(500);
+  guest.dismissConfirm = false;
+  check(
+    guest.confirms === 1 && (await guest.locator('main.game').count()) === 1,
+    '客人按「離開」會先確認，取消後仍在遊戲裡',
+  );
+  await guest.getByRole('button', { name: '離開' }).click();
+  await guest.waitForSelector('.host-resume', { timeout: 15_000 });
+  check(
+    (await guest.textContent('.host-resume h2')).includes(code),
+    '客人按「離開」後，開局畫面仍提示回到房間',
+  );
+  await host.waitForSelector('text=等他回來', { timeout: 20_000 });
+  await guest.getByRole('button', { name: '回到房間' }).click();
+  await seatBack('客人按「離開」後再按「回到房間」，回到原來的座位');
+  // 房主按「離開」會先確認（避免誤觸）：取消就留在遊戲裡
+  host.dismissConfirm = true;
+  await host.getByRole('button', { name: '離開' }).click();
+  await host.waitForTimeout(500);
+  host.dismissConfirm = false;
+  check(
+    host.confirms === 1 && (await host.locator('main.game').count()) === 1,
+    '房主按「離開」會先確認，取消後仍在遊戲裡',
+  );
+
   // 房主離開：房間關閉，客人看到連線中斷
   await host.getByRole('button', { name: '離開' }).click();
   // 房間已經關了：重連會被告知房間不在，最後蓋上「無法繼續」的說明
+  const hostLeftAt = Date.now();
   await guest.waitForSelector('text=這一局無法繼續', { timeout: 30_000 });
-  check(true, '房主離開後客人看到連線中斷的說明');
+  const lostAfter = Math.round((Date.now() - hostLeftAt) / 1000);
+  check(true, `房主離開後客人看到連線中斷的說明（約 ${lostAfter} 秒）`);
   await shot(guest, '5-guest-lost');
   await guest.getByRole('button', { name: '回開局畫面' }).click();
   await guest.waitForSelector('.setup-actions', { timeout: 5000 });
@@ -310,6 +349,13 @@ try {
   check(true, '房號不存在時顯示說明');
 } catch (error) {
   problems.push(`流程中斷：${error.message}`);
+  say(`中繼狀態：${JSON.stringify(relay.stats())}`);
+  for (const [name, page] of [
+    ['host', host],
+    ['guest', guest],
+  ]) {
+    if (page) await shot(page, `x-fail-${name}`).catch(() => undefined);
+  }
 } finally {
   await browser.close();
   server.closeAllConnections();
