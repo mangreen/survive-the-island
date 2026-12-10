@@ -15,6 +15,19 @@ export {
   type SimulatedOptions,
 } from './simulated';
 
+// 背景升級成 WebRTC 直連（標記法無縫切換；RTCPeerConnection 由呼叫端包成 RtcPeer 傳入）
+export {
+  DEFAULT_UPGRADE_TIMEOUT_MS,
+  upgradeLink,
+  type DirectChannel,
+  type RtcFactory,
+  type RtcPeer,
+  type Route,
+  type UpgradedLink,
+  type UpgradeOptions,
+} from './upgrade';
+export { simulatedRtc, type SimulatedRtc, type SimulatedRtcOptions } from './simulated-rtc';
+
 // 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
 export {
   joinRelayRoom,
