@@ -2,12 +2,14 @@ import { useRef, useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
 import { openSolo, startSolo, type SoloGame } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
+import { clearHostSave, loadHostSave, type HostSave } from './game/hostSave';
 import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
 import { offlineStore } from './offline';
 import {
   HostLobbyScreen,
   JoinScreen,
+  ResumeHostScreen,
   useConnectionLost,
   useRoster,
   type OnlineGame,
@@ -31,6 +33,8 @@ type Screen =
       shuffle: boolean;
       name: string;
     }
+  /** 房主重整頁面後接回自己的房間 */
+  | { kind: 'online-resume'; save: HostSave }
   | { kind: 'online-join'; code: string }
   /** 連線的一局：離開時要收掉房間或連線 */
   | { kind: 'online-game'; game: OnlineGame }
@@ -79,6 +83,7 @@ export function App() {
   }));
   // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
   const [saved, setSaved] = useState(loadSave);
+  const [hostSave, setHostSave] = useState(() => loadHostSave());
   const offline = useSyncExternalStore(offlineStore.subscribe, offlineStore.get);
   const relay = currentRelayUrl();
   // 開局要等房間的 Worker 回應（通常不到一眨眼）；這段時間再按一次開始不要開兩局
@@ -86,6 +91,7 @@ export function App() {
   const back = () => {
     if (screen.kind === 'game') screen.dispose();
     setSaved(loadSave());
+    setHostSave(loadHostSave());
     setScreen({ kind: 'setup' });
     // 分享連結帶的房號用過就拿掉，重新整理才不會又跳進加入畫面
     if (location.search) history.replaceState(null, '', location.pathname);
@@ -121,6 +127,16 @@ export function App() {
         shuffle={screen.shuffle}
         name={screen.name}
         onStarted={(game) => setScreen({ kind: 'online-game', game })}
+        onBack={back}
+      />
+    );
+  }
+  if (screen.kind === 'online-resume' && relay) {
+    return (
+      <ResumeHostScreen
+        relay={relay}
+        save={screen.save}
+        onResumed={(game) => setScreen({ kind: 'online-game', game })}
         onBack={back}
       />
     );
@@ -183,6 +199,12 @@ export function App() {
           0,
         )
       }
+      hostRoom={relay && hostSave?.relay === relay ? hostSave.code : null}
+      onResumeHost={() => hostSave && setScreen({ kind: 'online-resume', save: hostSave })}
+      onDiscardHost={() => {
+        clearHostSave();
+        setHostSave(null);
+      }}
       onPrototype={() => setScreen({ kind: 'prototype' })}
       online={
         relay

@@ -219,6 +219,32 @@ try {
   );
   await shot(guest, '4c-guest-back');
 
+  // 房主重新整理頁面：開局畫面提示「接回房間」，按下去回到同一局同一房號，客人自動重連接回座位
+  const hostSeatBefore = (await text(host)).includes('小華');
+  await host.reload();
+  await host.waitForSelector('.host-resume', { timeout: 15_000 });
+  check(
+    (await host.textContent('.host-resume h2')).includes(code),
+    `房主重整後，開局畫面提示接回房間 ${code}`,
+  );
+  await shot(host, '4d-host-reloaded');
+  await guest.waitForSelector('text=正在重新連線', { timeout: 30_000 });
+  await host.getByRole('button', { name: '接回房間' }).click();
+  await host.waitForSelector('main.game', { timeout: 30_000 });
+  check(true, '房主按「接回房間」後回到遊戲畫面');
+  await guest.waitForSelector('text=正在重新連線', { state: 'detached', timeout: 60_000 });
+  await host.waitForSelector('.turn-clock [role=timer]', { timeout: 15_000 });
+  await guest.waitForSelector('.turn-clock [role=timer]', { timeout: 15_000 });
+  check(
+    hostSeatBefore &&
+      (await text(host)).includes('小華') &&
+      (await text(guest)).includes('阿明') &&
+      (await guest.locator('.presence').count()) === 0,
+    '重整後名單還在（阿明、小華）、客人接回座位、倒數重新開始',
+  );
+  await shot(host, '4e-host-resumed');
+  await shot(guest, '4f-guest-after-host-resume');
+
   // 房主離開：房間關閉，客人看到連線中斷
   await host.getByRole('button', { name: '離開' }).click();
   // 房間已經關了：重連會被告知房間不在，最後蓋上「無法繼續」的說明

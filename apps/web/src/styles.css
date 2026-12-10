@@ -1516,3 +1516,27 @@ button:disabled {
   color: #b3261e;
   border-color: #b3261e;
 }
+
+/* 開局畫面上「接回房間」的提示：房主剛才重整或關掉頁面時出現 */
+.host-resume {
+  padding: 10px 12px;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+}
+
+.host-resume h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.host-resume p {
+  margin: 0 0 8px;
+}
+
+.host-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

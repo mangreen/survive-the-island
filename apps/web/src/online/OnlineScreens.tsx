@@ -8,14 +8,24 @@ import {
   browserDeps,
   joinLobby,
   openHostLobby,
+  resumeHostGame,
   type HostLobby,
   type LobbyState,
 } from '../game/lobby';
+import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
 import { limitName, saveNickname } from '../game/profile';
 import { keepConnected, type ReconnectResult } from '../game/reconnect';
 import type { Session } from '../game/session';
 import { t } from '../i18n';
-import { cleanCode, connectRelay, joinerFor, openerFor, ROOM_CODE, shareLink } from './relay';
+import {
+  cleanCode,
+  connectRelay,
+  joinerFor,
+  openerFor,
+  resumerFor,
+  ROOM_CODE,
+  shareLink,
+} from './relay';
 
 /** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
 export interface OnlineGame {
@@ -69,13 +79,11 @@ export function HostLobbyScreen({
       if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
-      const result = await openHostLobby(
-        openerFor(connection.socket),
-        settings,
-        name,
-        undefined,
+      const result = await openHostLobby(openerFor(connection.socket), settings, name, undefined, {
         turnLimitMs,
-      );
+        // 房主重整頁面後能接回：局面存在這台裝置；一局結束或房主離開時清掉
+        persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
+      });
       if (cancelled) {
         if (result.ok) result.lobby.close();
         return;
@@ -176,6 +184,100 @@ export function HostLobbyScreen({
         )}
         <button type="button" onClick={onBack}>
           {text.host.cancel}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+interface ResumeProps {
+  readonly relay: string;
+  readonly save: HostSave;
+  readonly onResumed: (game: OnlineGame) => void;
+  /** 接不回來（或房主放棄）：存檔已經清掉，回開局畫面 */
+  readonly onBack: () => void;
+}
+
+/** 房主重整頁面後接回自己的房間：連中繼、用金鑰接管房間、還原局面，客人會自己重連 */
+export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps) {
+  const text = t.online;
+  const [failure, setFailure] = useState<'relay' | 'gone' | 'broken' | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // 畫面還在不在：離開畫面後才完成的接回要收掉。（開發模式的 StrictMode 會把效果跑兩次，
+  // 所以不能用「效果被清掉」判斷離開，也不能讓同一次嘗試跑兩遍——第二遍會把第一遍剛接回的房間關掉）
+  const alive = useRef(true);
+  const ran = useRef(-1);
+  const resumed = useRef(onResumed);
+  useEffect(() => {
+    alive.current = true;
+    resumed.current = onResumed;
+    return () => {
+      alive.current = false;
+    };
+  }, [onResumed]);
+
+  useEffect(() => {
+    if (ran.current === attempt) return;
+    ran.current = attempt;
+    void (async () => {
+      const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
+      if (!alive.current) return connection.ok ? connection.socket.disconnect() : undefined;
+      if (!connection.ok) return setFailure('relay'); // 網路還沒回來：存檔還在，可以再試
+      const result = await resumeHostGame(
+        resumerFor(connection.socket, save.code, save.hostKey),
+        save,
+        undefined,
+        { persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()) },
+      );
+      if (!result.ok) {
+        connection.socket.disconnect();
+        if (!alive.current) return;
+        // 房間已經不在（超過保留時間、中繼重啟）或存檔不合：回不去了，把存檔清掉
+        if (result.reason === 'closed') return setFailure('relay');
+        clearHostSave();
+        return setFailure(result.reason === 'broken' ? 'broken' : 'gone');
+      }
+      const { game } = result;
+      if (!alive.current) return game.close();
+      resumed.current({
+        session: game.session,
+        guest: game.guest,
+        host: game.host,
+        close: game.close,
+      });
+    })();
+  }, [relay, save, attempt]);
+
+  return (
+    <main className="setup">
+      <div className="setup-body">
+        <h1>{text.resume.heading}</h1>
+        {failure === null ? (
+          <>
+            <p role="status">{text.resume.connecting(save.code)}</p>
+            {slow && <p role="status">{text.relaySlow}</p>}
+          </>
+        ) : (
+          <p role="alert">{failure === 'relay' ? text.relayFailed : text.resume[failure]}</p>
+        )}
+      </div>
+      <footer className="setup-actions">
+        {failure === 'relay' && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setFailure(null);
+              setSlow(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {text.resume.retry}
+          </button>
+        )}
+        <button type="button" onClick={onBack}>
+          {text.resume.back}
         </button>
       </footer>
     </main>
