@@ -1511,6 +1511,13 @@ button:disabled {
   box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
 }
 
+/* 右側有操作面板的版面（寬螢幕、手機橫向）：倒數放在棋盤區的右上角，不蓋住面板（面板寬 280px） */
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {
+  .turn-clock {
+    inset: 8px 288px auto auto;
+  }
+}
+
 .turn-clock p.urgent {
   font-weight: 700;
   color: #b3261e;
@@ -1536,16 +1543,34 @@ button:disabled {
 }
 
 .players li.room-note {
-  border-style: dashed;
-  white-space: normal;
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+  border: 0;
+  font-size: 0.75rem;
 }
 
 .players li.room-note strong {
-  letter-spacing: 0.08em;
+  display: inline;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
 }
 
-.players li.room-note span {
-  font-size: 0.75rem;
+/* 直連用綠色圓點，經中繼用灰色，一眼分得出來 */
+.link-route::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #8a8576;
+}
+
+.link-route[data-route='direct']::before {
+  background: #2f9e5b;
 }
 
 .host-resume-actions {

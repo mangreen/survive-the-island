@@ -72,7 +72,12 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(webPort, '127.0.0.1', done));
 
 const browser = await chromium.launch({
-  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'],
+  args: [
+    '--use-gl=swiftshader',
+    '--enable-unsafe-swiftshader',
+    // 同一台機器的直連要看得到真的區網位址，不要換成 mDNS 的 .local 名稱
+    '--disable-features=WebRtcHideLocalIpsWithMdns',
+  ],
 });
 const problems = [];
 const check = (ok, what) => {
@@ -218,6 +223,59 @@ try {
   );
   await shot(guest, '4a-turn-clock');
 
+  // 背景升級成 WebRTC 直連：客人的連線標示從「經中繼」變成「直連」，倒數與遊戲照常
+  await guest.waitForSelector('.link-route[data-route="direct"]', { timeout: 30_000 });
+  const [g3, h3] = [secondsOf(await clockText(guest)), secondsOf(await clockText(host))];
+  await host.waitForTimeout(2500);
+  const [g4, h4] = [secondsOf(await clockText(guest)), secondsOf(await clockText(host))];
+  check(
+    g4 < g3 && h4 < h3 && Math.abs(g4 - h4) <= 2,
+    `升級成直連後倒數照常往下走，兩邊一致（客人 ${g3}→${g4}、房主 ${h3}→${h4}）`,
+  );
+  await shot(guest, '4a2-direct');
+  {
+    const note = await guest.locator('.players .room-note').boundingBox();
+    const tile = await guest.locator('.players li').first().boundingBox();
+    check(
+      note !== null && note.height <= 28 && note.height < tile.height,
+      `房號與連線路徑只占一條細列（高 ${note?.height}px，一般玩家格高 ${tile?.height}px）`,
+    );
+    check(
+      (await guest.locator('.players .room-note').textContent()).includes('連線：直連'),
+      '細列上看得到「連線：直連」',
+    );
+    await guest.setViewportSize({ width: 844, height: 390 });
+    await guest.waitForTimeout(500);
+    await shot(guest, '4a3-direct-landscape');
+    const clockBox = await guest.locator('.turn-clock p').first().boundingBox();
+    const panelBox = await guest.locator('.game .actions').boundingBox();
+    check(
+      clockBox !== null && panelBox !== null && clockBox.x + clockBox.width <= panelBox.x + 1,
+      '橫向時倒數不蓋住右側操作面板',
+    );
+    await guest.setViewportSize({ width: 390, height: 844 });
+    await guest.waitForTimeout(500);
+  }
+  // 直連之後遊戲訊息不再經過中繼：等到下一步（時間到由電腦代走）送出完整畫面，中繼轉發的位元組幾乎不增加
+  const relayBefore = relay.stats().bytesLastHour;
+  let lastSeconds = secondsOf(await clockText(guest));
+  const stepDeadline = Date.now() + 45_000;
+  let stepped = false;
+  while (Date.now() < stepDeadline) {
+    await guest.waitForTimeout(500);
+    const now = secondsOf(await clockText(guest));
+    if (now > lastSeconds + 3) {
+      stepped = true;
+      break;
+    }
+    lastSeconds = now;
+  }
+  const relayDelta = relay.stats().bytesLastHour - relayBefore;
+  check(
+    stepped && relayDelta < 600,
+    `直連之後新的一步（完整畫面）沒有經過中繼（中繼多轉發 ${relayDelta} 位元組；此前累計 ${relayBefore}）`,
+  );
+
   // 客人斷網：兩邊都看到提示；網路回來後自動接回座位
   await guest.context().setOffline(true);
   await guest.waitForSelector('text=正在重新連線', { timeout: 20_000 });
@@ -233,6 +291,8 @@ try {
     '網路回來後客人自動接回座位，兩邊的提示都消失',
   );
   await shot(guest, '4c-guest-back');
+  await guest.waitForSelector('.link-route[data-route="direct"]', { timeout: 30_000 });
+  check(true, '客人重連之後再次升級成直連');
 
   // 房主重新整理頁面：開局畫面提示「接回房間」，按下去回到同一局同一房號，客人自動重連接回座位
   const hostSeatBefore = (await text(host)).includes('小華');

@@ -3,6 +3,8 @@ import type { GameSettings } from '@sti/rules';
 import { openSolo, startSolo, type SoloGame } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
 import { clearHostSave, loadHostSave, type HostSave } from './game/hostSave';
+import type { Route } from '@sti/peerhost';
+import type { RouteStore } from './online/route';
 import { clearGuestSave, loadGuestSave, type GuestSave } from './game/guestSave';
 import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
@@ -58,10 +60,19 @@ function firstScreen(): Screen {
   return { kind: 'online-join', code };
 }
 
+/** 客人這條連線現在走哪裡；房主自己沒有（undefined） */
+function useRoute(store: RouteStore | undefined): Route | undefined {
+  return useSyncExternalStore(
+    (listener) => store?.subscribe(listener) ?? (() => undefined),
+    () => store?.get(),
+  );
+}
+
 function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
   const lost = useConnectionLost(game.guest);
   const roster = useRoster(game.guest);
   const { session } = game;
+  const route = useRoute(game.route);
   const over = useSyncExternalStore(
     session.subscribe,
     () => session.getSnapshot().view.phase.kind === 'over',
@@ -101,6 +112,7 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         online
         roster={roster}
         roomCode={game.code}
+        route={route}
       />
       <PresenceNotice guest={game.guest} host={game.host} roster={roster} />
       <TurnClock guest={game.guest} roster={roster} />
