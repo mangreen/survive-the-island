@@ -334,7 +334,17 @@ try {
 
   // 房主沒重整、只是中繼連線斷了（手機切去別的 App、網路切換）：自動重連中繼接回同一間房，客人自己回來
   await host.context().setOffline(true);
-  await host.waitForTimeout(6000);
+  await host.waitForSelector('.presence >> text=你的網路連線中斷了', { timeout: 20_000 });
+  check(
+    (await host.locator('.presence').innerText()).includes('你的網路連線中斷了') &&
+      !(await host.locator('.presence').innerText()).includes('斷線了，等他回來'),
+    '房主自己斷線：房主看到「你的網路連線中斷了」，不是說客人斷線',
+  );
+  await shot(host, '4c1-host-own-offline');
+  // 客人這邊：直連靠心跳（20 秒）才發現，之後連得上中繼但房主不在，要說「房主暫時離開了」
+  await guest.waitForSelector('.presence >> text=房主暫時離開了', { timeout: 60_000 });
+  check(true, '客人看到「房主暫時離開了，等他回來」，不是說自己斷線');
+  await shot(guest, '4c1-guest-sees-host-away');
   await host.context().setOffline(false);
   const roomNoteOk = async () => {
     const note = await host.locator('.room-note').innerText();

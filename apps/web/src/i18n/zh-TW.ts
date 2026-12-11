@@ -222,7 +222,10 @@ export const zhTW = {
       roomCodeHelp: '不小心離開了？到開局畫面按「回到房間」就能回來。',
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',
-      reconnecting: '你的連線中斷了，正在重新連線…',
+      // 連線中斷、原因還沒判斷出來時用中性的說法；判斷出來再說清楚是誰斷線
+      reconnecting: '連線中斷了，正在重新連線…',
+      reconnectingNetwork: '你的網路連線中斷了，正在重新連線…',
+      reconnectingHostAway: '房主暫時離開了，等他回來…',
       // 其他玩家離線的提示（房主與所有人都看得到）
       away: (name: string, seconds: number) => `${name} 斷線了，等他回來（還剩 ${seconds} 秒）`,
       expiredGuest: (name: string) => `${name} 還沒回來，房主正在決定怎麼處理他的座位…`,

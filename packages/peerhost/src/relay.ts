@@ -250,6 +250,8 @@ export interface KeepRoomOptions<In, Out> {
   readonly onPeer: (link: PeerLink<In, Out>, peer: number) => void;
   /** 重新連到中繼；連不上回傳 null */
   readonly reconnect: () => Promise<SocketLike | null>;
+  /** 連線狀態變化：斷線（false）、接回（true）；畫面可以據此告訴房主「是你自己斷線了」 */
+  readonly onConnection?: (up: boolean) => void;
   readonly timers?: KeepTimers;
   readonly delays?: readonly number[];
 }
@@ -283,9 +285,13 @@ export function keepRelayRoom<In, Out>(
     }, wait);
   };
 
+  const down = () => {
+    options.onConnection?.(false);
+    schedule();
+  };
   const watch = (target: SocketLike) =>
     target.on('disconnect', (() => {
-      if (current.socket === target) schedule();
+      if (current.socket === target) down();
     }) as never);
 
   async function retry() {
@@ -300,7 +306,7 @@ export function keepRelayRoom<In, Out>(
     let dropped = false;
     next.on('disconnect', (() => {
       dropped = true;
-      if (current.socket === next) schedule();
+      if (current.socket === next) down();
     }) as never);
     const result = await resumeRelayRoom<In, Out>(
       next,
@@ -329,7 +335,8 @@ export function keepRelayRoom<In, Out>(
     }
     current = { socket: next, room: result.room };
     attempt = 0;
-    if (dropped) schedule();
+    if (dropped) down();
+    else options.onConnection?.(true);
   }
 
   watch(socket);

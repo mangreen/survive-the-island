@@ -13,7 +13,13 @@ import {
   type LobbyState,
 } from '../game/lobby';
 import { createPeerRoutes, type PeerRoutes } from './peerRoutes';
-import { createRouteStore, type RouteStore } from './route';
+import {
+  createRouteStore,
+  createValueStore,
+  type LinkCause,
+  type RouteStore,
+  type ValueStore,
+} from './route';
 import { clearGuestSave, writeGuestSave, type GuestSave } from '../game/guestSave';
 import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
 import { limitName, saveNickname } from '../game/profile';
@@ -37,6 +43,10 @@ export interface OnlineGame {
   readonly route?: RouteStore;
   /** 房主：每位客人的連線現在走直連還是中繼 */
   readonly peers?: PeerRoutes;
+  /** 客人：斷線時知道多少原因（房主不在／連不上中繼） */
+  readonly cause?: ValueStore<LinkCause>;
+  /** 房主：自己到中繼的連線是不是斷了（斷了就是房主自己的網路，不是客人） */
+  readonly relayDown?: ValueStore<boolean>;
   /** 房號：遊戲中顯示在玩家欄，讓斷線的人找得回來 */
   readonly code: string;
   readonly session: Session;
@@ -81,6 +91,7 @@ export function HostLobbyScreen({
   // 開局後房間交給 App 管，離開這個畫面時就不要再關掉
   const handedOver = useRef(false);
   const peers = useRef(createPeerRoutes());
+  const relayDown = useRef(createValueStore(false));
 
   useEffect(() => {
     let cancelled = false;
@@ -91,7 +102,7 @@ export function HostLobbyScreen({
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
       const result = await openHostLobby(
-        openerFor(connection.socket, peers.current, reconnectRelay(relay)),
+        openerFor(connection.socket, peers.current, reconnectRelay(relay), relayDown.current),
         settings,
         name,
         undefined,
@@ -133,6 +144,7 @@ export function HostLobbyScreen({
       handedOver.current = true;
       onStarted({
         peers: peers.current,
+        relayDown: relayDown.current,
         code: lobby.code,
         session: game.session,
         guest: game.guest,
@@ -244,8 +256,16 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       if (!alive.current) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setFailure('relay'); // 網路還沒回來：存檔還在，可以再試
       const peers = createPeerRoutes();
+      const relayDown = createValueStore(false);
       const result = await resumeHostGame(
-        resumerFor(connection.socket, save.code, save.hostKey, peers, reconnectRelay(relay)),
+        resumerFor(
+          connection.socket,
+          save.code,
+          save.hostKey,
+          peers,
+          reconnectRelay(relay),
+          relayDown,
+        ),
         save,
         undefined,
         { persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()) },
@@ -262,6 +282,7 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       if (!alive.current) return game.close();
       resumed.current({
         peers,
+        relayDown,
         code: save.code,
         session: game.session,
         guest: game.guest,
@@ -350,6 +371,7 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     }
     saveNickname(name);
     const route = createRouteStore();
+    const cause = createValueStore<LinkCause>('unknown');
     const joined = await joinLobby(joinerFor(connection.socket, code, route), name);
     if (!joined.ok) {
       setPhase('form');
@@ -373,9 +395,9 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
     // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位
     keeper = keepConnected(joined.guest, {
       timers: browserDeps().timers,
-      connect: () => reconnectOnce(relay, code, route),
+      connect: () => reconnectOnce(relay, code, route, cause),
     });
-    onJoined({ route, code, session: ready.session, guest: joined.guest, close: closeAll });
+    onJoined({ route, cause, code, session: ready.session, guest: joined.guest, close: closeAll });
   };
 
   return (
@@ -485,6 +507,7 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
     ran.current = attempt;
     const { timers } = browserDeps();
     const route = createRouteStore();
+    const cause = createValueStore<LinkCause>('unknown');
     const sleep = (ms: number) => new Promise<void>((done) => timers.set(done, ms));
     void (async () => {
       const startedAt = Date.now();
@@ -518,10 +541,11 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
               rememberSeat(joined.guest, relay, save.code, save.name);
               keeper = keepConnected(joined.guest, {
                 timers,
-                connect: () => reconnectOnce(relay, save.code, route),
+                connect: () => reconnectOnce(relay, save.code, route, cause),
               });
               return joinedRef.current({
                 route,
+                cause,
                 code: save.code,
                 session: ready.session,
                 guest: joined.guest,
@@ -595,12 +619,20 @@ async function reconnectOnce(
   relay: string,
   code: string,
   route: RouteStore,
+  cause: ValueStore<LinkCause>,
 ): Promise<ReconnectResult> {
   const connection = await connectRelay(relay, { timeoutMs: 10_000 });
-  if (!connection.ok) return { kind: 'retry' };
+  if (!connection.ok) {
+    cause.set('network'); // 連不上中繼：多半是自己的網路
+    return { kind: 'retry' };
+  }
   const joined = await joinerFor(connection.socket, code, route)();
-  if (joined.ok) return { kind: 'link', link: joined.link };
+  if (joined.ok) {
+    cause.set('unknown');
+    return { kind: 'link', link: joined.link };
+  }
   connection.socket.disconnect();
+  cause.set(joined.reason === 'host-away' ? 'host-away' : 'unknown');
   // 房間不存在（房主走了、房間被關）＝回不去；其他（擁擠、限流、斷了）稍後再試
   return joined.reason === 'no-room' ? { kind: 'gone' } : { kind: 'retry' };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { secondsLeft } from './PresenceNotice';
+import { offlineText, secondsLeft } from './PresenceNotice';
 
 describe('離線倒數', () => {
   const entry = { seat: 1, state: 'away', graceMs: 60_000 } as const;
@@ -13,5 +13,18 @@ describe('離線倒數', () => {
   });
   it('時鐘比收到時間還早（元件剛建立、時間還沒更新）時當作剛收到', () => {
     expect(secondsLeft(entry, 5000, 1000)).toBe(60);
+  });
+});
+
+describe('自己斷線時的說法', () => {
+  const text = {
+    reconnecting: '連線中斷了',
+    reconnectingNetwork: '你的網路斷了',
+    reconnectingHostAway: '房主暫時離開了',
+  };
+  it('知道房主不在就說房主；連不上中繼才說是自己的網路；還不知道就用中性說法', () => {
+    expect(offlineText(text, 'host-away')).toBe('房主暫時離開了');
+    expect(offlineText(text, 'network')).toBe('你的網路斷了');
+    expect(offlineText(text, 'unknown')).toBe('連線中斷了');
   });
 });
