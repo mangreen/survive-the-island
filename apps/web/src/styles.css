@@ -1558,7 +1558,7 @@ button:disabled {
   letter-spacing: 0.06em;
 }
 
-/* 直連用綠色圓點，經中繼用灰色，一眼分得出來 */
+/* 圓點顏色表示連線品質：綠（順暢）、黃（稍慢）、紅（很慢）、灰（還量不到） */
 .link-route::before {
   content: '';
   display: inline-block;
@@ -1569,8 +1569,16 @@ button:disabled {
   background: #8a8576;
 }
 
-.link-route[data-route='direct']::before {
+.link-route[data-quality='good']::before {
   background: #2f9e5b;
+}
+
+.link-route[data-quality='fair']::before {
+  background: #d9a521;
+}
+
+.link-route[data-quality='poor']::before {
+  background: #c8372d;
 }
 
 .host-resume-actions {

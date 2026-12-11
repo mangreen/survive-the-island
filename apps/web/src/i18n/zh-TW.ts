@@ -214,7 +214,11 @@ export const zhTW = {
       roomCode: (code: string) => `房號 ${code}`,
       leaveGuestConfirm: '確定要離開嗎？之後可以在開局畫面按「回到房間」回來。',
       leaveHostConfirm: '你是房主，離開會讓所有人的連線中斷。確定要離開嗎？',
-      route: { relay: '連線：經中繼', direct: '連線：直連' },
+      link: {
+        route: { relay: '連線：經中繼', direct: '連線：直連' },
+        host: (direct: number, relay: number) => `客人連線：直連 ${direct}・經中繼 ${relay}`,
+        hostNone: '客人連線：目前沒有人在線',
+      },
       roomCodeHelp: '不小心離開了？到開局畫面按「回到房間」就能回來。',
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',

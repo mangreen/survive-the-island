@@ -280,3 +280,24 @@ describe('客人端的 resumable', () => {
     expect(a.getState()).toMatchObject({ status: 'denied', denied: 'bad-token' });
   });
 });
+
+describe('連線品質（客人量到房主的來回時間）', () => {
+  it('開心跳後量得到來回時間（單程 20 毫秒 → 約 40）；沒開心跳、斷線時是 null', async () => {
+    const quiet = room();
+    const q = quiet.connect(0);
+    await quiet.c.advance(5000);
+    expect(q.rtt()).toBeNull();
+
+    const r = room({ heartbeat: true });
+    const a = r.connect(0);
+    expect(a.rtt()).toBeNull();
+    await r.c.advance(5000);
+    const rtt = a.rtt();
+    expect(rtt).not.toBeNull();
+    expect(rtt!).toBeGreaterThanOrEqual(35);
+    expect(rtt!).toBeLessThanOrEqual(60);
+    r.nets[0]!.drop();
+    await r.c.advance(100);
+    expect(a.rtt()).toBeNull();
+  });
+});

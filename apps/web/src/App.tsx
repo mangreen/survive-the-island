@@ -4,6 +4,10 @@ import { openSolo, startSolo, type SoloGame } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
 import { clearHostSave, loadHostSave, type HostSave } from './game/hostSave';
 import type { Route } from '@sti/peerhost';
+import type { OnlineGuest } from './game/guestPort';
+import { keepScreenAwake } from './online/wakeLock';
+import type { LinkInfo } from './online/linkInfo';
+import type { PeerRoutes } from './online/peerRoutes';
 import type { RouteStore } from './online/route';
 import { clearGuestSave, loadGuestSave, type GuestSave } from './game/guestSave';
 import { loadNickname } from './game/profile';
@@ -68,15 +72,52 @@ function useRoute(store: RouteStore | undefined): Route | undefined {
   );
 }
 
+/** 房主：各客人現在走直連／中繼的條數 */
+function usePeerCounts(peers: PeerRoutes | undefined): string | undefined {
+  return useSyncExternalStore(
+    (listener) => peers?.subscribe(listener) ?? (() => undefined),
+    () => peers?.snapshot(),
+  );
+}
+
+/** 到房主的來回時間：沒有事件可以訂閱，每 2 秒看一次 */
+function useRtt(guest: OnlineGuest, enabled: boolean): number | null {
+  const [rtt, setRtt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const read = () => setRtt(guest.rtt());
+    const id = window.setInterval(read, 2000);
+    return () => window.clearInterval(id);
+  }, [guest, enabled]);
+  return enabled ? rtt : null;
+}
+
+/** 玩家欄那條細列要顯示的連線狀況：客人看自己這條，房主看各客人的路徑 */
+function useLinkInfo(game: OnlineGame): LinkInfo | undefined {
+  const route = useRoute(game.route);
+  const peerCounts = usePeerCounts(game.peers);
+  const rtt = useRtt(game.guest, game.route !== undefined);
+  if (peerCounts !== undefined) {
+    const [direct = 0, relay = 0] = peerCounts.split('/').map(Number);
+    return { kind: 'host', direct, relay };
+  }
+  return route === undefined ? undefined : { kind: 'guest', route, rtt };
+}
+
 function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
   const lost = useConnectionLost(game.guest);
   const roster = useRoster(game.guest);
   const { session } = game;
-  const route = useRoute(game.route);
+  const link = useLinkInfo(game);
   const over = useSyncExternalStore(
     session.subscribe,
     () => session.getSnapshot().view.phase.kind === 'over',
   );
+  // 線上對戰進行中保持螢幕開啟（手機鎖屏會讓連線中斷）
+  useEffect(() => {
+    if (over || lost) return;
+    return keepScreenAwake();
+  }, [over, lost]);
   const isGuest = game.host === undefined;
   // 房客自己按「離開」也算誤觸的可能：存檔留著，回開局畫面還能「回到房間」（真的不要了按「不回去了」）
   const leaving = useRef(false);
@@ -112,7 +153,7 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         online
         roster={roster}
         roomCode={game.code}
-        route={route}
+        link={link}
       />
       <PresenceNotice guest={game.guest} host={game.host} roster={roster} />
       <TurnClock guest={game.guest} roster={roster} />

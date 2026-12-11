@@ -392,11 +392,20 @@ export async function resumeHostGame(
 }
 
 /** 客人加入：連上房主後馬上回傳；`ready` 在房主開局、客人拿到第一份狀態時完成（或失敗） */
+/**
+ * 客人到房主的心跳（暫訂）：每 5 秒量一次來回時間，連續 20 秒聽不到房主就當作斷線、走自動重連。
+ * 直連沒有中繼的 ping/pong，靠這個偵測「無聲斷掉」（例如手機切換網路）。
+ */
+export const GUEST_HEARTBEAT = { intervalMs: 5_000, timeoutMs: 20_000 } as const;
+
 export async function joinLobby(
   join: JoinRoom,
   name: string,
-  /** `token`：回到房間時帶上次的座位憑證，接回原來的座位 */
-  options: { readonly token?: string } = {},
+  /** `token`：回到房間時帶上次的座位憑證，接回原來的座位；`heartbeat`：測試可以關掉或換掉 */
+  options: {
+    readonly token?: string;
+    readonly heartbeat?: { readonly intervalMs: number; readonly timeoutMs: number } | null;
+  } = {},
 ): Promise<
   | {
       readonly ok: true;
@@ -413,6 +422,7 @@ export async function joinLobby(
     ...(options.token === undefined ? {} : { token: options.token }),
     // 入座之後斷線不算結束：畫面會自動重連，用同一張憑證接回座位
     resumable: true,
+    ...(options.heartbeat === null ? {} : { heartbeat: options.heartbeat ?? GUEST_HEARTBEAT }),
   });
   return { ok: true, guest, ready: openOnlineSession(guest) };
 }

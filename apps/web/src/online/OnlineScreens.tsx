@@ -12,6 +12,7 @@ import {
   type HostLobby,
   type LobbyState,
 } from '../game/lobby';
+import { createPeerRoutes, type PeerRoutes } from './peerRoutes';
 import { createRouteStore, type RouteStore } from './route';
 import { clearGuestSave, writeGuestSave, type GuestSave } from '../game/guestSave';
 import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
@@ -33,6 +34,8 @@ import {
 export interface OnlineGame {
   /** 客人這條連線現在走中繼還是直連（房主自己的那條不顯示） */
   readonly route?: RouteStore;
+  /** 房主：每位客人的連線現在走直連還是中繼 */
+  readonly peers?: PeerRoutes;
   /** 房號：遊戲中顯示在玩家欄，讓斷線的人找得回來 */
   readonly code: string;
   readonly session: Session;
@@ -76,6 +79,7 @@ export function HostLobbyScreen({
   const state = useLobbyState(lobby);
   // 開局後房間交給 App 管，離開這個畫面時就不要再關掉
   const handedOver = useRef(false);
+  const peers = useRef(createPeerRoutes());
 
   useEffect(() => {
     let cancelled = false;
@@ -85,11 +89,17 @@ export function HostLobbyScreen({
       if (cancelled) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
-      const result = await openHostLobby(openerFor(connection.socket), settings, name, undefined, {
-        turnLimitMs,
-        // 房主重整頁面後能接回：局面存在這台裝置；一局結束或房主離開時清掉
-        persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
-      });
+      const result = await openHostLobby(
+        openerFor(connection.socket, peers.current),
+        settings,
+        name,
+        undefined,
+        {
+          turnLimitMs,
+          // 房主重整頁面後能接回：局面存在這台裝置；一局結束或房主離開時清掉
+          persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
+        },
+      );
       if (cancelled) {
         if (result.ok) result.lobby.close();
         return;
@@ -121,6 +131,7 @@ export function HostLobbyScreen({
       if (!game) return;
       handedOver.current = true;
       onStarted({
+        peers: peers.current,
         code: lobby.code,
         session: game.session,
         guest: game.guest,
@@ -231,8 +242,9 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       const connection = await connectRelay(relay, { onSlow: () => setSlow(true) });
       if (!alive.current) return connection.ok ? connection.socket.disconnect() : undefined;
       if (!connection.ok) return setFailure('relay'); // 網路還沒回來：存檔還在，可以再試
+      const peers = createPeerRoutes();
       const result = await resumeHostGame(
-        resumerFor(connection.socket, save.code, save.hostKey),
+        resumerFor(connection.socket, save.code, save.hostKey, peers),
         save,
         undefined,
         { persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()) },
@@ -248,6 +260,7 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       const { game } = result;
       if (!alive.current) return game.close();
       resumed.current({
+        peers,
         code: save.code,
         session: game.session,
         guest: game.guest,
