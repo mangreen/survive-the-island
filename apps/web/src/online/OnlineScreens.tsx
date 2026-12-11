@@ -25,6 +25,7 @@ import {
   connectRelay,
   joinerFor,
   openerFor,
+  reconnectRelay,
   resumerFor,
   ROOM_CODE,
   shareLink,
@@ -90,7 +91,7 @@ export function HostLobbyScreen({
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
       const result = await openHostLobby(
-        openerFor(connection.socket, peers.current),
+        openerFor(connection.socket, peers.current, reconnectRelay(relay)),
         settings,
         name,
         undefined,
@@ -244,7 +245,7 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       if (!connection.ok) return setFailure('relay'); // 網路還沒回來：存檔還在，可以再試
       const peers = createPeerRoutes();
       const result = await resumeHostGame(
-        resumerFor(connection.socket, save.code, save.hostKey, peers),
+        resumerFor(connection.socket, save.code, save.hostKey, peers, reconnectRelay(relay)),
         save,
         undefined,
         { persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()) },

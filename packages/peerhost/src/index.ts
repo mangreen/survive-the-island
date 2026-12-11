@@ -31,11 +31,14 @@ export { simulatedRtc, type SimulatedRtc, type SimulatedRtcOptions } from './sim
 // 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
 export {
   joinRelayRoom,
+  KEEP_ROOM_DELAYS,
+  keepRelayRoom,
   openRelayRoom,
   RELAY_EVENTS,
   resumeRelayRoom,
   type GuestJoinAck,
   type HostCreateAck,
+  type KeepRoomOptions,
   type OpenRelayResult,
   type RelayDeny,
   type RelayRoom,

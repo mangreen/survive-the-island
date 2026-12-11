@@ -4,6 +4,7 @@
  * 中繼只轉發，不看也不改訊息內容（`body` 是不透明的 JSON）。
  */
 import type { Link } from './link';
+import { systemTimers, type Timers as KeepTimers } from './options';
 
 /** socket.io 的 socket 的最小子集 */
 export interface SocketLike {
@@ -237,4 +238,108 @@ export function joinRelayRoom<In, Out>(
       });
     });
   });
+}
+
+/** 房主的中繼連線意外斷掉後，重試的間隔（毫秒）；用完最後一個就一直用最後一個 */
+export const KEEP_ROOM_DELAYS: readonly number[] = [1000, 2000, 3000, 5000];
+
+export interface KeepRoomOptions<In, Out> {
+  readonly code: string;
+  readonly hostKey: string;
+  /** 每位客人連進來（包含接回後）都呼叫，和開房時同一個 */
+  readonly onPeer: (link: PeerLink<In, Out>, peer: number) => void;
+  /** 重新連到中繼；連不上回傳 null */
+  readonly reconnect: () => Promise<SocketLike | null>;
+  readonly timers?: KeepTimers;
+  readonly delays?: readonly number[];
+}
+
+/**
+ * 房主在頁面沒重整的情況下，中繼連線意外斷了（手機切去別的 App、網路切換、休眠喚醒）：
+ * 自動重連中繼，用房號與房主金鑰接回同一間房，客人自己會重連回來。
+ * 房間已經不在或金鑰不對就放棄；回傳的 `close` 才是明確關房（不再重試）。
+ * 只有開房時帶了 `hostKey` 的房間接得回來。
+ */
+export function keepRelayRoom<In, Out>(
+  socket: SocketLike,
+  room: RelayRoom,
+  options: KeepRoomOptions<In, Out>,
+): RelayRoom {
+  const timers = options.timers ?? systemTimers;
+  const delays = options.delays?.length ? options.delays : KEEP_ROOM_DELAYS;
+  let current: { readonly socket: SocketLike; readonly room: RelayRoom } = { socket, room };
+  let stopped = false;
+  let busy = false;
+  let timer: unknown = null;
+  let attempt = 0;
+
+  const schedule = () => {
+    if (stopped || busy || timer !== null) return;
+    const wait = delays[Math.min(attempt, delays.length - 1)]!;
+    attempt++;
+    timer = timers.set(() => {
+      timer = null;
+      void retry();
+    }, wait);
+  };
+
+  const watch = (target: SocketLike) =>
+    target.on('disconnect', (() => {
+      if (current.socket === target) schedule();
+    }) as never);
+
+  async function retry() {
+    busy = true;
+    const next = await options.reconnect().catch(() => null);
+    if (stopped || !next) {
+      busy = false;
+      next?.disconnect();
+      if (!stopped) schedule();
+      return;
+    }
+    let dropped = false;
+    next.on('disconnect', (() => {
+      dropped = true;
+      if (current.socket === next) schedule();
+    }) as never);
+    const result = await resumeRelayRoom<In, Out>(
+      next,
+      { code: options.code, hostKey: options.hostKey },
+      options.onPeer,
+    );
+    busy = false;
+    if (stopped) {
+      if (result.ok) result.room.close();
+      else next.disconnect();
+      return;
+    }
+    if (!result.ok) {
+      next.disconnect();
+      // 暫時連不上才再試；房間不在（保留時間過了、中繼重啟）或金鑰不對就放棄
+      if (
+        result.reason === 'closed' ||
+        result.reason === 'busy' ||
+        result.reason === 'rate-limited'
+      ) {
+        schedule();
+      } else {
+        stopped = true;
+      }
+      return;
+    }
+    current = { socket: next, room: result.room };
+    attempt = 0;
+    if (dropped) schedule();
+  }
+
+  watch(socket);
+  return {
+    code: room.code,
+    close() {
+      stopped = true;
+      if (timer !== null) timers.clear(timer);
+      timer = null;
+      current.room.close();
+    },
+  };
 }

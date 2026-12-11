@@ -1,6 +1,7 @@
 /** 連到中繼伺服器：socket.io 的細節只放這裡，其他地方只看到 peerhost 的連線與大廳邏輯。 */
 import {
   joinRelayRoom,
+  keepRelayRoom,
   openRelayRoom,
   resumeRelayRoom,
   systemTimers,
@@ -93,22 +94,55 @@ const upgradeGuest = (
   return wrapped;
 };
 
+/** 房主的中繼連線意外斷掉時怎麼重連（重新連中繼；連不上回傳 null） */
+export type Reconnect = () => Promise<SocketLike | null>;
+
+export const reconnectRelay =
+  (url: string): Reconnect =>
+  async () => {
+    const connection = await connectRelay(url, { timeoutMs: 15_000 });
+    return connection.ok ? connection.socket : null;
+  };
+
 export const openerFor =
-  (socket: SocketLike, peers?: PeerRoutes): OpenRoom =>
-  (onPeer, options) =>
-    openRelayRoom<ToHub, FromHost>(
+  (socket: SocketLike, peers?: PeerRoutes, reconnect?: Reconnect): OpenRoom =>
+  async (onPeer, options) => {
+    const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
+    const opened = await openRelayRoom<ToHub, FromHost>(
       socket,
       { game: RELAY_GAME, ...(options?.hostKey ? { hostKey: options.hostKey } : {}) },
-      (link, peer) => onPeer(upgradeGuest(link, peer, peers), peer),
+      attach,
     );
+    if (!opened.ok || !reconnect || !options?.hostKey) return opened;
+    return {
+      ok: true,
+      room: keepRelayRoom(socket, opened.room, {
+        code: opened.room.code,
+        hostKey: options.hostKey,
+        onPeer: attach,
+        reconnect,
+      }),
+    };
+  };
 
 /** 房主頁面重整後接回自己的房間（用房號與只存在房主裝置的金鑰） */
 export const resumerFor =
-  (socket: SocketLike, code: string, hostKey: string, peers?: PeerRoutes): ResumeRoom =>
-  (onPeer) =>
-    resumeRelayRoom<ToHub, FromHost>(socket, { code, hostKey }, (link, peer) =>
-      onPeer(upgradeGuest(link, peer, peers), peer),
-    );
+  (
+    socket: SocketLike,
+    code: string,
+    hostKey: string,
+    peers?: PeerRoutes,
+    reconnect?: Reconnect,
+  ): ResumeRoom =>
+  async (onPeer) => {
+    const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
+    const resumed = await resumeRelayRoom<ToHub, FromHost>(socket, { code, hostKey }, attach);
+    if (!resumed.ok || !reconnect) return resumed;
+    return {
+      ok: true,
+      room: keepRelayRoom(socket, resumed.room, { code, hostKey, onPeer: attach, reconnect }),
+    };
+  };
 
 /** 客人是提出方；`route` 會跟著連線現在走中繼或直連更新（每條新連線從中繼開始） */
 export const joinerFor =
