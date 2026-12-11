@@ -1,3 +1,20 @@
+// 封存備份（ADR-0005）：加密鏈、輪替制的備份項目格式
+export {
+  BACKUP_CAP,
+  chainLooksValid,
+  createBackupWriter,
+  generateBackupKey,
+  openBackup,
+  type BackupWriter,
+  type BackupWriterOptions,
+  type CryptoLike,
+  type OpenBackupOptions,
+  type OpenFailure,
+  type OpenResult,
+  type SealedItem,
+} from './backup';
+export { restoreTurnBackup, type TurnBackupItem } from './backup-kit';
+
 // 遊戲介面（輪替制遊戲套件用）
 export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';
 

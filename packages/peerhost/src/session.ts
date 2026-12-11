@@ -20,7 +20,14 @@ export type DenyReason = 'full' | 'bad-token' | 'bad-version' | 'bad-message';
 /** 客人 → 房主 */
 export type ToHub =
   /** 打招呼：沒帶憑證就領一個新身分；帶了就接回原來的 */
-  | { readonly t: 'hello'; readonly v: number; readonly token?: string; readonly meta?: unknown }
+  | {
+      readonly t: 'hello';
+      readonly v: number;
+      readonly token?: string;
+      readonly meta?: unknown;
+      /** 這位客人支援的選用能力（ADR-0006）；沒帶就是沒有。舊版房主不認得這個欄位，直接忽略 */
+      readonly caps?: readonly string[];
+    }
   | { readonly t: 'msg'; readonly body: unknown }
   /** 回應心跳（只有對方開了心跳才會用到；收到不認得的訊息一律忽略，所以不改版本號）。`ts` 是 ping 帶來的時間戳，原樣送回 */
   | { readonly t: 'pong'; readonly ts?: number }
@@ -59,6 +66,7 @@ export interface HubOptions {
   /** 客人入座（`resumed` 代表是帶著憑證回來的）。這時可以開始送訊息給他 */
   /** `meta` 是客人打招呼時附的自我介紹（任何 JSON，沒帶就是 undefined）；不可信，使用前要自己檢查 */
   readonly onJoin: (id: PeerId, resumed: boolean, meta?: unknown) => void;
+  // （這位客人聲明的能力用 `hub.caps(id)` 取得）
   readonly onMessage: (id: PeerId, body: unknown) => void;
   /** 連線斷了；身分與憑證仍保留，客人可以帶憑證回來 */
   readonly onLeave?: (id: PeerId) => void;
@@ -99,9 +107,20 @@ export interface Hub<Out> {
   rtt(id: PeerId): number | null;
   /** 目前發出去的憑證（身分 → 憑證），給房主存起來以便重整後還原 */
   tokens(): ReadonlyMap<PeerId, string>;
+  /** 這位客人打招呼時聲明的選用能力（沒聲明、或沒連線就是空集合） */
+  caps(id: PeerId): ReadonlySet<string>;
   /** 目前連線中的身分 */
   connected(): PeerId[];
   close(): void;
+}
+
+const NO_CAPS: ReadonlySet<string> = new Set();
+/** 客人聲明的能力：不可信，只收少量短字串 */
+function parseCaps(raw: unknown): ReadonlySet<string> {
+  if (!Array.isArray(raw)) return NO_CAPS;
+  return new Set(
+    raw.filter((cap): cap is string => typeof cap === 'string' && cap.length <= 32).slice(0, 16),
+  );
 }
 
 export function createHub<Out>(options: HubOptions): Hub<Out> {
@@ -110,6 +129,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
   const tokens = new Map<PeerId, string>(options.tokens);
   const links = new Map<PeerId, HubLink>();
   const idOf = new Map<HubLink, PeerId>();
+  const capsOf = new Map<PeerId, ReadonlySet<string>>();
   const heartbeat = resolveHeartbeat(options.heartbeat);
   const idleMs = options.idleMs;
   if (idleMs !== undefined && !(idleMs > 0)) throw new RangeError('idleMs 要大於 0');
@@ -165,7 +185,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
       tickHandle = timers.set(tick, tickMs);
   }
 
-  function hello(link: HubLink, version: unknown, token: unknown, meta: unknown) {
+  function hello(link: HubLink, version: unknown, token: unknown, meta: unknown, caps: unknown) {
     if (version !== options.version) return void link.send({ t: 'denied', reason: 'bad-version' });
     let id: PeerId | null;
     let resumed = false;
@@ -182,6 +202,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
     }
     links.set(id, link);
     idOf.set(link, id);
+    capsOf.set(id, parseCaps(caps));
     const t = now();
     seen.set(link, { heard: t, acted: t, idle: false, rtt: null });
     schedule();
@@ -197,7 +218,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
         if (id === undefined) {
           // 還沒打招呼的連線，除了 hello 什麼都不理
           if (message['t'] === 'hello')
-            hello(link, message['v'], message['token'], message['meta']);
+            hello(link, message['v'], message['token'], message['meta'], message['caps']);
           return;
         }
         const info = seen.get(link);
@@ -239,6 +260,7 @@ export function createHub<Out>(options: HubOptions): Hub<Out> {
       const link = links.get(id);
       return (link && seen.get(link)?.rtt) ?? null;
     },
+    caps: (id) => (links.has(id) ? (capsOf.get(id) ?? NO_CAPS) : NO_CAPS),
     connected: () => [...links.keys()],
     tokens: () => new Map(tokens),
     close() {
@@ -277,6 +299,8 @@ export interface PeerClientOptions {
   readonly token?: string;
   /** 打招呼時附上的自我介紹（例如暱稱），任何 JSON；房主端的 `onJoin` 會收到 */
   readonly meta?: unknown;
+  /** 這位客人支援的選用能力（ADR-0006），例如 `BACKUP_CAP`；房主有同樣的能力才會用 */
+  readonly caps?: readonly string[];
   /** 太久沒聽到房主任何訊息就當作斷線。客人會定期送 ping 而房主會回，所以只開客人這邊就夠（舊版房主不回 ping，要房主也開心跳）。預設不啟用 */
   readonly heartbeat?: HeartbeatSetting;
   readonly timers?: Timers;
@@ -355,6 +379,7 @@ export function createPeerClient<In, Out>(
     v: options.version,
     ...(options.token === undefined ? {} : { token: options.token }),
     ...(options.meta === undefined ? {} : { meta: options.meta }),
+    ...(options.caps === undefined || options.caps.length === 0 ? {} : { caps: options.caps }),
   });
 
   return {

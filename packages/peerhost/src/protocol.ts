@@ -3,6 +3,8 @@
  * 遊戲相關的內容（動作、畫面、事件）對這一層都是不透明的 JSON。
  */
 
+import type { SealedItem } from './backup';
+
 /** 這個套件的協定版本；訊息格式有不相容的改動時加一 */
 export const KIT_VERSION = 1;
 
@@ -49,7 +51,12 @@ export type KitToGuest<View, Event> =
    * 誰目前不在線上（座位順序不拘，沒人離線就是空陣列）。有人離線、回來、寬限到期、電腦接手時，對所有人重送一份。
    * 舊版客人看不懂就忽略。
    */
-  | { readonly t: 'presence'; readonly away: readonly AwaySeat[] };
+  | { readonly t: 'presence'; readonly away: readonly AwaySeat[] }
+  /**
+   * 封存備份（密文，客人只保管、讀不到；ADR-0005）。只送給打招呼時聲明了 `BACKUP_CAP` 的客人，
+   * 其他客人不會收到。`full` 是整條鏈（剛加入、接回時），否則是接在後面的新項目。
+   */
+  | { readonly t: 'bk'; readonly items: readonly SealedItem[]; readonly full?: boolean };
 
 /**
  * 一位離線的真人座位：
