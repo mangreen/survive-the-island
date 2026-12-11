@@ -57,6 +57,8 @@ export interface Guest<Action, View, Event, Profile = unknown> {
   rebind(link: Link<FromHub<KitToGuest<View, Event>>, ToHub>): void;
   /** 依序送出一個或多個動作；房主回覆後完成。全部被拒絕時 ok 是 false */
   submit(...actions: readonly Action[]): Promise<SubmitResult<View, Event, Profile>>;
+  /** 到房主的來回時間（毫秒，平滑後）；沒開心跳、還沒量到、或連線斷了就是 null */
+  rtt(): number | null;
   close(): void;
 }
 
@@ -224,6 +226,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    rtt: () => (lost || client.status !== 'ready' ? null : client.rtt),
     rebind(next) {
       if (!lost) return;
       lost = false;

@@ -6,7 +6,7 @@
  *
  * 需要環境裡已經裝好的 playwright 與 Chromium（不是本專案的依賴，CI 不跑）。
  */
-/* global process, URL, document, innerWidth, getComputedStyle */
+/* global process, URL, document, innerWidth, getComputedStyle, window, navigator */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -87,6 +87,22 @@ const check = (ok, what) => {
 const open = async (name, size = { width: 1366, height: 768 }) => {
   const context = await browser.newContext({ viewport: size, serviceWorkers: 'block' });
   const page = await context.newPage();
+  // 螢幕喚醒：假的 wakeLock，記錄要了幾次、放了幾次（無頭瀏覽器沒有真的螢幕）
+  await page.addInitScript(() => {
+    window.__wl = { requests: 0, releases: 0 };
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          window.__wl.requests++;
+          return {
+            release: async () => void window.__wl.releases++,
+            addEventListener: () => undefined,
+          };
+        },
+      },
+    });
+  });
   page.on(
     'console',
     (m) =>
@@ -233,6 +249,28 @@ try {
     `升級成直連後倒數照常往下走，兩邊一致（客人 ${g3}→${g4}、房主 ${h3}→${h4}）`,
   );
   await shot(guest, '4a2-direct');
+  // 連線品質：客人看得到來回時間；房主看到客人走直連
+  await guest.waitForFunction(
+    () => /\d+ ms/.test(document.querySelector('.players .room-note')?.textContent ?? ''),
+    undefined,
+    { timeout: 30_000 },
+  );
+  const quality = await guest
+    .locator('.players .room-note .link-route')
+    .getAttribute('data-quality');
+  check(
+    quality !== null && quality !== 'unknown',
+    `客人的細列顯示來回時間：「${(await guest.locator('.players .room-note').textContent()).trim()}」（無頭瀏覽器用軟體繪圖，主執行緒忙，數值不代表真實網路）`,
+  );
+  check(
+    (await host.locator('.players .room-note').textContent()).includes('直連 1'),
+    '房主的細列看到客人走直連',
+  );
+  check(
+    (await guest.evaluate(() => window.__wl.requests)) >= 1 &&
+      (await host.evaluate(() => window.__wl.requests)) >= 1,
+    '線上對戰進行中兩邊都有要求螢幕保持開啟',
+  );
   {
     const note = await guest.locator('.players .room-note').boundingBox();
     const tile = await guest.locator('.players li').first().boundingBox();
@@ -365,8 +403,13 @@ try {
     guest.confirms === 1 && (await guest.locator('main.game').count()) === 1,
     '客人按「離開」會先確認，取消後仍在遊戲裡',
   );
+  const releasesBefore = await guest.evaluate(() => window.__wl.releases);
   await guest.getByRole('button', { name: '離開' }).click();
   await guest.waitForSelector('.host-resume', { timeout: 15_000 });
+  check(
+    (await guest.evaluate(() => window.__wl.releases)) > releasesBefore,
+    '客人離開房間時放掉螢幕保持開啟',
+  );
   check(
     (await guest.textContent('.host-resume h2')).includes(code),
     '客人按「離開」後，開局畫面仍提示回到房間',

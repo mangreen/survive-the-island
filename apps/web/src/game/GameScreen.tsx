@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { colorsOf } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
+import { describeLink, type LinkInfo } from '../online/linkInfo';
 import { edgeStyle } from './edge';
 import { Stage } from '../scene/Stage';
 import type { BoardScene } from '../scene/boardScene';
@@ -70,16 +71,30 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   };
 }
 
+/** 房號旁的連線狀況：圓點顏色表示品質（綠順暢、黃稍慢、紅很慢、灰未知） */
+function LinkStatus({ info }: { info: LinkInfo }) {
+  const { text, quality } = describeLink(info);
+  return (
+    <span
+      className="link-route"
+      data-quality={quality}
+      {...(info.kind === 'guest' ? { 'data-route': info.route } : {})}
+    >
+      {text}
+    </span>
+  );
+}
+
 function PlayerList({
   view,
   name,
   roomCode,
-  route,
+  link,
 }: {
   view: PlayerView;
   name: NameOf;
   roomCode?: string | undefined;
-  route?: 'relay' | 'direct' | undefined;
+  link?: LinkInfo | undefined;
 }) {
   const text = t.game;
   const acting = playerToAct(view);
@@ -109,11 +124,7 @@ function PlayerList({
       {roomCode && (
         <li className="room-note" title={t.online.game.roomCodeHelp}>
           <strong>{t.online.game.roomCode(roomCode)}</strong>
-          {route && (
-            <span className="link-route" data-route={route}>
-              {t.online.game.route[route]}
-            </span>
-          )}
+          {link && <LinkStatus info={link} />}
         </li>
       )}
     </ul>
@@ -131,8 +142,8 @@ interface Props {
   readonly roster?: readonly (string | null)[];
   /** 連線房間的房號：顯示在玩家欄，斷線的人憑它（與裝置上的憑證）回到房間 */
   readonly roomCode?: string;
-  /** 客人這條連線現在走中繼還是直連（房主沒有） */
-  readonly route?: 'relay' | 'direct' | undefined;
+  /** 連線狀況（客人：路徑與來回時間；房主：各客人走直連或中繼） */
+  readonly link?: LinkInfo | undefined;
 }
 
 export function GameScreen({
@@ -142,7 +153,7 @@ export function GameScreen({
   online = false,
   roster = [],
   roomCode,
-  route: linkRoute,
+  link,
 }: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
@@ -575,7 +586,7 @@ export function GameScreen({
         </section>
       )}
 
-      <PlayerList view={view} name={name} roomCode={roomCode} route={linkRoute} />
+      <PlayerList view={view} name={name} roomCode={roomCode} link={link} />
 
       <nav className="controls">
         {!online && (

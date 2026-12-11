@@ -15,6 +15,7 @@ import type { GameEvent } from '@sti/rules';
 import { io } from 'socket.io-client';
 import type { GuestSide, HostSide, JoinRoom, OpenRoom, ResumeRoom } from '../game/lobby';
 import { browserRtc } from './rtc';
+import type { PeerRoutes } from './peerRoutes';
 import type { RouteStore } from './route';
 
 export interface RelayEnv {
@@ -77,24 +78,36 @@ export const RELAY_GAME = 'survive-the-island';
  * 每位客人的連線都在背景嘗試升級成直連（房主是回應方）；打不通就留在中繼。
  * `rtc` 預設用瀏覽器的 WebRTC，沒有（或網址帶 `?direct=0`）就不升級。
  */
-const upgradeGuest = (link: HostSide, rtc = browserRtc()): HostSide =>
-  rtc ? upgradeLink(link, { role: 'answer', rtc, timers: systemTimers }) : link;
+const upgradeGuest = (
+  link: HostSide,
+  peer: number,
+  peers: PeerRoutes | undefined,
+  rtc = browserRtc(),
+): HostSide => {
+  const wrapped = rtc ? upgradeLink(link, { role: 'answer', rtc, timers: systemTimers }) : link;
+  if (peers) {
+    peers.set(peer, 'relay');
+    if (rtc) (wrapped as ReturnType<typeof upgradeLink>).onRoute((route) => peers.set(peer, route));
+    wrapped.onClose(() => peers.set(peer, null));
+  }
+  return wrapped;
+};
 
 export const openerFor =
-  (socket: SocketLike): OpenRoom =>
+  (socket: SocketLike, peers?: PeerRoutes): OpenRoom =>
   (onPeer, options) =>
     openRelayRoom<ToHub, FromHost>(
       socket,
       { game: RELAY_GAME, ...(options?.hostKey ? { hostKey: options.hostKey } : {}) },
-      (link, peer) => onPeer(upgradeGuest(link), peer),
+      (link, peer) => onPeer(upgradeGuest(link, peer, peers), peer),
     );
 
 /** 房主頁面重整後接回自己的房間（用房號與只存在房主裝置的金鑰） */
 export const resumerFor =
-  (socket: SocketLike, code: string, hostKey: string): ResumeRoom =>
+  (socket: SocketLike, code: string, hostKey: string, peers?: PeerRoutes): ResumeRoom =>
   (onPeer) =>
     resumeRelayRoom<ToHub, FromHost>(socket, { code, hostKey }, (link, peer) =>
-      onPeer(upgradeGuest(link), peer),
+      onPeer(upgradeGuest(link, peer, peers), peer),
     );
 
 /** 客人是提出方；`route` 會跟著連線現在走中繼或直連更新（每條新連線從中繼開始） */
