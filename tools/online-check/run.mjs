@@ -332,6 +332,31 @@ try {
   await guest.waitForSelector('.link-route[data-route="direct"]', { timeout: 30_000 });
   check(true, '客人重連之後再次升級成直連');
 
+  // 房主沒重整、只是中繼連線斷了（手機切去別的 App、網路切換）：自動重連中繼接回同一間房，客人自己回來
+  await host.context().setOffline(true);
+  await host.waitForTimeout(6000);
+  await host.context().setOffline(false);
+  const roomNoteOk = async () => {
+    const note = await host.locator('.room-note').innerText();
+    return note.includes('客人連線：') && !note.includes('目前沒有人在線');
+  };
+  let backAgain = false;
+  const backDeadline = Date.now() + 90_000;
+  while (Date.now() < backDeadline) {
+    await host.waitForTimeout(1000);
+    if ((await roomNoteOk()) && (await guest.locator('.presence').count()) === 0) {
+      backAgain = true;
+      break;
+    }
+  }
+  check(
+    backAgain && !(await text(guest)).includes('這一局無法繼續'),
+    '房主中繼連線斷掉又恢復（沒重整）：自動接回同一間房，客人回到座位，兩邊都沒有斷線提示',
+  );
+  await shot(host, '4c2-host-relay-back');
+  await shot(guest, '4c2-guest-after-host-relay-back');
+  say(`房主接回後的玩家欄：${await host.locator('.room-note').innerText()}`);
+
   // 房主重新整理頁面：開局畫面提示「接回房間」，按下去回到同一局同一房號，客人自動重連接回座位
   const hostSeatBefore = (await text(host)).includes('小華');
   await host.reload();
