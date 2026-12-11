@@ -93,3 +93,8 @@
 - 小步提交並推送，中斷後能接續。
 - 回覆與文件用繁體中文。
 - papercraft skill 是美術參考；與本文件或 ADR-0003 衝突時，以本專案為準。
+
+## 擴充 `packages/peerhost`（程式搬出前也要遵守）
+
+- 依 peerhost 的 [ADR-0006](https://github.com/mangreen/peerhost/blob/docs-adr-0005/docs/adr/0006-evolution-and-compatibility.md)：新功能放對層（核心不認識回合、動作、座位）、選項一律選用且預設維持舊行為、新訊息舊版必須忽略、用能力旗標協商。
+- 新增功能的 PR 說明寫「對已採用遊戲（本專案、king-of-tokyo）的影響」；測試要保留「不開這個功能時行為與訊息和以前相同」的案例。
