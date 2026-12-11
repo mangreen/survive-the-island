@@ -1,7 +1,8 @@
 import type { GameInstance, HostedGame } from './game';
 import type { Link } from './link';
-import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+import { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
 import {
+  DEFAULT_AWAY_GRACE_MS,
   DEFAULT_HOST_LIMITS,
   withDefaults,
   type HeartbeatSetting,
@@ -11,6 +12,26 @@ import {
 import { createHub, type FromHub, type ToHub } from './session';
 
 export type { Timers };
+
+/**
+ * 房主的可還原狀態：重整頁面後把它（連同 `setup`）交給 `createHost` 的 `history`／`restore`，
+ * 局面、座位憑證、名單與代打狀態都回得來。**含座位憑證，只能放在房主自己的裝置**。
+ */
+export interface HostSnapshot<Action> {
+  readonly step: number;
+  readonly history: readonly Action[];
+  /** 座位 → 憑證 */
+  readonly tokens: readonly (readonly [number, string])[];
+  /** 座位順序的自我介紹 */
+  readonly profiles: readonly unknown[];
+  /** 目前由電腦代打的座位 */
+  readonly auto: readonly number[];
+  /** 這一局已經打完（打完的局不用接回） */
+  readonly over: boolean;
+}
+
+/** 還原用的部分（動作日誌另外用 `history` 傳） */
+export type HostRestore = Pick<HostSnapshot<never>, 'tokens' | 'profiles' | 'auto'>;
 
 export interface HostOptions<Setup, Action, View, Event> {
   readonly game: HostedGame<Setup, Action, View, Event>;
@@ -36,13 +57,43 @@ export interface HostOptions<Setup, Action, View, Event> {
    * `taken` 是其他座位目前的介紹，可以用來避免重名。回傳 null 代表沒有。沒給就不收任何自我介紹。
    */
   readonly profile?: (meta: unknown, taken: readonly unknown[]) => unknown;
+  /**
+   * 真人座位離線後，房主等他帶憑證回來的寬限（毫秒），預設 `DEFAULT_AWAY_GRACE_MS`。
+   * 等的時候局面自然停在他那一步（輪到他才需要他）；電腦座位照常走。
+   */
+  readonly awayGraceMs?: number;
+  /**
+   * 每一步的限時（毫秒），0 或不給就是不限時。輪到真人時開始倒數，時間到由電腦替他走這一步
+   * （`GameInstance.autoStep`），之後他還是自己玩。每一步重新計時；回應會附上剩餘時間，所有人看到同一個倒數。
+   */
+  readonly turnLimitMs?: number;
+  /**
+   * 寬限到了還沒回來：交給遊戲決定。呼叫 `host.takeOver(seat)` 讓電腦代打，或 `host.keepWaiting(seat)` 繼續等。
+   * 沒給的話預設直接讓電腦代打（遊戲要支援 `setAutoplay`）。
+   */
+  readonly onAwayExpired?: (seat: number) => void;
+  /**
+   * 房主重整後還原：連同 `history` 一起傳。還原的座位一開始都算「離線」，各自有一份寬限，
+   * 帶著憑證回來就接回原座位（代打中的座位繼續代打直到他回來）。
+   */
+  readonly restore?: HostRestore;
+  /** 局面或座位名單有變（走了一步、有人入座、改代打）時呼叫；要存檔就在這裡呼叫 `host.snapshot()` */
+  readonly onChange?: () => void;
 }
 
-export interface Host<View, Event> {
+export interface Host<View, Event, Action = unknown> {
   /** 收下一條新的連線（客人要先打招呼） */
   attach(link: Link<ToHub, FromHub<KitToGuest<View, Event>>>): void;
   /** 目前走了幾步 */
   step(): number;
+  /** 讓電腦代打一位離線的座位；他回來會接回。座位不是離線中、或遊戲不支援代打就回傳 false */
+  takeOver(seat: number): boolean;
+  /** 寬限到了之後決定繼續等：不再問，座位維持「等待中」直到他回來 */
+  keepWaiting(seat: number): void;
+  /** 目前離線的座位 */
+  away(): readonly AwaySeat[];
+  /** 現在的可還原狀態；遊戲沒實作 `history` 時是 null */
+  snapshot(): HostSnapshot<Action> | null;
   close(): void;
 }
 
@@ -56,19 +107,88 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 export function createHost<Setup, Action, View, Event>(
   options: HostOptions<Setup, Action, View, Event>,
-): Host<View, Event> {
+): Host<View, Event, Action> {
   const { game, timers } = options;
   const instance: GameInstance<Action, View, Event> = game.create(options.setup, options.history);
   let step = options.history?.length ?? 0;
   let closed = false;
   let botTimer: unknown = null;
   /** 每個座位的自我介紹，座位順序 */
-  const profiles: unknown[] = [];
+  const profiles: unknown[] = [...(options.restore?.profiles ?? [])];
+  /** 剛還原、還沒開始計時：第一位真人回來時要開始這一步的限時 */
+  let restoring = options.restore !== undefined;
+  const changed = () => options.onChange?.();
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
+  const graceMs = options.awayGraceMs ?? DEFAULT_AWAY_GRACE_MS;
+  const turnLimit = options.turnLimitMs && options.turnLimitMs > 0 ? options.turnLimitMs : 0;
+  /** 目前這一步的限時：到期時間與計時器（沒有限時、或輪到電腦就是 null） */
+  let turnClock: { deadline: number; timer: unknown } | null = null;
+  const clockLeft = (): number | undefined =>
+    turnClock ? Math.max(0, turnClock.deadline - now()) : undefined;
+  function armClock() {
+    if (turnClock) timers.clear(turnClock.timer);
+    turnClock = null;
+    const actor = instance.actor();
+    if (turnLimit <= 0 || closed || actor === null || !instance.autoStep) return;
+    if (instance.seats[actor] !== 'human' || instance.autoplay?.(actor)) return;
+    const at = step;
+    turnClock = {
+      deadline: now() + turnLimit,
+      timer: timers.set(() => {
+        if (closed || step !== at) return;
+        turnClock = null;
+        const result = instance.autoStep?.();
+        if (!result) return;
+        if (!result.ok) throw new Error(`限時代打送出無效動作：${result.reason}`);
+        step++;
+        armClock();
+        broadcast(result.events, undefined, actor);
+        scheduleBot(result.events);
+      }, turnLimit),
+    };
+  }
+  const now = options.now ?? (() => Date.now());
+  /** 離線的座位：寬限計時器與狀態 */
+  const absent = new Map<number, { state: AwaySeat['state']; since: number; timer: unknown }>();
+
+  const awayList = (): AwaySeat[] =>
+    [...absent]
+      .sort((a, b) => a[0] - b[0])
+      .map(([seat, a]) =>
+        a.state === 'away'
+          ? { seat, state: a.state, graceMs: Math.max(0, graceMs - (now() - a.since)) }
+          : { seat, state: a.state },
+      );
+  const announce = () => {
+    hub.broadcast({ t: 'presence', away: awayList() });
+  };
+  function expire(seat: number) {
+    const entry = absent.get(seat);
+    if (!entry || entry.state !== 'away' || closed) return;
+    entry.timer = null;
+    entry.state = 'expired';
+    announce();
+    if (options.onAwayExpired) options.onAwayExpired(seat);
+    else takeOver(seat);
+  }
+  function takeOver(seat: number): boolean {
+    const entry = absent.get(seat);
+    if (!entry || entry.state === 'auto' || closed || !instance.setAutoplay) return false;
+    if (entry.timer !== null) timers.clear(entry.timer);
+    entry.timer = null;
+    entry.state = 'auto';
+    instance.setAutoplay(seat, true);
+    announce();
+    armClock();
+    scheduleBot([]);
+    changed();
+    return true;
+  }
 
   const hub = createHub<KitToGuest<View, Event>>({
     version: KIT_VERSION,
     newToken: options.newToken,
+    ...(options.restore ? { tokens: new Map(options.restore.tokens) } : {}),
     timers,
     ...(options.now ? { now: options.now } : {}),
     ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
@@ -78,20 +198,51 @@ export function createHost<Setup, Action, View, Event>(
       const seat = instance.seats.findIndex((kind, i) => kind === 'human' && !taken.has(i));
       return seat < 0 ? null : seat;
     },
+    onLeave(id) {
+      const seat = id as number;
+      if (closed || absent.has(seat)) return;
+      absent.set(seat, {
+        state: 'away',
+        since: now(),
+        timer: timers.set(() => expire(seat), graceMs),
+      });
+      announce();
+    },
     onJoin(id, resumed, meta) {
       const seat = id as number;
+      const was = absent.get(seat);
+      if (was) {
+        if (was.timer !== null) timers.clear(was.timer);
+        absent.delete(seat);
+        if (was.state === 'auto') instance.setAutoplay?.(seat, false);
+      }
       if (!resumed && options.profile) {
         const others = profiles.map((p, i) => (i === seat ? null : p));
         profiles[seat] = options.profile(meta, others) ?? null;
       }
-      hub.send(seat, { t: 'full', step, actor: instance.actor(), view: instance.view(seat) });
+      // 第一位真人入座時開始第一步的計時（要在送出畫面之前，他才拿得到倒數）
+      if (turnClock === null && (step === 0 || restoring)) {
+        restoring = false;
+        armClock();
+      }
+      const left = clockLeft();
+      hub.send(seat, {
+        t: 'full',
+        step,
+        actor: instance.actor(),
+        view: instance.view(seat),
+        ...(left === undefined ? {} : { clockMs: left }),
+      });
       // 名單：座位順序，沒人介紹的是 null；大家都重送一份
       if (options.profile) {
         const roster = instance.seats.map((_, i) => profiles[i] ?? null);
         for (const other of hub.connected()) hub.send(other, { t: 'roster', profiles: roster });
       }
-      // 第一位客人入座後，輪到電腦的局面才開始走
+      // 離線名單（他自己剛回來也要拿到最新的；有人離線時其他人也要看到）
+      if (was || absent.size > 0) announce();
+      // 第一位客人入座後，輪到電腦的局面才開始走；第一位真人的計時也從這裡開始
       if (botTimer === null) scheduleBot([]);
+      changed();
     },
     onMessage(id, body) {
       if (isRecord(body) && body['t'] === 'act') {
@@ -100,7 +251,26 @@ export function createHost<Setup, Action, View, Event>(
     },
   });
 
-  function broadcast(events: readonly Event[], ack?: { seat: number; n: number; applied: number }) {
+  // 還原：有憑證的座位一開始都算離線（各自一份寬限）；代打中的繼續代打
+  for (const [seat] of options.restore?.tokens ?? []) {
+    if (options.restore?.auto.includes(seat) && instance.setAutoplay) {
+      instance.setAutoplay(seat, true);
+      absent.set(seat, { state: 'auto', since: now(), timer: null });
+    } else {
+      absent.set(seat, {
+        state: 'away',
+        since: now(),
+        timer: timers.set(() => expire(seat), graceMs),
+      });
+    }
+  }
+
+  function broadcast(
+    events: readonly Event[],
+    ack?: { seat: number; n: number; applied: number },
+    timedOut?: number,
+  ) {
+    const left = clockLeft();
     for (const id of hub.connected()) {
       const seat = id as number;
       const base = {
@@ -109,19 +279,23 @@ export function createHost<Setup, Action, View, Event>(
         actor: instance.actor(),
         events,
         view: instance.view(seat),
+        ...(left === undefined ? {} : { clockMs: left }),
+        ...(timedOut === undefined ? {} : { timedOut }),
       } as const;
       hub.send(
         seat,
         ack && ack.seat === seat ? { ...base, ack: { n: ack.n, applied: ack.applied } } : base,
       );
     }
+    changed();
   }
 
   function scheduleBot(lastEvents: readonly Event[]) {
     if (botTimer !== null) timers.clear(botTimer);
     botTimer = null;
     const actor = instance.actor();
-    if (closed || actor === null || instance.seats[actor] !== 'bot') return;
+    if (closed || actor === null) return;
+    if (instance.seats[actor] !== 'bot' && !instance.autoplay?.(actor)) return;
     botTimer = timers.set(
       () => {
         botTimer = null;
@@ -130,6 +304,7 @@ export function createHost<Setup, Action, View, Event>(
         // 電腦送出無效動作是遊戲的 bug，不是網路問題：丟出去讓它被看見
         if (!result.ok) throw new Error(`電腦送出無效動作：${result.reason}`);
         step++;
+        armClock();
         broadcast(result.events);
         scheduleBot(result.events);
       },
@@ -172,6 +347,7 @@ export function createHost<Setup, Action, View, Event>(
       return;
     }
     step += applied;
+    if (applied > 0) armClock();
     broadcast(events, { seat, n, applied });
     scheduleBot(events);
   }
@@ -179,8 +355,29 @@ export function createHost<Setup, Action, View, Event>(
   return {
     attach: (link) => hub.attach(link),
     step: () => step,
+    takeOver,
+    keepWaiting(seat) {
+      const entry = absent.get(seat);
+      if (entry?.state === 'expired') announce();
+    },
+    away: awayList,
+    snapshot() {
+      const history = instance.history?.();
+      if (!history) return null;
+      return {
+        step,
+        history: [...history],
+        tokens: [...hub.tokens()].map(([id, token]) => [id as number, token] as const),
+        profiles: instance.seats.map((_, i) => profiles[i] ?? null),
+        auto: instance.seats.flatMap((_, i) => (instance.autoplay?.(i) ? [i] : [])),
+        over: instance.actor() === null,
+      };
+    },
     close() {
       closed = true;
+      for (const entry of absent.values()) if (entry.timer !== null) timers.clear(entry.timer);
+      if (turnClock) timers.clear(turnClock.timer);
+      turnClock = null;
       if (botTimer !== null) timers.clear(botTimer);
       hub.close();
     },

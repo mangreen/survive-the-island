@@ -1,7 +1,11 @@
 /** 連到中繼伺服器：socket.io 的細節只放這裡，其他地方只看到 peerhost 的連線與大廳邏輯。 */
 import {
   joinRelayRoom,
+  keepRelayRoom,
   openRelayRoom,
+  resumeRelayRoom,
+  systemTimers,
+  upgradeLink,
   type FromHub,
   type KitToGuest,
   type SocketLike,
@@ -10,7 +14,10 @@ import {
 import type { SeatState } from '@sti/room';
 import type { GameEvent } from '@sti/rules';
 import { io } from 'socket.io-client';
-import type { JoinRoom, OpenRoom } from '../game/lobby';
+import type { GuestSide, HostSide, JoinRoom, OpenRoom, ResumeRoom } from '../game/lobby';
+import { browserRtc } from './rtc';
+import type { PeerRoutes } from './peerRoutes';
+import type { RouteStore } from './route';
 
 export interface RelayEnv {
   readonly VITE_RELAY_URL?: string | undefined;
@@ -68,15 +75,99 @@ export function connectRelay(
 /** 這款遊戲在中繼上的代號（中繼的 GAME／GAMES 要列同一個） */
 export const RELAY_GAME = 'survive-the-island';
 
-export const openerFor =
-  (socket: SocketLike): OpenRoom =>
-  (onPeer) =>
-    openRelayRoom<ToHub, FromHost>(socket, { game: RELAY_GAME }, onPeer);
+/**
+ * 每位客人的連線都在背景嘗試升級成直連（房主是回應方）；打不通就留在中繼。
+ * `rtc` 預設用瀏覽器的 WebRTC，沒有（或網址帶 `?direct=0`）就不升級。
+ */
+const upgradeGuest = (
+  link: HostSide,
+  peer: number,
+  peers: PeerRoutes | undefined,
+  rtc = browserRtc(),
+): HostSide => {
+  const wrapped = rtc ? upgradeLink(link, { role: 'answer', rtc, timers: systemTimers }) : link;
+  if (peers) {
+    peers.set(peer, 'relay');
+    if (rtc) (wrapped as ReturnType<typeof upgradeLink>).onRoute((route) => peers.set(peer, route));
+    wrapped.onClose(() => peers.set(peer, null));
+  }
+  return wrapped;
+};
 
+/** 房主的中繼連線意外斷掉時怎麼重連（重新連中繼；連不上回傳 null） */
+export type Reconnect = () => Promise<SocketLike | null>;
+
+export const reconnectRelay =
+  (url: string): Reconnect =>
+  async () => {
+    const connection = await connectRelay(url, { timeoutMs: 15_000 });
+    return connection.ok ? connection.socket : null;
+  };
+
+export const openerFor =
+  (
+    socket: SocketLike,
+    peers?: PeerRoutes,
+    reconnect?: Reconnect,
+    relayDown?: { set(down: boolean): void },
+  ): OpenRoom =>
+  async (onPeer, options) => {
+    const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
+    const opened = await openRelayRoom<ToHub, FromHost>(
+      socket,
+      { game: RELAY_GAME, ...(options?.hostKey ? { hostKey: options.hostKey } : {}) },
+      attach,
+    );
+    if (!opened.ok || !reconnect || !options?.hostKey) return opened;
+    return {
+      ok: true,
+      room: keepRelayRoom(socket, opened.room, {
+        code: opened.room.code,
+        hostKey: options.hostKey,
+        onPeer: attach,
+        reconnect,
+        onConnection: (up) => relayDown?.set(!up),
+      }),
+    };
+  };
+
+/** 房主頁面重整後接回自己的房間（用房號與只存在房主裝置的金鑰） */
+export const resumerFor =
+  (
+    socket: SocketLike,
+    code: string,
+    hostKey: string,
+    peers?: PeerRoutes,
+    reconnect?: Reconnect,
+    relayDown?: { set(down: boolean): void },
+  ): ResumeRoom =>
+  async (onPeer) => {
+    const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
+    const resumed = await resumeRelayRoom<ToHub, FromHost>(socket, { code, hostKey }, attach);
+    if (!resumed.ok || !reconnect) return resumed;
+    return {
+      ok: true,
+      room: keepRelayRoom(socket, resumed.room, {
+        code,
+        hostKey,
+        onPeer: attach,
+        reconnect,
+        onConnection: (up) => relayDown?.set(!up),
+      }),
+    };
+  };
+
+/** 客人是提出方；`route` 會跟著連線現在走中繼或直連更新（每條新連線從中繼開始） */
 export const joinerFor =
-  (socket: SocketLike, code: string): JoinRoom =>
-  () =>
-    joinRelayRoom<FromHost, ToHub>(socket, code);
+  (socket: SocketLike, code: string, route?: RouteStore, rtc = browserRtc()): JoinRoom =>
+  async () => {
+    const joined = await joinRelayRoom<FromHost, ToHub>(socket, code);
+    if (!joined.ok || !rtc) return joined;
+    const link = upgradeLink(joined.link, { role: 'offer', rtc, timers: systemTimers });
+    route?.set('relay');
+    link.onRoute((next) => route?.set(next));
+    return { ok: true, link: link as GuestSide };
+  };
 
 /** 房號：大寫字母與數字（和中繼一致，不含容易看錯的 I、O、0、1），5 碼 */
 export const ROOM_CODE = /^[A-HJ-NP-Z2-9]{5}$/;

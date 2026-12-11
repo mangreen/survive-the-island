@@ -4,13 +4,42 @@ export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';
 // 連線抽象
 export { loopbackPair, type Link } from './link';
 
+// 測試用的網路模擬（虛擬時鐘、延遲／抖動／掉包／斷線）
+export {
+  manualClock,
+  seededRandom,
+  simulatedPair,
+  type ManualClock,
+  type NetworkConditions,
+  type SimulatedControl,
+  type SimulatedOptions,
+} from './simulated';
+
+// 背景升級成 WebRTC 直連（標記法無縫切換；RTCPeerConnection 由呼叫端包成 RtcPeer 傳入）
+export {
+  DEFAULT_UPGRADE_TIMEOUT_MS,
+  upgradeLink,
+  type DirectChannel,
+  type RtcFactory,
+  type RtcPeer,
+  type Route,
+  type UpgradedLink,
+  type UpgradeOptions,
+} from './upgrade';
+export { simulatedRtc, type SimulatedRtc, type SimulatedRtcOptions } from './simulated-rtc';
+
 // 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
 export {
   joinRelayRoom,
+  KEEP_ROOM_DELAYS,
+  keepRelayRoom,
   openRelayRoom,
   RELAY_EVENTS,
+  resumeRelayRoom,
   type GuestJoinAck,
   type HostCreateAck,
+  type KeepRoomOptions,
+  type OpenRelayResult,
   type RelayDeny,
   type RelayRoom,
   type SocketLike,
@@ -23,6 +52,7 @@ export {
   type DenyReason,
   type FromHub,
   type Hub,
+  type SendOptions,
   type HubOptions,
   type PeerClient,
   type PeerClientOptions,
@@ -40,12 +70,20 @@ export {
   type GuestStatus,
   type SubmitResult,
 } from './guest';
-export { createHost, type Host, type HostOptions } from './host';
+export {
+  createHost,
+  type Host,
+  type HostOptions,
+  type HostRestore,
+  type HostSnapshot,
+} from './host';
 
 // 選項與預設值
 export {
   DEFAULT_HEARTBEAT,
+  DEFAULT_AWAY_GRACE_MS,
   DEFAULT_HOST_LIMITS,
+  DEFAULT_MAX_BUFFERED,
   resolveHeartbeat,
   systemTimers,
   withDefaults,
@@ -54,4 +92,4 @@ export {
   type HostLimits,
   type Timers,
 } from './options';
-export { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
+export { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';

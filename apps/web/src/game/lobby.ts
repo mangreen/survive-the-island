@@ -21,6 +21,7 @@ import {
 import { survivePeerGame, type RoomSetup, type SeatState } from '@sti/room';
 import type { Action, GameEvent, GameSettings, PlayerId } from '@sti/rules';
 import { openOnlineSession, type JoinFailure, type OnlineGuest } from './guestPort';
+import type { HostSave, HostSaveCore } from './hostSave';
 import { assignSeats } from './newGame';
 import { profileMeta, profileOf } from './profile';
 import { botDelay, type Session } from './session';
@@ -32,6 +33,15 @@ export type HostSide = Link<ToHub, FromHost>;
 export type GuestSide = Link<FromHost, ToHub>;
 
 export type OpenRoom = (
+  onPeer: (link: HostSide, peer: number) => void,
+  /** `hostKey`：房主金鑰，房間要能在房主重整後接回時才帶 */
+  options?: { readonly hostKey?: string },
+) => Promise<
+  | { readonly ok: true; readonly room: { readonly code: string; close(): void } }
+  | { readonly ok: false; readonly reason: string }
+>;
+/** 房主重整後接回自己的房間（房號與金鑰已經綁在函式裡） */
+export type ResumeRoom = (
   onPeer: (link: HostSide, peer: number) => void,
 ) => Promise<
   | { readonly ok: true; readonly room: { readonly code: string; close(): void } }
@@ -47,11 +57,14 @@ export interface LobbyDeps {
   readonly entropy: (n: number) => Uint32Array;
   readonly newToken: () => string;
   readonly timers: Timers;
+  /** 房主金鑰（至少 32 字元的亂數） */
+  readonly hostKey: () => string;
 }
 
 export const browserDeps = (): LobbyDeps => ({
   entropy: (n) => crypto.getRandomValues(new Uint32Array(n)),
   newToken: () => crypto.randomUUID(),
+  hostKey: () => `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll('-', ''),
   timers: {
     set: (run, ms) => setTimeout(run, ms),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -127,12 +140,83 @@ function held(link: HostSide, onMeta: () => void) {
   };
 }
 
+/** 房主端要存檔時呼叫：有內容就存，`null` 代表這一局結束了或房主離開了，把存檔清掉 */
+export type HostPersist = (core: HostSaveCore | null) => void;
+
+export interface HostLobbyOptions {
+  /** 每一步的限時（毫秒）；0 或沒給＝不限時 */
+  readonly turnLimitMs?: number;
+  /** 開局後每有變動就呼叫，讓房主重整頁面後能接回；沒給就不存 */
+  readonly persist?: HostPersist;
+}
+
+/** 房主端的遊戲（開局與重整接回共用）：電腦節奏、名單、限時、存檔都在這裡接好 */
+function buildHost(args: {
+  readonly setup: RoomSetup;
+  readonly deps: LobbyDeps;
+  readonly turnLimitMs: number;
+  readonly hostName: string;
+  readonly code: string;
+  readonly hostKey: string;
+  readonly own: () => OnlineGuest | null;
+  readonly session: () => Session | null;
+  readonly persist: HostPersist | undefined;
+  readonly resume?: HostSave['snapshot'];
+}): { readonly host: Host<SeatState, GameEvent>; readonly persistNow: () => void } {
+  const { deps, setup } = args;
+  let built: Host<SeatState, GameEvent, Action> | null = null;
+  const persistNow = () => {
+    if (!args.persist || !built) return;
+    const seat = args.own()?.getState().seat;
+    const snapshot = built.snapshot();
+    if (seat === null || seat === undefined || !snapshot) return;
+    if (snapshot.over) return args.persist(null);
+    args.persist({
+      code: args.code,
+      hostKey: args.hostKey,
+      setup,
+      seat,
+      hostName: args.hostName,
+      turnLimitMs: args.turnLimitMs,
+      snapshot,
+    });
+  };
+  built = createHost<RoomSetup, Action, SeatState, GameEvent>({
+    game: survivePeerGame,
+    setup,
+    timers: deps.timers,
+    newToken: deps.newToken,
+    profile: profileOf,
+    ...(args.turnLimitMs > 0 ? { turnLimitMs: args.turnLimitMs } : {}),
+    ...(args.resume
+      ? {
+          history: args.resume.history,
+          restore: {
+            tokens: args.resume.tokens,
+            profiles: args.resume.profiles,
+            auto: args.resume.auto,
+          },
+        }
+      : {}),
+    // 客人斷線超過寬限：不自動代打，畫面會問房主（`away` 狀態是 `expired`）
+    onAwayExpired: () => {},
+    // 電腦由房主走，節奏和單人一樣：等房主自己這邊的演出演完
+    pace: (events) => {
+      const view = args.own()?.getState().view?.view;
+      return view ? botDelay(events, view, args.session()?.getSnapshot().fast ?? false) : 0;
+    },
+    onChange: persistNow,
+  });
+  return { host: built, persistNow };
+}
+
 export async function openHostLobby(
   open: OpenRoom,
   settings: GameSettings,
   /** 房主自己的暱稱（可以是空字串） */
   hostName: string,
   deps: LobbyDeps = browserDeps(),
+  options: HostLobbyOptions = {},
 ): Promise<
   { readonly ok: true; readonly lobby: HostLobby } | { readonly ok: false; readonly reason: string }
 > {
@@ -154,18 +238,23 @@ export async function openHostLobby(
     return names;
   };
 
-  const opened = await open((link) => {
-    if (host) return void host.attach(link); // 開局後才來的：照一般流程，座位滿了會被拒絕
-    if (waiting.length >= capacity) return void link.close();
-    const entry = held(link, changed);
-    entry.onLeave(() => {
-      const at = waiting.indexOf(entry);
-      if (at >= 0) waiting.splice(at, 1); // 開局後離開的人不在名單裡
+  const turnLimitMs = options.turnLimitMs ?? 0;
+  const hostKey = deps.hostKey();
+  const opened = await open(
+    (link) => {
+      if (host) return void host.attach(link); // 開局後才來的：照一般流程，座位滿了會被拒絕
+      if (waiting.length >= capacity) return void link.close();
+      const entry = held(link, changed);
+      entry.onLeave(() => {
+        const at = waiting.indexOf(entry);
+        if (at >= 0) waiting.splice(at, 1); // 開局後離開的人不在名單裡
+        changed();
+      });
+      waiting.push(entry);
       changed();
-    });
-    waiting.push(entry);
-    changed();
-  });
+    },
+    options.persist ? { hostKey } : {},
+  );
   if (!opened.ok) return opened;
 
   const lobby: HostLobby = {
@@ -189,45 +278,134 @@ export async function openHostLobby(
       };
       let own: OnlineGuest | null = null;
       let session: Session | null = null;
-      host = createHost({
-        game: survivePeerGame,
+      const built = buildHost({
         setup,
-        timers: deps.timers,
-        newToken: deps.newToken,
-        profile: profileOf,
-        // 電腦由房主走，節奏和單人一樣：等房主自己這邊的演出演完
-        pace: (events) => {
-          const view = own?.getState().view?.view;
-          return view ? botDelay(events, view, session?.getSnapshot().fast ?? false) : 0;
-        },
+        deps,
+        turnLimitMs,
+        hostName,
+        code: opened.room.code,
+        hostKey,
+        own: () => own,
+        session: () => session,
+        persist: options.persist,
       });
+      host = built.host;
       const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
       host.attach(hostEnd);
       own = createGuest<Action, SeatState, GameEvent, string>(guestEnd, {
         ...(hostMeta ? { meta: hostMeta } : {}),
       });
       // 房主自己先入座，座位順序才固定（房主拿第一個真人座位），再接暫存的客人
-      const opened = await openOnlineSession(own, deps.timers);
-      if (!opened.ok) throw new Error('房主自己的玩家沒能入座');
-      session = opened.session;
+      const seated = await openOnlineSession(own, deps.timers);
+      if (!seated.ok) throw new Error('房主自己的玩家沒能入座');
+      session = seated.session;
       for (const entry of entries) host.attach(entry.side);
       changed();
-      return { session, seat: opened.seat, host, guest: own };
+      built.persistNow(); // 房主自己的座位確定了，第一份存檔從這裡開始
+      return { session, seat: seated.seat, host, guest: own };
     },
     close() {
+      const wasPlaying = host !== null;
       started = true;
       host?.close();
       for (const entry of waiting.splice(0)) entry.side.close();
       opened.room.close();
+      // 房主明確離開一局進行中的房間：不用接回。還沒開局就取消的不動存檔（可能是上一間還能接回的房）
+      if (wasPlaying) options.persist?.(null);
     },
   };
   return { ok: true, lobby };
 }
 
+/**
+ * 房主頁面重整後接回自己的房間：用存檔還原局面與座位憑證，向中繼證明「這是同一位房主」，
+ * 房主自己的玩家用原憑證回到原座位；客人會自動重連，用各自的憑證接回座位。
+ * 失敗原因：`broken`（存檔和目前版本不合）或中繼的原因（`no-room`＝房間已經關了、`forbidden` 等）。
+ */
+export async function resumeHostGame(
+  resume: ResumeRoom,
+  save: HostSave,
+  deps: LobbyDeps = browserDeps(),
+  options: { readonly persist?: HostPersist } = {},
+): Promise<
+  | {
+      readonly ok: true;
+      readonly game: StartedGame & { readonly close: () => void };
+    }
+  | { readonly ok: false; readonly reason: string }
+> {
+  let own: OnlineGuest | null = null;
+  let session: Session | null = null;
+  let built: ReturnType<typeof buildHost>;
+  try {
+    built = buildHost({
+      setup: save.setup,
+      deps,
+      turnLimitMs: save.turnLimitMs,
+      hostName: save.hostName,
+      code: save.code,
+      hostKey: save.hostKey,
+      own: () => own,
+      session: () => session,
+      persist: options.persist,
+      resume: save.snapshot,
+    });
+  } catch {
+    return { ok: false, reason: 'broken' }; // 日誌套不上：改版或存檔壞掉
+  }
+  const { host } = built;
+  const resumed = await resume((link) => host.attach(link));
+  if (!resumed.ok) {
+    host.close();
+    return resumed;
+  }
+  const token = save.snapshot.tokens.find(([seat]) => seat === save.seat)?.[1];
+  const meta = profileMeta(save.hostName);
+  const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
+  host.attach(hostEnd);
+  own = createGuest<Action, SeatState, GameEvent, string>(guestEnd, {
+    ...(token === undefined ? {} : { token }),
+    ...(meta ? { meta } : {}),
+  });
+  const seated = await openOnlineSession(own, deps.timers);
+  if (!seated.ok) {
+    host.close();
+    resumed.room.close();
+    return { ok: false, reason: 'broken' };
+  }
+  session = seated.session;
+  built.persistNow();
+  return {
+    ok: true,
+    game: {
+      session,
+      seat: seated.seat,
+      host,
+      guest: own,
+      close: () => {
+        host.close();
+        resumed.room.close();
+        options.persist?.(null);
+      },
+    },
+  };
+}
+
 /** 客人加入：連上房主後馬上回傳；`ready` 在房主開局、客人拿到第一份狀態時完成（或失敗） */
+/**
+ * 客人到房主的心跳（暫訂）：每 5 秒量一次來回時間，連續 20 秒聽不到房主就當作斷線、走自動重連。
+ * 直連沒有中繼的 ping/pong，靠這個偵測「無聲斷掉」（例如手機切換網路）。
+ */
+export const GUEST_HEARTBEAT = { intervalMs: 5_000, timeoutMs: 20_000 } as const;
+
 export async function joinLobby(
   join: JoinRoom,
   name: string,
+  /** `token`：回到房間時帶上次的座位憑證，接回原來的座位；`heartbeat`：測試可以關掉或換掉 */
+  options: {
+    readonly token?: string;
+    readonly heartbeat?: { readonly intervalMs: number; readonly timeoutMs: number } | null;
+  } = {},
 ): Promise<
   | {
       readonly ok: true;
@@ -241,6 +419,10 @@ export async function joinLobby(
   const meta = profileMeta(name);
   const guest = createGuest<Action, SeatState, GameEvent, string>(joined.link, {
     ...(meta ? { meta } : {}),
+    ...(options.token === undefined ? {} : { token: options.token }),
+    // 入座之後斷線不算結束：畫面會自動重連，用同一張憑證接回座位
+    resumable: true,
+    ...(options.heartbeat === null ? {} : { heartbeat: options.heartbeat ?? GUEST_HEARTBEAT }),
   });
   return { ok: true, guest, ready: openOnlineSession(guest) };
 }

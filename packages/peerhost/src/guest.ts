@@ -1,9 +1,16 @@
 import type { Link } from './link';
 import type { HeartbeatSetting, Timers } from './options';
-import { KIT_VERSION, type KitToGuest, type KitToHost } from './protocol';
-import { createPeerClient, type DenyReason, type FromHub, type ToHub } from './session';
+import { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
+import {
+  createPeerClient,
+  type DenyReason,
+  type FromHub,
+  type PeerClient,
+  type ToHub,
+} from './session';
 
-export type GuestStatus = 'connecting' | 'playing' | 'denied' | 'closed';
+/** `offline`：連線斷了但可以用 `rebind` 接回（只有 `resumable: true` 的客人，且已經入座過才會有） */
+export type GuestStatus = 'connecting' | 'playing' | 'denied' | 'closed' | 'offline';
 
 export interface GuestState<View, Event, Profile = unknown> {
   readonly status: GuestStatus;
@@ -18,6 +25,17 @@ export interface GuestState<View, Event, Profile = unknown> {
   readonly events: readonly Event[];
   /** 每個座位的自我介紹（座位順序，沒有是 null）；房主沒開這個功能時是空的 */
   readonly roster: readonly (Profile | null)[];
+  /** 哪些座位目前離線（房主通知的）；`graceMs` 是**收到那一刻**還剩的寬限，倒數請用 `awaySince` 算 */
+  readonly away: readonly AwaySeat[];
+  /** 收到離線名單的時間（用客人的 `now`，沒傳就是 Date.now），用來倒數 `graceMs` */
+  readonly awaySince: number;
+  /**
+   * 這一步的限時倒數（輪到的人是真人、房主有設限時才有）：`ms` 是**收到那一刻**還剩的時間，
+   * 倒數用 `since`（客人的 `now`）算，每位客人看到的是同一個時間限制。沒有限時就是 null。
+   */
+  readonly clock: { readonly actor: number; readonly ms: number; readonly since: number } | null;
+  /** 最近一次「時間到、由電腦代打」：哪個座位、發生在第幾步；還沒發生過是 null */
+  readonly lastTimeout: { readonly seat: number; readonly step: number } | null;
 }
 
 export type SubmitResult<View, Event, Profile = unknown> =
@@ -31,8 +49,16 @@ export type SubmitResult<View, Event, Profile = unknown> =
 export interface Guest<Action, View, Event, Profile = unknown> {
   getState(): GuestState<View, Event, Profile>;
   subscribe(listener: () => void): () => void;
+  /**
+   * 連線斷了（`status` 是 `offline`）之後，換一條新連線並用同一張憑證接回座位。
+   * 房主會重送完整狀態；斷線時還在等回覆的 `submit` 已經以 `closed` 結束，不會重送。
+   * 不是 `offline` 時沒有作用。
+   */
+  rebind(link: Link<FromHub<KitToGuest<View, Event>>, ToHub>): void;
   /** 依序送出一個或多個動作；房主回覆後完成。全部被拒絕時 ok 是 false */
   submit(...actions: readonly Action[]): Promise<SubmitResult<View, Event, Profile>>;
+  /** 到房主的來回時間（毫秒，平滑後）；沒開心跳、還沒量到、或連線斷了就是 null */
+  rtt(): number | null;
   close(): void;
 }
 
@@ -45,6 +71,11 @@ export interface GuestOptions {
   readonly heartbeat?: HeartbeatSetting;
   readonly timers?: Timers;
   readonly now?: () => number;
+  /**
+   * 入座之後連線意外斷掉時，狀態變成 `offline`（而不是 `closed`），可以用 `rebind` 接回。
+   * 自己呼叫 `close()` 還是 `closed`。預設 false。
+   */
+  readonly resumable?: boolean;
 }
 
 /** 輪替制遊戲的客人：只看得到房主送來的、屬於自己座位的畫面 */
@@ -52,14 +83,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
   link: Link<FromHub<KitToGuest<View, Event>>, ToHub>,
   options: GuestOptions = {},
 ): Guest<Action, View, Event, Profile> {
-  const client = createPeerClient<KitToGuest<View, Event>, KitToHost>(link, {
-    version: KIT_VERSION,
-    ...(options.token === undefined ? {} : { token: options.token }),
-    ...(options.meta === undefined ? {} : { meta: options.meta }),
-    ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
-    ...(options.timers ? { timers: options.timers } : {}),
-    ...(options.now ? { now: options.now } : {}),
-  });
+  const nowMs = options.now ?? (() => Date.now());
   let game = {
     view: null as View | null,
     actor: null as number | null,
@@ -67,84 +91,149 @@ export function createGuest<Action, View, Event, Profile = unknown>(
     events: [] as readonly Event[],
     started: false,
     roster: [] as readonly (Profile | null)[],
+    away: [] as readonly AwaySeat[],
+    awaySince: 0,
+    clock: null as GuestState<View, Event>['clock'],
+    lastTimeout: null as GuestState<View, Event>['lastTimeout'],
   };
   const listeners = new Set<() => void>();
   const pending = new Map<number, (result: SubmitResult<View, Event, Profile>) => void>();
   let nextN = 1;
-  let state = snapshot();
+  let client: PeerClient<KitToGuest<View, Event>, KitToHost>;
+  /** 入座過之後連線斷了、等著 rebind */
+  let lost = false;
+  let closedByUser = false;
+  let seatToken: string | null = options.token ?? null;
+  let state: GuestState<View, Event, Profile>;
 
   function snapshot(): GuestState<View, Event, Profile> {
-    const status: GuestStatus =
-      client.status === 'ready' ? (game.started ? 'playing' : 'connecting') : client.status;
+    const status: GuestStatus = lost
+      ? 'offline'
+      : client.status === 'ready'
+        ? game.started
+          ? 'playing'
+          : 'connecting'
+        : client.status;
     return {
       status,
       ...(client.denied === null ? {} : { denied: client.denied }),
       seat: typeof client.id === 'number' ? client.id : null,
-      token: client.token,
+      token: client.token ?? seatToken,
       view: game.view,
       actor: game.actor,
       step: game.step,
       events: game.events,
       roster: game.roster,
+      away: game.away,
+      awaySince: game.awaySince,
+      clock: game.clock,
+      lastTimeout: game.lastTimeout,
     };
   }
   const update = () => {
     state = snapshot();
     for (const listener of listeners) listener();
   };
+  const failPending = () => {
+    for (const settle of pending.values()) settle({ ok: false, reason: 'closed' });
+    pending.clear();
+  };
 
-  client.onStatus(() => {
-    if (client.status === 'closed') {
-      for (const settle of pending.values()) settle({ ok: false, reason: 'closed' });
-      pending.clear();
-    }
-    update();
-  });
-  client.onMessage((message) => {
-    switch (message.t) {
-      case 'full':
-        game = {
-          view: message.view,
-          actor: message.actor,
-          step: message.step,
-          events: [],
-          started: true,
-          roster: game.roster,
-        };
-        update();
-        break;
-      case 'step':
-        // 舊的或重複的更新直接丟掉
-        if (message.step <= game.step) break;
-        game = {
-          ...game,
-          view: message.view,
-          actor: message.actor,
-          step: message.step,
-          events: message.events,
-        };
-        update();
-        if (message.ack) {
-          pending.get(message.ack.n)?.({ ok: true, applied: message.ack.applied, state });
-          pending.delete(message.ack.n);
-        }
-        break;
-      case 'roster':
-        game = { ...game, roster: message.profiles as readonly (Profile | null)[] };
-        update();
-        break;
-      case 'rejected':
-        pending.get(message.n)?.({ ok: false, reason: message.reason });
-        pending.delete(message.n);
-        break;
-    }
-  });
+  function connect(next: Link<FromHub<KitToGuest<View, Event>>, ToHub>) {
+    const mine = createPeerClient<KitToGuest<View, Event>, KitToHost>(next, {
+      version: KIT_VERSION,
+      ...(seatToken === null ? {} : { token: seatToken }),
+      ...(options.meta === undefined ? {} : { meta: options.meta }),
+      ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
+      ...(options.timers ? { timers: options.timers } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
+    client = mine;
+    mine.onStatus(() => {
+      if (mine !== client) return; // 已經換成新連線，舊的不再算數
+      if (mine.token !== null) seatToken = mine.token;
+      if (mine.status === 'closed') {
+        failPending();
+        // 入座過、不是自己關的、而且客人選了可接回：等 rebind
+        if (options.resumable && !closedByUser && game.started) lost = true;
+      }
+      update();
+    });
+    mine.onMessage((message) => {
+      if (mine !== client) return;
+      switch (message.t) {
+        case 'full':
+          game = {
+            ...game,
+            view: message.view,
+            actor: message.actor,
+            step: message.step,
+            events: [],
+            started: true,
+            clock: clockOf(message.actor, message.clockMs),
+          };
+          update();
+          break;
+        case 'step':
+          // 舊的或重複的更新直接丟掉
+          if (message.step <= game.step) break;
+          game = {
+            ...game,
+            view: message.view,
+            actor: message.actor,
+            step: message.step,
+            events: message.events,
+            clock: clockOf(message.actor, message.clockMs),
+            lastTimeout:
+              message.timedOut === undefined
+                ? game.lastTimeout
+                : { seat: message.timedOut, step: message.step },
+          };
+          update();
+          if (message.ack) {
+            pending.get(message.ack.n)?.({ ok: true, applied: message.ack.applied, state });
+            pending.delete(message.ack.n);
+          }
+          break;
+        case 'roster':
+          game = { ...game, roster: message.profiles as readonly (Profile | null)[] };
+          update();
+          break;
+        case 'presence':
+          game = { ...game, away: message.away, awaySince: nowMs() };
+          update();
+          break;
+        case 'rejected':
+          pending.get(message.n)?.({ ok: false, reason: message.reason });
+          pending.delete(message.n);
+          break;
+      }
+    });
+  }
+
+  const clockOf = (
+    actor: number | null,
+    ms: number | undefined,
+  ): GuestState<View, Event>['clock'] =>
+    actor === null || ms === undefined ? null : { actor, ms, since: nowMs() };
+
+  connect(link);
+  state = snapshot();
 
   return {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    rtt: () => (lost || client.status !== 'ready' ? null : client.rtt),
+    rebind(next) {
+      if (!lost) return;
+      lost = false;
+      // 離線期間的離線名單已經過時，接回後房主會重送
+      game = { ...game, away: [], awaySince: nowMs() };
+      connect(next);
+      update();
     },
     submit(...actions) {
       if (state.status !== 'playing') return Promise.resolve({ ok: false, reason: state.status });
@@ -154,6 +243,11 @@ export function createGuest<Action, View, Event, Profile = unknown>(
         client.send({ t: 'act', n, actions });
       });
     },
-    close: () => client.close(),
+    close() {
+      closedByUser = true;
+      lost = false;
+      client.close();
+      update(); // 連線早就斷了、正在等接回時，狀態要從 offline 變成 closed
+    },
   };
 }

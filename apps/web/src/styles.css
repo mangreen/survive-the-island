@@ -1458,3 +1458,131 @@ button:disabled {
     display: none;
   }
 }
+
+/* 連線遊戲中的離線提示：浮在畫面上方，不擋住場景；房主的選擇按鈕在裡面 */
+.presence {
+  position: fixed;
+  inset: 8px 8px auto 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.presence p {
+  max-width: min(520px, 100%);
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.9rem;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+  pointer-events: auto;
+}
+
+.presence button {
+  min-height: 44px;
+  margin-top: 4px;
+}
+
+/* 每步限時的倒數：右上角的小標籤，所有人看到同一個；剩 10 秒以內變紅加粗 */
+.turn-clock {
+  position: fixed;
+  inset: 8px 8px auto auto;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.turn-clock p {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+}
+
+/* 右側有操作面板的版面（寬螢幕、手機橫向）：倒數放在棋盤區的右上角，不蓋住面板（面板寬 280px） */
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {
+  .turn-clock {
+    inset: 8px 288px auto auto;
+  }
+}
+
+.turn-clock p.urgent {
+  font-weight: 700;
+  color: #b3261e;
+  border-color: #b3261e;
+}
+
+/* 開局畫面上「接回房間」的提示：房主剛才重整或關掉頁面時出現 */
+.host-resume {
+  padding: 10px 12px;
+  background: rgb(246 239 224 / 96%);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 2px 3px 0 rgb(58 42 32 / 25%);
+}
+
+.host-resume h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.host-resume p {
+  margin: 0 0 8px;
+}
+
+.players li.room-note {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+  border: 0;
+  font-size: 0.75rem;
+}
+
+.players li.room-note strong {
+  display: inline;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+}
+
+/* 圓點顏色表示連線品質：綠（順暢）、黃（稍慢）、紅（很慢）、灰（還量不到） */
+.link-route::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #8a8576;
+}
+
+.link-route[data-quality='good']::before {
+  background: #2f9e5b;
+}
+
+.link-route[data-quality='fair']::before {
+  background: #d9a521;
+}
+
+.link-route[data-quality='poor']::before {
+  background: #c8372d;
+}
+
+.host-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

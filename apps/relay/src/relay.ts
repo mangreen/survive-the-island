@@ -1,9 +1,10 @@
 /**
  * 中繼伺服器：房號登記與訊息轉發。**不看也不改訊息內容**（`body` 是不透明的 JSON），也不留任何紀錄。
  * 房主開房得到房號；客人用房號加入；客人只能和房主講話，彼此之間不通。
- * 房主一斷線就關房、通知客人（斷線接回留給之後的版本）。
+ * 房主一斷線就關房、通知客人；開房時帶了「房主金鑰」的，房主斷線後房間會保留一小段時間（`hostResumeMs`），
+ * 房主頁面重整後用房號與金鑰接回同一間房（中繼只在記憶體裡存金鑰的雜湊，不存金鑰）。
  */
-import { randomInt as cryptoRandomInt } from 'node:crypto';
+import { createHash, randomInt as cryptoRandomInt, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
@@ -65,6 +66,11 @@ export interface RelayOptions {
   readonly idleRoomMs?: number;
   /** 多久檢查一次閒置房間（毫秒）；預設 idleRoomMs 的一半，最多 60 秒 */
   readonly idleSweepMs?: number;
+  /**
+   * 房主金鑰：開房時帶了金鑰的房間，房主斷線後保留這麼久（毫秒），讓房主重整頁面後用金鑰接回；
+   * 時間到房間就關。沒帶金鑰的房間照舊，房主一斷線就關。預設 2 分鐘（暫訂）
+   */
+  readonly hostResumeMs?: number;
   /** 回傳 [0, max) 的整數；正式環境用安全亂數 */
   readonly randomInt?: (max: number) => number;
   readonly now?: () => number;
@@ -103,12 +109,17 @@ const DEFAULTS = {
   budgetBytesPerHour: 200 * 1024 * 1024,
   roomCodeLength: 5,
   idleRoomMs: 30 * 60 * 1000,
+  // 暫訂：重整頁面或瀏覽器重開通常幾十秒內回得來
+  hostResumeMs: 2 * 60 * 1000,
 } as const;
 
 /** 超過流量上限這麼多次就斷線 */
 const MAX_VIOLATIONS = 50;
 
-const hostCreate = z.object({ game: z.string().min(1).max(40) });
+/** 房主金鑰：客人端用安全亂數產生，至少 32 字元（128 位元以上）才收，猜不到 */
+const hostKey = z.string().min(32).max(128);
+const hostCreate = z.object({ game: z.string().min(1).max(40), hostKey: hostKey.optional() });
+const hostResume = z.object({ code: z.string().min(1).max(12), hostKey });
 const guestJoin = z.object({ code: z.string().min(1).max(12) });
 const toHost = z.object({ body: z.json() });
 const toPeer = z.object({ peer: z.number().int().nonnegative(), body: z.json() });
@@ -201,6 +212,9 @@ class RecentEvents {
   }
 }
 
+/** 金鑰只留雜湊（比對用）；金鑰本身不存 */
+const hashKey = (key: string): Buffer => createHash('sha256').update(key).digest();
+
 /** 連線的來源 IP：前面有 `trustProxy` 層可信的代理時，取 X-Forwarded-For 由右數來第 trustProxy 個 */
 export function clientIp(
   forwardedFor: string | string[] | undefined,
@@ -218,7 +232,12 @@ export function clientIp(
 interface Room {
   readonly code: string;
   readonly game: string;
-  readonly host: Socket;
+  /** 房主的連線；null＝房主暫時離開（只有開房時帶了金鑰的房間會這樣），等他帶金鑰回來 */
+  host: Socket | null;
+  /** 房主金鑰的 SHA-256；沒帶金鑰的房間是 null。金鑰本身不留 */
+  hostKeyHash: Buffer | null;
+  /** 房主離開的時間（用 now()）；有房主在就是 null */
+  orphanedAt: number | null;
   readonly guests: Map<number, Socket>;
   nextPeer: number;
   /** 最後一次有訊息的時間（用 now()） */
@@ -254,7 +273,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const randomInt = options.randomInt ?? ((max: number) => cryptoRandomInt(max));
   const now = options.now ?? Date.now;
   const idleRoomMs = options.idleRoomMs ?? DEFAULTS.idleRoomMs;
-  const idleSweepMs = options.idleSweepMs ?? Math.min(60_000, Math.max(10, idleRoomMs / 2));
+  const hostResumeMs = options.hostResumeMs ?? DEFAULTS.hostResumeMs;
+  const idleSweepMs =
+    options.idleSweepMs ?? Math.min(60_000, Math.max(10, idleRoomMs / 2), hostResumeMs / 2);
   const budget = new HourlyBudget(options.budgetBytesPerHour ?? DEFAULTS.budgetBytesPerHour, now);
 
   const resolve = (limits: GameLimits | undefined, origins: readonly string[]): Game => ({
@@ -283,6 +304,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const roomOf = new WeakMap<Socket, Role>();
   const connectionsByIp = new Map<string, number>();
   const createdByIp = new RecentEvents();
+  const resumedByIp = new RecentEvents();
   let connections = 0;
 
   const http = createServer((req, res) => {
@@ -319,9 +341,20 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   function closeRoom(room: Room, reason: 'idle' | 'busy') {
     if (rooms.get(room.code) === room) rooms.delete(room.code);
     for (const socket of [room.host, ...room.guests.values()]) {
+      if (!socket) continue;
       roomOf.delete(socket);
       socket.emit('room-closed', { reason });
       socket.disconnect(true);
+    }
+    room.guests.clear();
+  }
+
+  /** 通知並斷開房間裡所有客人（房主離開或被取代） */
+  function dropGuests(room: Room) {
+    for (const guest of room.guests.values()) {
+      roomOf.delete(guest);
+      guest.emit('host-down');
+      guest.disconnect(true);
     }
     room.guests.clear();
   }
@@ -395,11 +428,21 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         code,
         game: id,
         host: socket,
+        hostKeyHash: input.data.hostKey ? hashKey(input.data.hostKey) : null,
+        orphanedAt: null,
         guests: new Map(),
         nextPeer: 1,
         lastActive: now(),
       };
       rooms.set(code, room);
+      becomeHost(room, game);
+      reply({ ok: true, code });
+    });
+
+    /** 這條連線成為房間的房主（開房或接回） */
+    const becomeHost = (room: Room, game: Game) => {
+      room.host = socket;
+      room.orphanedAt = null;
       roomOf.set(socket, { role: 'host', room, peer: 0 });
       // 房主每一步要發給每位客人，額度放大客人數上限倍
       bucket = new TokenBucket(
@@ -412,7 +455,42 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         byteRate.perSecond * game.maxGuests,
         now,
       );
-      reply({ ok: true, code });
+    };
+
+    // 房主頁面重整後帶房號與金鑰接回同一間房。金鑰對才接；舊的房主連線（如果還沒被中繼發現斷了）被取代，
+    // 客人一律斷線重連（房主端的客人身分是新的連線，接回座位靠遊戲層的座位憑證，不靠中繼的編號）
+    socket.on('host:resume', (raw: unknown, ack: unknown) => {
+      if (!allowed()) return;
+      const reply = asAck(ack);
+      const input = hostResume.safeParse(raw);
+      if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
+      const room = rooms.get(input.data.code.toUpperCase());
+      if (!room?.hostKeyHash) return reply({ ok: false, reason: 'no-room' });
+      const game = gameFor(room.game);
+      if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
+      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      // 猜金鑰沒有意義（128 位元），這裡限的是濫用：同一個 IP 一分鐘內的嘗試次數
+      if (!resumedByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute * 3))
+        return reply({ ok: false, reason: 'rate-limited' });
+      if (!timingSafeEqual(hashKey(input.data.hostKey), room.hostKeyHash))
+        return reply({ ok: false, reason: 'forbidden' });
+      const old = room.host;
+      if (old) {
+        roomOf.delete(old);
+        old.disconnect(true);
+      }
+      dropGuests(room);
+      room.lastActive = now();
+      becomeHost(room, game);
+      reply({ ok: true, code: room.code });
+    });
+
+    // 房主明確離開（不是重整）：馬上關房，不保留
+    socket.on('host:close', () => {
+      const host = as('host');
+      if (!host) return;
+      host.room.hostKeyHash = null;
+      socket.disconnect(true);
     });
 
     socket.on('guest:join', (raw: unknown, ack: unknown) => {
@@ -426,6 +504,8 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
       if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
       if (room.guests.size >= game.maxGuests) return reply({ ok: false, reason: 'room-full' });
+      // 房主重整中（保留期間）：客人先等，稍後再試
+      if (!room.host) return reply({ ok: false, reason: 'host-away' });
       const peer = room.nextPeer++;
       room.lastActive = now();
       room.guests.set(peer, socket);
@@ -441,7 +521,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       const guest = as('guest');
       const input = toHost.safeParse(raw);
       if (guest && input.success && forward(guest, input.data.body)) {
-        guest.room.host.emit('peer-msg', { peer: guest.peer, body: input.data.body });
+        guest.room.host?.emit('peer-msg', { peer: guest.peer, body: input.data.body });
       }
     });
 
@@ -476,17 +556,17 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!entry) return;
       const { room } = entry;
       if (entry.role === 'guest') {
-        if (room.guests.delete(entry.peer)) room.host.emit('peer-close', { peer: entry.peer });
+        if (room.guests.delete(entry.peer)) room.host?.emit('peer-close', { peer: entry.peer });
         return;
       }
-      // 房主離開：關房，通知並斷開所有客人
-      rooms.delete(room.code);
-      for (const guest of room.guests.values()) {
-        roomOf.delete(guest);
-        guest.emit('host-down');
-        guest.disconnect(true);
+      // 房主離開：通知並斷開所有客人；有房主金鑰的房間保留一小段時間等他接回，沒有的就關房
+      dropGuests(room);
+      if (room.hostKeyHash && rooms.get(room.code) === room) {
+        room.host = null;
+        room.orphanedAt = now();
+      } else {
+        rooms.delete(room.code);
       }
-      room.guests.clear();
     });
 
     // 所有處理器都掛好之後才斷線，斷線時的記帳才一定會被扣回來
@@ -504,9 +584,12 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const sweeper = setInterval(() => {
     const t = now();
     for (const room of [...rooms.values()]) {
-      if (t - room.lastActive > idleRoomMs) closeRoom(room, 'idle');
+      // 房主離開太久沒接回：房間不留了（客人重連時會得到「沒有這間房」）
+      if (room.orphanedAt !== null && t - room.orphanedAt > hostResumeMs) closeRoom(room, 'idle');
+      else if (t - room.lastActive > idleRoomMs) closeRoom(room, 'idle');
     }
     createdByIp.sweep(t, 60_000);
+    resumedByIp.sweep(t, 60_000);
   }, idleSweepMs);
   sweeper.unref();
 

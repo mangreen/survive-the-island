@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../i18n';
-import { ROOM_SETTINGS, type RoomSettingId } from './options';
+import {
+  DEFAULT_SELECTION,
+  ONLINE_ONLY,
+  ROOM_SETTINGS,
+  turnLimitMs,
+  type RoomSettingId,
+} from './options';
 
 const ids = Object.keys(ROOM_SETTINGS) as RoomSettingId[];
 
@@ -31,5 +37,17 @@ describe('房間設定', () => {
         expect(option.effect.length).toBeLessThanOrEqual(18);
       }
     }
+  });
+});
+
+describe('每步限時', () => {
+  it('只有 30、60 秒，預設 60 秒；秒數換成毫秒', () => {
+    expect(ROOM_SETTINGS.turnLimit.options).toEqual(['30', '60']);
+    expect(turnLimitMs(DEFAULT_SELECTION)).toBe(60_000);
+    expect(turnLimitMs({ ...DEFAULT_SELECTION, turnLimit: '30' })).toBe(30_000);
+  });
+
+  it('每步限時是線上對戰才有的設定', () => {
+    expect(ONLINE_ONLY).toContain('turnLimit');
   });
 });

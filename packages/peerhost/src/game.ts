@@ -24,6 +24,23 @@ export interface GameInstance<Action, View, Event> {
   submit(seat: number, action: Action): StepResult<Event>;
   /** 輪到電腦時走一步；沒輪到電腦回傳 null */
   stepBot(): StepResult<Event> | null;
+  /**
+   * 選用：不管輪到的是真人還是電腦，都由電腦替**目前輪到的人**走這一步（限時到了用）。
+   * 只影響這一步，不改變座位種類；沒實作的遊戲就不支援限時。
+   */
+  autoStep?(): StepResult<Event> | null;
+  /**
+   * 選用：讓電腦暫時代打某個**真人**座位（他離線時）。`on = false` 還給真人。
+   * 開著的座位輪到時 `stepBot()` 會替他走；沒實作這兩個方法的遊戲就不支援代打，離線的人只能等。
+   * 代打只影響之後誰來走，不改變已經發生的步驟，所以動作日誌與重放不受影響。
+   */
+  setAutoplay?(seat: number, on: boolean): void;
+  autoplay?(seat: number): boolean;
+  /**
+   * 選用：到目前為止所有動作（含電腦與代打走的），依序。拿它加上 `setup` 呼叫 `create(setup, history)`
+   * 必須重建出同一個局面——規則是確定性的遊戲才能支援。沒實作就不能做房主重整接回（`Host.snapshot()` 回傳 null）。
+   */
+  history?(): readonly Action[];
 }
 
 export interface HostedGame<Setup, Action, View, Event> {

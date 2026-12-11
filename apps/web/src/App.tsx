@@ -1,52 +1,178 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { GameSettings } from '@sti/rules';
 import { openSolo, startSolo, type SoloGame } from './game/newGame';
 import { GameScreen } from './game/GameScreen';
+import { clearHostSave, loadHostSave, type HostSave } from './game/hostSave';
+import type { Route } from '@sti/peerhost';
+import type { OnlineGuest } from './game/guestPort';
+import { keepScreenAwake } from './online/wakeLock';
+import type { LinkInfo } from './online/linkInfo';
+import type { PeerRoutes } from './online/peerRoutes';
+import type { RouteStore, ValueStore } from './online/route';
+import { clearGuestSave, loadGuestSave, type GuestSave } from './game/guestSave';
 import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
 import { offlineStore } from './offline';
 import {
   HostLobbyScreen,
   JoinScreen,
+  RejoinScreen,
+  ResumeHostScreen,
   useConnectionLost,
   useRoster,
   type OnlineGame,
 } from './online/OnlineScreens';
+import { PresenceNotice } from './online/PresenceNotice';
+import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { t } from './i18n';
-import { DEFAULT_SELECTION, gameSettings } from './room-settings/options';
+import { DEFAULT_SELECTION, gameSettings, turnLimitMs } from './room-settings/options';
 import { SetupScreen, type SetupChoice } from './setup/SetupScreen';
 
 type Screen =
   | { kind: 'setup' }
   | { kind: 'prototype' }
   /** 連線：房主建房等人／客人輸入房號 */
-  | { kind: 'online-host'; settings: GameSettings; shuffle: boolean; name: string }
+  | {
+      kind: 'online-host';
+      settings: GameSettings;
+      turnLimitMs: number;
+      shuffle: boolean;
+      name: string;
+    }
+  /** 房主重整頁面後接回自己的房間 */
+  | { kind: 'online-resume'; save: HostSave }
   | { kind: 'online-join'; code: string }
+  /** 房客誤離頁面後回到房間 */
+  | { kind: 'online-rejoin'; save: GuestSave }
   /** 連線的一局：離開時要收掉房間或連線 */
   | { kind: 'online-game'; game: OnlineGame }
   /** round 每開一局加一，讓遊戲畫面整個重建，不留上一局的選擇 */
   | ({ kind: 'game'; settings: GameSettings; shuffle: boolean; round: number } & SoloGame);
 
-/** 打開的是朋友分享的連結（?room=房號）就直接進加入畫面；沒有中繼可連時不用 */
+/**
+ * 打開的是朋友分享的連結（?room=房號）就直接進加入畫面；沒有中繼可連時不用。
+ * 這台裝置存著同一間房間的座位憑證（剛才誤按上一頁、重整了頁面）就直接回到原來的座位，不當成新來的人。
+ */
 function firstScreen(): Screen {
-  const code = currentRelayUrl() ? roomFromSearch(location.search) : null;
-  return code ? { kind: 'online-join', code } : { kind: 'setup' };
+  const relay = currentRelayUrl();
+  const code = relay ? roomFromSearch(location.search) : null;
+  if (!code) return { kind: 'setup' };
+  const save = loadGuestSave();
+  if (save && save.code === code && save.relay === relay) return { kind: 'online-rejoin', save };
+  return { kind: 'online-join', code };
+}
+
+/** 客人這條連線現在走哪裡；房主自己沒有（undefined） */
+function useRoute(store: RouteStore | undefined): Route | undefined {
+  return useSyncExternalStore(
+    (listener) => store?.subscribe(listener) ?? (() => undefined),
+    () => store?.get(),
+  );
+}
+
+/** 房主：各客人現在走直連／中繼的條數 */
+function usePeerCounts(peers: PeerRoutes | undefined): string | undefined {
+  return useSyncExternalStore(
+    (listener) => peers?.subscribe(listener) ?? (() => undefined),
+    () => peers?.snapshot(),
+  );
+}
+
+/** 到房主的來回時間：沒有事件可以訂閱，每 2 秒看一次 */
+function useRtt(guest: OnlineGuest, enabled: boolean): number | null {
+  const [rtt, setRtt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const read = () => setRtt(guest.rtt());
+    const id = window.setInterval(read, 2000);
+    return () => window.clearInterval(id);
+  }, [guest, enabled]);
+  return enabled ? rtt : null;
+}
+
+/** 玩家欄那條細列要顯示的連線狀況：客人看自己這條，房主看各客人的路徑 */
+function useLinkInfo(game: OnlineGame): LinkInfo | undefined {
+  const route = useRoute(game.route);
+  const peerCounts = usePeerCounts(game.peers);
+  const rtt = useRtt(game.guest, game.route !== undefined);
+  if (peerCounts !== undefined) {
+    const [direct = 0, relay = 0] = peerCounts.split('/').map(Number);
+    return { kind: 'host', direct, relay };
+  }
+  return route === undefined ? undefined : { kind: 'guest', route, rtt };
+}
+
+/** 訂閱 ValueStore（沒有這個 store 就固定回傳預設值） */
+function useStoreValue<T>(store: ValueStore<T> | undefined, fallback: T): T {
+  return useSyncExternalStore(
+    (listener) => store?.subscribe(listener) ?? (() => undefined),
+    () => store?.get() ?? fallback,
+  );
 }
 
 function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
   const lost = useConnectionLost(game.guest);
   const roster = useRoster(game.guest);
+  const { session } = game;
+  const link = useLinkInfo(game);
+  const cause = useStoreValue(game.cause, 'unknown' as const);
+  const relayDown = useStoreValue(game.relayDown, false);
+  const over = useSyncExternalStore(
+    session.subscribe,
+    () => session.getSnapshot().view.phase.kind === 'over',
+  );
+  // 線上對戰進行中保持螢幕開啟（手機鎖屏會讓連線中斷）
+  useEffect(() => {
+    if (over || lost) return;
+    return keepScreenAwake();
+  }, [over, lost]);
+  const isGuest = game.host === undefined;
+  // 房客自己按「離開」也算誤觸的可能：存檔留著，回開局畫面還能「回到房間」（真的不要了按「不回去了」）
+  const leaving = useRef(false);
+  const leave = () => {
+    // 進行中離開先確認，避免誤觸；已結束或連線已斷的不用問
+    if (!over && !lost) {
+      const ask = isGuest ? t.online.game.leaveGuestConfirm : t.online.game.leaveHostConfirm;
+      if (!window.confirm(ask)) return;
+    }
+    leaving.current = true;
+    onLeave();
+  };
+  // 房客的存檔只在這一局還能回去時留著：結束了或連線真的斷了就清掉，不再提示回到房間
+  useEffect(() => {
+    if (isGuest && !leaving.current && (over || lost)) clearGuestSave(undefined, game.code);
+  }, [isGuest, over, lost, game.code]);
+  // 進行中的線上房間：誤按上一頁、關掉分頁或重新整理前先問一聲（瀏覽器會顯示自己的確認框）
+  useEffect(() => {
+    if (over || lost) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [over, lost]);
   return (
     <>
       <GameScreen
         session={game.session}
-        onLeave={onLeave}
-        onRestart={onLeave}
+        onLeave={leave}
+        onRestart={leave}
         online
         roster={roster}
+        roomCode={game.code}
+        link={link}
       />
+      <PresenceNotice
+        guest={game.guest}
+        host={game.host}
+        roster={roster}
+        cause={cause}
+        relayDown={relayDown}
+      />
+      <TurnClock guest={game.guest} roster={roster} />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>
@@ -69,6 +195,8 @@ export function App() {
   }));
   // 每次回到開局畫面重讀，拿到的房間還沒被任何一局用過
   const [saved, setSaved] = useState(loadSave);
+  const [hostSave, setHostSave] = useState(() => loadHostSave());
+  const [guestSave, setGuestSave] = useState(() => loadGuestSave());
   const offline = useSyncExternalStore(offlineStore.subscribe, offlineStore.get);
   const relay = currentRelayUrl();
   // 開局要等房間的 Worker 回應（通常不到一眨眼）；這段時間再按一次開始不要開兩局
@@ -76,6 +204,8 @@ export function App() {
   const back = () => {
     if (screen.kind === 'game') screen.dispose();
     setSaved(loadSave());
+    setHostSave(loadHostSave());
+    setGuestSave(loadGuestSave());
     setScreen({ kind: 'setup' });
     // 分享連結帶的房號用過就拿掉，重新整理才不會又跳進加入畫面
     if (location.search) history.replaceState(null, '', location.pathname);
@@ -107,9 +237,30 @@ export function App() {
       <HostLobbyScreen
         relay={relay}
         settings={screen.settings}
+        turnLimitMs={screen.turnLimitMs}
         shuffle={screen.shuffle}
         name={screen.name}
         onStarted={(game) => setScreen({ kind: 'online-game', game })}
+        onBack={back}
+      />
+    );
+  }
+  if (screen.kind === 'online-resume' && relay) {
+    return (
+      <ResumeHostScreen
+        relay={relay}
+        save={screen.save}
+        onResumed={(game) => setScreen({ kind: 'online-game', game })}
+        onBack={back}
+      />
+    );
+  }
+  if (screen.kind === 'online-rejoin' && relay) {
+    return (
+      <RejoinScreen
+        relay={relay}
+        save={screen.save}
+        onJoined={(game) => setScreen({ kind: 'online-game', game })}
         onBack={back}
       />
     );
@@ -172,6 +323,18 @@ export function App() {
           0,
         )
       }
+      hostRoom={relay && hostSave?.relay === relay ? hostSave.code : null}
+      onResumeHost={() => hostSave && setScreen({ kind: 'online-resume', save: hostSave })}
+      onDiscardHost={() => {
+        clearHostSave();
+        setHostSave(null);
+      }}
+      guestRoom={relay && guestSave?.relay === relay ? guestSave.code : null}
+      onRejoin={() => guestSave && setScreen({ kind: 'online-rejoin', save: guestSave })}
+      onDiscardGuest={() => {
+        clearGuestSave();
+        setGuestSave(null);
+      }}
       onPrototype={() => setScreen({ kind: 'prototype' })}
       online={
         relay
@@ -180,6 +343,7 @@ export function App() {
                 setScreen({
                   kind: 'online-host',
                   settings: gameSettings(choice.room, choice.opponents + 1),
+                  turnLimitMs: turnLimitMs(choice.room),
                   shuffle: choice.room.seating === 'random',
                   name: choice.nickname,
                 }),

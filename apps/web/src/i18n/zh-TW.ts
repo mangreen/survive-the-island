@@ -58,6 +58,13 @@ const roomSettings: RoomSettingText = {
       fixed: { label: '固定', effect: '你坐第一位，顏色依座位。' },
     },
   },
+  turnLimit: {
+    title: '每步限時',
+    options: {
+      '30': { label: '30 秒', effect: '逾時電腦代走一步，節奏較快。' },
+      '60': { label: '60 秒', effect: '逾時電腦代走一步，時間較寬裕。' },
+    },
+  },
 };
 
 export const zhTW = {
@@ -104,6 +111,18 @@ export const zhTW = {
     noSaveHelp: '你是真人玩家，其他座位由電腦操作。這個瀏覽器不能存檔，離開後進度會消失。',
     brokenSave: '上一局的存檔和目前版本不合，沒辦法接續。開新局會換成新的存檔。',
     resume: '繼續上一局',
+    hostResume: {
+      title: (code: string) => `你的線上房間 ${code} 還沒結束`,
+      help: '剛才重新整理或關掉了頁面？約 2 分鐘內可以接回自己開的房間，朋友會自動重連回來。',
+      resume: '接回房間',
+      discard: '放棄這間房間',
+    },
+    guestResume: {
+      title: (code: string) => `你加入的線上房間 ${code} 還沒結束`,
+      help: '剛才誤按上一頁、離開、關掉或重新整理了頁面？按「回到房間」就能回到原來的座位。',
+      resume: '回到房間',
+      discard: '不回去了',
+    },
     offlineReady: '遊戲檔案已存在這台裝置，斷網也能玩。',
     updateReady: '有新版本。更新後頁面會重新整理；如果規則有改，上一局可能接不回來。',
     updateNow: '更新',
@@ -163,6 +182,23 @@ export const zhTW = {
       starting: '開局中…',
       cancel: '取消房間',
     },
+    resume: {
+      heading: '接回房間',
+      connecting: (code: string) => `正在接回房間 ${code}…`,
+      retry: '再試一次',
+      back: '回開局畫面',
+      gone: '這間房間已經關閉了（離開超過約 2 分鐘，或中繼伺服器重新啟動），這一局無法接回。',
+      broken: '存檔和目前版本不合，這一局無法接回。',
+    },
+    rejoin: {
+      heading: '回到房間',
+      connecting: (code: string) => `正在回到房間 ${code}…`,
+      hostAway: '房主暫時離開了，等他回來…',
+      retry: '再試一次',
+      back: '回開局畫面',
+      gone: '這間房間已經關閉了（房主離開了，或中繼伺服器重新啟動），回不去了。',
+      denied: '座位已經不能接回了（房間版本不同，或座位換人了）。',
+    },
     join: {
       heading: '加入連線房間',
       code: '房號',
@@ -175,8 +211,33 @@ export const zhTW = {
       leave: '離開房間',
     },
     game: {
+      roomCode: (code: string) => `房號 ${code}`,
+      leaveGuestConfirm: '確定要離開嗎？之後可以在開局畫面按「回到房間」回來。',
+      leaveHostConfirm: '你是房主，離開會讓所有人的連線中斷。確定要離開嗎？',
+      link: {
+        route: { relay: '連線：經中繼', direct: '連線：直連' },
+        host: (direct: number, relay: number) => `客人連線：直連 ${direct}・經中繼 ${relay}`,
+        hostNone: '客人連線：目前沒有人在線',
+      },
+      roomCodeHelp: '不小心離開了？到開局畫面按「回到房間」就能回來。',
       lost: '連線中斷了，這一局無法繼續。',
       leave: '回開局畫面',
+      // 連線中斷、原因還沒判斷出來時用中性的說法；判斷出來再說清楚是誰斷線
+      reconnecting: '連線中斷了，正在重新連線…',
+      reconnectingNetwork: '你的網路連線中斷了，正在重新連線…',
+      reconnectingHostAway: '房主暫時離開了，等他回來…',
+      // 其他玩家離線的提示（房主與所有人都看得到）
+      away: (name: string, seconds: number) => `${name} 斷線了，等他回來（還剩 ${seconds} 秒）`,
+      expiredGuest: (name: string) => `${name} 還沒回來，房主正在決定怎麼處理他的座位…`,
+      expiredHost: (name: string) => `${name} 還沒回來。要讓電腦暫時代打，還是繼續等？`,
+      waiting: (name: string) => `繼續等 ${name} 回來。`,
+      auto: (name: string) => `${name} 斷線中，由電腦暫時代打；他回來就接回座位。`,
+      takeOver: '電腦暫時代打',
+      keepWaiting: '繼續等',
+      clockYou: (seconds: number) => `輪到你，還有 ${seconds} 秒`,
+      clockOther: (name: string, seconds: number) => `${name} 還有 ${seconds} 秒`,
+      timedOut: (name: string) => `${name} 時間到，電腦替他走了這一步。`,
+      takeOverNow: '改由電腦代打',
     },
   },
   game: {
