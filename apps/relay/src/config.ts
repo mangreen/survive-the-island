@@ -39,6 +39,9 @@ export interface CheckedGame {
   readonly maxGuests?: number | undefined;
   readonly maxMessageBytes?: number | undefined;
   readonly rate?: { readonly burst: number; readonly perSecond: number } | undefined;
+  readonly escrow?: boolean | undefined;
+  readonly claimAfterMs?: number | undefined;
+  readonly escrowKeepMs?: number | undefined;
 }
 
 export interface CheckedFields {
@@ -61,6 +64,9 @@ export interface CheckedFields {
   readonly idleRoomMs?: number | undefined;
   readonly idleSweepMs?: number | undefined;
   readonly hostResumeMs?: number | undefined;
+  readonly escrow?: boolean | undefined;
+  readonly claimAfterMs?: number | undefined;
+  readonly escrowKeepMs?: number | undefined;
 }
 
 /** 回傳所有問題（空陣列 = 沒問題）。上限一律要有限：沒有「不限制」這個選項 */
@@ -89,6 +95,15 @@ export function checkRelayConfig(config: CheckedFields): string[] {
     range(`${where}maxGuests`, limits.maxGuests, 1, 63);
     range(`${where}maxMessageBytes`, limits.maxMessageBytes, 1024, 8 * 1024 * 1024);
     rateOk(`${where}rate`, limits.rate);
+    // 房主換人：太短會把只是網路慢的房主誤換掉；太長客人乾等。保留時間必須比等待時間長
+    range(`${where}claimAfterMs`, limits.claimAfterMs, 1000, 60 * 60 * 1000);
+    range(`${where}escrowKeepMs`, limits.escrowKeepMs, 1000, 24 * 60 * 60 * 1000);
+    if (
+      limits.claimAfterMs !== undefined &&
+      limits.escrowKeepMs !== undefined &&
+      limits.escrowKeepMs <= limits.claimAfterMs
+    )
+      problems.push(`${where}escrowKeepMs 要比 claimAfterMs 長，否則來不及接手`);
   };
   if (config.games !== undefined && config.origins !== undefined)
     problems.push('origins（開放模式）和 games（嚴格模式）只能擇一');

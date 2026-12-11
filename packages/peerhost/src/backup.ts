@@ -88,6 +88,21 @@ export function generateBackupKey(crypto: CryptoLike = defaultCrypto()): string 
   return toBase64(crypto.getRandomValues(new Uint8Array(32)));
 }
 
+/** 產生接手憑證（隨機 256 位元，base64）：房主把它交給客人，中繼只存它的雜湊 */
+export const generateClaimSecret = (crypto: CryptoLike = defaultCrypto()): string =>
+  toBase64(crypto.getRandomValues(new Uint8Array(32)));
+
+const hex = (bytes: Uint8Array): string =>
+  [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** 接手憑證的雜湊（SHA-256，小寫十六進位 64 字元）：託管鑰匙時交給中繼，接手時中繼比對憑證 */
+export async function hashClaimSecret(
+  secret: string,
+  crypto: CryptoLike = defaultCrypto(),
+): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(secret))));
+}
+
 const importKey = (crypto: CryptoLike, key: string, usage: 'encrypt' | 'decrypt') => {
   const raw = fromBase64(key);
   if (raw.length !== 32) throw new RangeError('備份鑰匙必須是 256 位元');
