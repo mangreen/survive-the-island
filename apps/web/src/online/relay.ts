@@ -105,7 +105,12 @@ export const reconnectRelay =
   };
 
 export const openerFor =
-  (socket: SocketLike, peers?: PeerRoutes, reconnect?: Reconnect): OpenRoom =>
+  (
+    socket: SocketLike,
+    peers?: PeerRoutes,
+    reconnect?: Reconnect,
+    relayDown?: { set(down: boolean): void },
+  ): OpenRoom =>
   async (onPeer, options) => {
     const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
     const opened = await openRelayRoom<ToHub, FromHost>(
@@ -121,6 +126,7 @@ export const openerFor =
         hostKey: options.hostKey,
         onPeer: attach,
         reconnect,
+        onConnection: (up) => relayDown?.set(!up),
       }),
     };
   };
@@ -133,6 +139,7 @@ export const resumerFor =
     hostKey: string,
     peers?: PeerRoutes,
     reconnect?: Reconnect,
+    relayDown?: { set(down: boolean): void },
   ): ResumeRoom =>
   async (onPeer) => {
     const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
@@ -140,7 +147,13 @@ export const resumerFor =
     if (!resumed.ok || !reconnect) return resumed;
     return {
       ok: true,
-      room: keepRelayRoom(socket, resumed.room, { code, hostKey, onPeer: attach, reconnect }),
+      room: keepRelayRoom(socket, resumed.room, {
+        code,
+        hostKey,
+        onPeer: attach,
+        reconnect,
+        onConnection: (up) => relayDown?.set(!up),
+      }),
     };
   };
 

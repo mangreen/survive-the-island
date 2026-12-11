@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRouteStore } from './route';
+import { createRouteStore, createValueStore } from './route';
 import { browserRtc, directEnabled } from './rtc';
 
 describe('連線路徑', () => {
@@ -31,5 +31,20 @@ describe('直連開關', () => {
     expect('RTCPeerConnection' in globalThis).toBe(false);
     expect(browserRtc('')).toBeUndefined();
     expect(browserRtc('?direct=0')).toBeUndefined();
+  });
+});
+
+describe('可訂閱的值', () => {
+  it('改變才通知，取消訂閱後不再通知', () => {
+    const store = createValueStore<'a' | 'b'>('a');
+    let calls = 0;
+    const stop = store.subscribe(() => calls++);
+    store.set('a');
+    expect(calls).toBe(0);
+    store.set('b');
+    expect([store.get(), calls]).toEqual(['b', 1]);
+    stop();
+    store.set('a');
+    expect(calls).toBe(1);
   });
 });

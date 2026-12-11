@@ -131,6 +131,26 @@ describe('房主意外斷線後自動接回（keepRelayRoom）', () => {
     expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('通報連線狀態：斷線時 false，接回後 true', async () => {
+    vi.useFakeTimers();
+    const first = fakeSocket();
+    const opened = await openRelayRoom(first.socket, { game: 'g', hostKey: 'K' }, () => undefined);
+    if (!opened.ok) throw new Error('開房失敗');
+    const second = fakeSocket();
+    const states: boolean[] = [];
+    keepRelayRoom(first.socket, opened.room, {
+      code: 'ABCDE',
+      hostKey: 'K',
+      onPeer: () => undefined,
+      reconnect: async () => second.socket,
+      onConnection: (up) => states.push(up),
+    });
+    first.serverDisconnects();
+    expect(states).toEqual([false]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(states).toEqual([false, true]);
+  });
+
   it('明確關房：不再重連，並對目前的連線送出關房', async () => {
     vi.useFakeTimers();
     const { first, next, reconnect, room } = await setup();

@@ -7,18 +7,39 @@ import type { AwaySeat } from '@sti/peerhost';
 import type { OnlineGuest } from '../game/guestPort';
 import { t } from '../i18n';
 import type { OnlineGame } from './OnlineScreens';
+import type { LinkCause } from './route';
 
 interface Props {
   readonly guest: OnlineGuest;
   readonly host: OnlineGame['host'];
   /** 名單（座位順序）；沒有名字的座位叫「玩家 n」 */
   readonly roster: readonly (string | null)[];
+  /** 客人：斷線的原因（房主不在、連不上中繼、還不知道） */
+  readonly cause?: LinkCause;
+  /** 房主：自己到中繼的連線斷了（客人看起來斷線是因為房主自己斷線） */
+  readonly relayDown?: boolean;
 }
 
 export const secondsLeft = (entry: AwaySeat, since: number, now: number): number =>
   Math.max(0, Math.ceil(((entry.graceMs ?? 0) - (Math.max(now, since) - since)) / 1000));
 
-export function PresenceNotice({ guest, host, roster }: Props) {
+/** 客人斷線時要說誰斷線：知道房主不在就說房主，連不上中繼才說是自己的網路 */
+export function offlineText(
+  text: { reconnecting: string; reconnectingNetwork: string; reconnectingHostAway: string },
+  cause: LinkCause,
+): string {
+  if (cause === 'host-away') return text.reconnectingHostAway;
+  if (cause === 'network') return text.reconnectingNetwork;
+  return text.reconnecting;
+}
+
+export function PresenceNotice({
+  guest,
+  host,
+  roster,
+  cause = 'unknown',
+  relayDown = false,
+}: Props) {
   const text = t.online.game;
   const state = useSyncExternalStore(guest.subscribe, guest.getState);
   // 房主按了「繼續等」的座位：提示收起來，只剩一行說明和「改由電腦代打」
@@ -33,14 +54,21 @@ export function PresenceNotice({ guest, host, roster }: Props) {
 
   const nameOf = (seat: number) => roster[seat] ?? t.game.otherPlayer(seat + 1);
   const lines: React.ReactNode[] = [];
-  if (state.status === 'offline') {
+  if (relayDown) {
+    // 房主自己到中繼的連線斷了：客人會一起「斷線」，那是結果，不是原因，所以只說房主自己的狀況
     lines.push(
       <p key="me" role="status">
-        {text.reconnecting}
+        {text.reconnectingNetwork}
+      </p>,
+    );
+  } else if (state.status === 'offline') {
+    lines.push(
+      <p key="me" role="status">
+        {offlineText(text, cause)}
       </p>,
     );
   }
-  for (const entry of state.away) {
+  for (const entry of relayDown ? [] : state.away) {
     if (entry.seat === state.seat) continue; // 自己的狀況上面已經說了
     const name = nameOf(entry.seat);
     if (entry.state === 'away') {

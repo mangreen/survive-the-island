@@ -8,7 +8,7 @@ import type { OnlineGuest } from './game/guestPort';
 import { keepScreenAwake } from './online/wakeLock';
 import type { LinkInfo } from './online/linkInfo';
 import type { PeerRoutes } from './online/peerRoutes';
-import type { RouteStore } from './online/route';
+import type { RouteStore, ValueStore } from './online/route';
 import { clearGuestSave, loadGuestSave, type GuestSave } from './game/guestSave';
 import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
@@ -104,11 +104,21 @@ function useLinkInfo(game: OnlineGame): LinkInfo | undefined {
   return route === undefined ? undefined : { kind: 'guest', route, rtt };
 }
 
+/** 訂閱 ValueStore（沒有這個 store 就固定回傳預設值） */
+function useStoreValue<T>(store: ValueStore<T> | undefined, fallback: T): T {
+  return useSyncExternalStore(
+    (listener) => store?.subscribe(listener) ?? (() => undefined),
+    () => store?.get() ?? fallback,
+  );
+}
+
 function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
   const lost = useConnectionLost(game.guest);
   const roster = useRoster(game.guest);
   const { session } = game;
   const link = useLinkInfo(game);
+  const cause = useStoreValue(game.cause, 'unknown' as const);
+  const relayDown = useStoreValue(game.relayDown, false);
   const over = useSyncExternalStore(
     session.subscribe,
     () => session.getSnapshot().view.phase.kind === 'over',
@@ -155,7 +165,13 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         roomCode={game.code}
         link={link}
       />
-      <PresenceNotice guest={game.guest} host={game.host} roster={roster} />
+      <PresenceNotice
+        guest={game.guest}
+        host={game.host}
+        roster={roster}
+        cause={cause}
+        relayDown={relayDown}
+      />
       <TurnClock guest={game.guest} roster={roster} />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
