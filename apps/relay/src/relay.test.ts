@@ -21,6 +21,7 @@ import {
 } from '@sti/room';
 import { createRandom, type Action, type GameEvent } from '@sti/rules';
 import { settings } from '@sti/rules/testing';
+import { createHash } from 'node:crypto';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startRelay, type Relay, type RelayOptions } from './relay.ts';
@@ -638,4 +639,223 @@ describe('房主金鑰：重整頁面後接回房間', () => {
     expect(hostB.step()).toBe(snap.step + 1);
     hostB.close();
   }, 30_000);
+});
+
+describe('房主換人：備份鑰匙託管與接手（peerhost ADR-0005）', () => {
+  const ESCROW_KEY = 'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo='; // 測試用的假鑰匙（base64）
+  const SECRET = 'c'.repeat(40);
+  const claimHash = createHash('sha256').update(SECRET).digest('hex');
+  const NEW_KEY = 'n'.repeat(40);
+  let clock = 0;
+
+  const room = async (extra: Partial<RelayOptions> = {}) => {
+    clock = 1_000_000;
+    await relay.close();
+    await start({
+      escrow: true,
+      claimAfterMs: 45_000,
+      escrowKeepMs: 600_000,
+      now: () => clock,
+      ...extra,
+    });
+    const host = client();
+    await ready(host);
+    const created = await ask<{ ok: true; code: string }>(host, 'host:create', {
+      game: 'survive',
+      hostKey: KEY,
+    });
+    return { host, code: created.code };
+  };
+  const escrowed = async (extra: Partial<RelayOptions> = {}) => {
+    const r = await room(extra);
+    expect(await ask(r.host, 'host:escrow', { key: ESCROW_KEY, claimHash })).toEqual({ ok: true });
+    return r;
+  };
+  const claim = async (code: string, body: Record<string, unknown> = {}) => {
+    const candidate = client();
+    await ready(candidate);
+    const ack = await ask<{
+      ok: boolean;
+      reason?: string;
+      escrowKey?: string;
+      code?: string;
+      retryAfterMs?: number;
+    }>(candidate, 'host:claim', { code, claimSecret: SECRET, hostKey: NEW_KEY, ...body });
+    return { candidate, ack };
+  };
+  const hostLeaves = async (host: Socket) => {
+    host.disconnect();
+    await vi.waitFor(() => expect(relay.stats().connections).toBe(0));
+  };
+
+  it('託管、房主不見夠久之後接手：拿到鑰匙，成為新房主；客人再連進來訊息送到新房主', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 46_000;
+    const { candidate, ack } = await claim(code);
+    expect(ack).toEqual({ ok: true, code, escrowKey: ESCROW_KEY });
+    const guest = client();
+    await ready(guest);
+    const open = next<{ peer: number }>(candidate, 'peer-open');
+    expect(await ask(guest, 'guest:join', { code })).toMatchObject({ ok: true });
+    await open;
+    const heard = next<{ peer: number; body: unknown }>(candidate, 'peer-msg');
+    guest.emit('to-host', { body: { hello: 'new host' } });
+    expect(await heard).toMatchObject({ body: { hello: 'new host' } });
+  });
+
+  it('房主不見還不夠久：被拒絕並告知還要等多久；鑰匙沒有交出去', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 10_000;
+    const { ack } = await claim(code);
+    expect(ack).toMatchObject({ ok: false, reason: 'too-early', retryAfterMs: 35_000 });
+    expect(ack.escrowKey).toBeUndefined();
+  });
+
+  it('接手憑證不對：被拒絕，鑰匙不外洩', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 46_000;
+    const { ack } = await claim(code, { claimSecret: 'x'.repeat(40) });
+    expect(ack).toEqual({ ok: false, reason: 'forbidden' });
+  });
+
+  it('房主還在線上：不能接手', async () => {
+    const { code } = await escrowed();
+    clock += 120_000;
+    expect((await claim(code)).ack).toEqual({ ok: false, reason: 'host-present' });
+  });
+
+  it('先到先得：第二個人接手得到 taken，不會有兩個房主', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 46_000;
+    const [first, second] = await Promise.all([claim(code), claim(code)]);
+    const acks = [first.ack, second.ack];
+    expect(acks.filter((ack) => ack.ok)).toHaveLength(1);
+    expect(acks.find((ack) => !ack.ok)).toEqual({ ok: false, reason: 'taken' });
+  });
+
+  it('接手後舊房主帶舊金鑰回來：得到 replaced（不是 forbidden），不能奪回；新金鑰可以接回', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 46_000;
+    const { candidate } = await claim(code);
+    const old = client();
+    await ready(old);
+    expect(await ask(old, 'host:resume', { code, hostKey: KEY })).toEqual({
+      ok: false,
+      reason: 'replaced',
+    });
+    // 新房主掉線再用新金鑰接回
+    candidate.disconnect();
+    await vi.waitFor(() => expect(relay.stats().connections).toBe(1));
+    const back = client();
+    await ready(back);
+    expect(await ask(back, 'host:resume', { code, hostKey: NEW_KEY })).toEqual({ ok: true, code });
+  });
+
+  it('接手時鑰匙交出就清掉：新房主沒重新託管之前，再次不見也不能被接手', async () => {
+    const { host, code } = await escrowed();
+    await hostLeaves(host);
+    clock += 46_000;
+    const { candidate } = await claim(code);
+    candidate.disconnect();
+    await vi.waitFor(() => expect(relay.stats().connections).toBe(0));
+    clock += 46_000;
+    expect((await claim(code)).ack).toEqual({ ok: false, reason: 'no-escrow' });
+  });
+
+  it('沒託管鑰匙的房間：不能接手', async () => {
+    const { host, code } = await room();
+    await hostLeaves(host);
+    clock += 46_000;
+    expect((await claim(code)).ack).toEqual({ ok: false, reason: 'no-escrow' });
+  });
+
+  it('沒開 escrow 的中繼（預設）：託管與接手都回 unsupported，行為與以前相同', async () => {
+    const r = await room({ escrow: false });
+    expect(await ask(r.host, 'host:escrow', { key: ESCROW_KEY, claimHash })).toEqual({
+      ok: false,
+      reason: 'unsupported',
+    });
+    await hostLeaves(r.host);
+    clock += 46_000;
+    expect((await claim(r.code)).ack).toEqual({ ok: false, reason: 'unsupported' });
+  });
+
+  it('可以針對遊戲開關：只有開了的遊戲能託管', async () => {
+    await relay.close();
+    relay = await startRelay({
+      games: {
+        survive: { origins: [ORIGIN], escrow: true },
+        other: { origins: [ORIGIN] },
+      },
+    });
+    const a = client();
+    await ready(a);
+    const ca = await ask<{ code: string }>(a, 'host:create', { game: 'survive', hostKey: KEY });
+    expect(await ask(a, 'host:escrow', { key: ESCROW_KEY, claimHash })).toEqual({ ok: true });
+    const b = client();
+    await ready(b);
+    await ask<{ code: string }>(b, 'host:create', { game: 'other', hostKey: KEY });
+    expect(await ask(b, 'host:escrow', { key: ESCROW_KEY, claimHash })).toEqual({
+      ok: false,
+      reason: 'unsupported',
+    });
+    expect(ca.code).toHaveLength(5);
+  });
+
+  it('託管了鑰匙的房間保留得比較久，過了就關；沒託管的照舊 2 分鐘', async () => {
+    const { host, code } = await escrowed({
+      hostResumeMs: 120_000,
+      escrowKeepMs: 600_000,
+      idleSweepMs: 50,
+    });
+    await hostLeaves(host);
+    clock += 300_000; // 5 分鐘：超過 hostResumeMs，但託管的房間還在
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(relay.stats().rooms).toBe(1);
+    clock += 400_000; // 超過 10 分鐘
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(0), { timeout: 3000 });
+    expect((await claim(code)).ack).toEqual({ ok: false, reason: 'no-room' });
+  });
+
+  it('房主明確離開（host:close）：房間與鑰匙一起消失', async () => {
+    const { host, code } = await escrowed();
+    host.emit('host:close');
+    await vi.waitFor(() => expect(relay.stats().rooms).toBe(0));
+    clock += 46_000;
+    expect((await claim(code)).ack).toEqual({ ok: false, reason: 'no-room' });
+  });
+
+  it('格式不對或不是房主：託管被拒絕', async () => {
+    const { host } = await room();
+    expect(await ask(host, 'host:escrow', { key: 'short', claimHash })).toEqual({
+      ok: false,
+      reason: 'bad-request',
+    });
+    expect(await ask(host, 'host:escrow', { key: ESCROW_KEY, claimHash: 'zz' })).toEqual({
+      ok: false,
+      reason: 'bad-request',
+    });
+    const stranger = client();
+    await ready(stranger);
+    expect(await ask(stranger, 'host:escrow', { key: ESCROW_KEY, claimHash })).toEqual({
+      ok: false,
+      reason: 'bad-request',
+    });
+  });
+
+  it('接手有次數限制：同一個 IP 一分鐘內嘗試太多次會被限流', async () => {
+    const { host, code } = await escrowed({ perIp: { maxConnections: 50, roomsPerMinute: 2 } });
+    await hostLeaves(host);
+    clock += 46_000;
+    const reasons: (string | undefined)[] = [];
+    for (let i = 0; i < 8; i++) {
+      reasons.push((await claim(code, { claimSecret: 'y'.repeat(40) })).ack.reason);
+    }
+    expect(reasons).toContain('rate-limited');
+  });
 });

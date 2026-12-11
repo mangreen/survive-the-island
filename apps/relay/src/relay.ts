@@ -71,6 +71,17 @@ export interface RelayOptions {
    * 時間到房間就關。沒帶金鑰的房間照舊，房主一斷線就關。預設 2 分鐘（暫訂）
    */
   readonly hostResumeMs?: number;
+  /**
+   * 房主換人（peerhost ADR-0005）：預設 false；遊戲（`games` 的設定）可以各自開關。
+   * 開了之後，房主可以把「備份鑰匙」託管在中繼的記憶體（不存密文、不存遊戲內容、不持久化），
+   * 房主不見超過 `claimAfterMs`，持有接手憑證的客人可以領走鑰匙並接手這間房；舊房主的金鑰同時作廢。
+   * 中繼重啟鑰匙就沒了，那一局退回只能等房主接回。
+   */
+  readonly escrow?: boolean;
+  /** 房主不見多久之後客人才可以接手；預設 45 秒（暫訂） */
+  readonly claimAfterMs?: number;
+  /** 託管了鑰匙的房間，房主不見之後保留多久；預設 10 分鐘（暫訂）。沒託管的房間仍用 `hostResumeMs` */
+  readonly escrowKeepMs?: number;
   /** 回傳 [0, max) 的整數；正式環境用安全亂數 */
   readonly randomInt?: (max: number) => number;
   readonly now?: () => number;
@@ -83,6 +94,12 @@ export interface GameLimits {
   readonly maxGuests?: number;
   readonly maxMessageBytes?: number;
   readonly rate?: { readonly burst: number; readonly perSecond: number };
+  /** 這款遊戲是否啟用房主換人的備份鑰匙託管（預設用全域的 `escrow`，再預設 false） */
+  readonly escrow?: boolean;
+  /** 房主不見多久之後客人才可以接手（毫秒；預設用全域的 `claimAfterMs`） */
+  readonly claimAfterMs?: number;
+  /** 託管了鑰匙的房間，房主不見之後保留多久等人接手或接回（毫秒；預設用全域的 `escrowKeepMs`） */
+  readonly escrowKeepMs?: number;
 }
 
 export interface Relay {
@@ -111,6 +128,9 @@ const DEFAULTS = {
   idleRoomMs: 30 * 60 * 1000,
   // 暫訂：重整頁面或瀏覽器重開通常幾十秒內回得來
   hostResumeMs: 2 * 60 * 1000,
+  // 暫訂（peerhost ADR-0005）：房主切 App 通常 20～40 秒內回來；託管鑰匙的房間保留久一點才來得及換人
+  claimAfterMs: 45 * 1000,
+  escrowKeepMs: 10 * 60 * 1000,
 } as const;
 
 /** 超過流量上限這麼多次就斷線 */
@@ -120,6 +140,17 @@ const MAX_VIOLATIONS = 50;
 const hostKey = z.string().min(32).max(128);
 const hostCreate = z.object({ game: z.string().min(1).max(40), hostKey: hostKey.optional() });
 const hostResume = z.object({ code: z.string().min(1).max(12), hostKey });
+/** 備份鑰匙託管（peerhost ADR-0005）：`key` 是房主的備份鑰匙（base64），`claimHash` 是接手憑證的 SHA-256（十六進位） */
+const hostEscrow = z.object({
+  key: z.string().min(16).max(64),
+  claimHash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+const hostClaim = z.object({
+  code: z.string().min(1).max(12),
+  claimSecret: z.string().min(32).max(128),
+  /** 新房主自己產生的新房主金鑰（舊的作廢） */
+  hostKey,
+});
 const guestJoin = z.object({ code: z.string().min(1).max(12) });
 const toHost = z.object({ body: z.json() });
 const toPeer = z.object({ peer: z.number().int().nonnegative(), body: z.json() });
@@ -238,6 +269,10 @@ interface Room {
   hostKeyHash: Buffer | null;
   /** 房主離開的時間（用 now()）；有房主在就是 null */
   orphanedAt: number | null;
+  /** 託管的備份鑰匙與接手憑證的雜湊（只在記憶體；接手時鑰匙交出去就清掉，新房主重新託管） */
+  escrow: { readonly key: string; readonly claimHash: Buffer } | null;
+  /** 這間房換過房主：舊房主帶舊金鑰回來會得到 `replaced` */
+  claimed: boolean;
   readonly guests: Map<number, Socket>;
   nextPeer: number;
   /** 最後一次有訊息的時間（用 now()） */
@@ -254,6 +289,9 @@ interface Game {
   readonly maxGuests: number;
   readonly maxMessageBytes: number;
   readonly rate: { readonly burst: number; readonly perSecond: number };
+  readonly escrow: boolean;
+  readonly claimAfterMs: number;
+  readonly escrowKeepMs: number;
 }
 
 type Role = { role: 'host' | 'guest'; room: Room; peer: number };
@@ -274,6 +312,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const now = options.now ?? Date.now;
   const idleRoomMs = options.idleRoomMs ?? DEFAULTS.idleRoomMs;
   const hostResumeMs = options.hostResumeMs ?? DEFAULTS.hostResumeMs;
+  const globalEscrow = options.escrow ?? false;
+  const globalClaimAfterMs = options.claimAfterMs ?? DEFAULTS.claimAfterMs;
+  const globalEscrowKeepMs = options.escrowKeepMs ?? DEFAULTS.escrowKeepMs;
   const idleSweepMs =
     options.idleSweepMs ?? Math.min(60_000, Math.max(10, idleRoomMs / 2), hostResumeMs / 2);
   const budget = new HourlyBudget(options.budgetBytesPerHour ?? DEFAULTS.budgetBytesPerHour, now);
@@ -284,6 +325,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     maxGuests: limits?.maxGuests ?? globalGuests,
     maxMessageBytes: limits?.maxMessageBytes ?? globalBytes,
     rate: limits?.rate ?? globalRate,
+    escrow: limits?.escrow ?? globalEscrow,
+    claimAfterMs: limits?.claimAfterMs ?? globalClaimAfterMs,
+    escrowKeepMs: limits?.escrowKeepMs ?? globalEscrowKeepMs,
   });
   // 嚴格模式：只認列出的遊戲代號；開放模式：任何代號都用同一份設定
   const strict = options.games !== undefined;
@@ -430,6 +474,8 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         host: socket,
         hostKeyHash: input.data.hostKey ? hashKey(input.data.hostKey) : null,
         orphanedAt: null,
+        escrow: null,
+        claimed: false,
         guests: new Map(),
         nextPeer: 1,
         lastActive: now(),
@@ -473,7 +519,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!resumedByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute * 3))
         return reply({ ok: false, reason: 'rate-limited' });
       if (!timingSafeEqual(hashKey(input.data.hostKey), room.hostKeyHash))
-        return reply({ ok: false, reason: 'forbidden' });
+        return reply({ ok: false, reason: room.claimed ? 'replaced' : 'forbidden' });
       const old = room.host;
       if (old) {
         roomOf.delete(old);
@@ -485,11 +531,61 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       reply({ ok: true, code: room.code });
     });
 
+    // 房主把備份鑰匙託管在中繼的記憶體（ADR-0005）。只有開了 escrow 的遊戲、帶了房主金鑰的房間可以
+    socket.on('host:escrow', (raw: unknown, ack: unknown) => {
+      if (!allowed()) return;
+      const reply = asAck(ack);
+      const host = as('host');
+      const input = hostEscrow.safeParse(raw);
+      if (!host || !input.success || !host.room.hostKeyHash)
+        return reply({ ok: false, reason: 'bad-request' });
+      const game = gameFor(host.room.game);
+      if (!game?.escrow) return reply({ ok: false, reason: 'unsupported' });
+      host.room.escrow = {
+        key: input.data.key,
+        claimHash: Buffer.from(input.data.claimHash, 'hex'),
+      };
+      reply({ ok: true });
+    });
+
+    // 房主不見夠久之後，持有接手憑證的客人領走鑰匙、接手這間房；先到先得（單執行緒，第一個成功後房主就不是 null）
+    socket.on('host:claim', (raw: unknown, ack: unknown) => {
+      if (!allowed()) return;
+      const reply = asAck(ack);
+      const input = hostClaim.safeParse(raw);
+      if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
+      const room = rooms.get(input.data.code.toUpperCase());
+      if (!room) return reply({ ok: false, reason: 'no-room' });
+      const game = gameFor(room.game);
+      if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
+      if (!game.escrow) return reply({ ok: false, reason: 'unsupported' });
+      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      if (!resumedByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute * 3))
+        return reply({ ok: false, reason: 'rate-limited' });
+      if (room.host !== null)
+        return reply({ ok: false, reason: room.claimed ? 'taken' : 'host-present' });
+      const escrow = room.escrow;
+      if (!escrow || room.orphanedAt === null) return reply({ ok: false, reason: 'no-escrow' });
+      const claimHash = createHash('sha256').update(input.data.claimSecret).digest();
+      if (!timingSafeEqual(claimHash, escrow.claimHash))
+        return reply({ ok: false, reason: 'forbidden' });
+      const waited = now() - room.orphanedAt;
+      if (waited < game.claimAfterMs)
+        return reply({ ok: false, reason: 'too-early', retryAfterMs: game.claimAfterMs - waited });
+      room.hostKeyHash = hashKey(input.data.hostKey);
+      room.escrow = null;
+      room.claimed = true;
+      room.lastActive = now();
+      becomeHost(room, game);
+      reply({ ok: true, code: room.code, escrowKey: escrow.key });
+    });
+
     // 房主明確離開（不是重整）：馬上關房，不保留
     socket.on('host:close', () => {
       const host = as('host');
       if (!host) return;
       host.room.hostKeyHash = null;
+      host.room.escrow = null;
       socket.disconnect(true);
     });
 
@@ -585,7 +681,11 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     const t = now();
     for (const room of [...rooms.values()]) {
       // 房主離開太久沒接回：房間不留了（客人重連時會得到「沒有這間房」）
-      if (room.orphanedAt !== null && t - room.orphanedAt > hostResumeMs) closeRoom(room, 'idle');
+      const keepMs = room.escrow
+        ? (gameFor(room.game)?.escrowKeepMs ?? hostResumeMs)
+        : hostResumeMs;
+      if (room.orphanedAt !== null && t - room.orphanedAt > Math.max(keepMs, hostResumeMs))
+        closeRoom(room, 'idle');
       else if (t - room.lastActive > idleRoomMs) closeRoom(room, 'idle');
     }
     createdByIp.sweep(t, 60_000);
