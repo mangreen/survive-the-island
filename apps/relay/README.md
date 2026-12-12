@@ -9,29 +9,27 @@
 pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
 ```
 
-環境變數（完整說明在 `src/main.ts` 開頭）：
+環境變數的**完整說明、預設值、範圍、Render 設定步驟與確認方法**在
+[`docs/relay-operations.md`](../../docs/relay-operations.md)（部署與維護手冊）。常用的：
 
 | 變數 | 說明 |
 | ---- | ---- |
 | `PORT`、`HOST` | 預設 8787、127.0.0.1 |
 | `GAME` + `ORIGINS` | **正式用法**：只有這一款遊戲能開房，`ORIGINS` 是它的網頁來源（逗號分隔） |
-| `GAMES` | 多款遊戲，JSON：`{"遊戲代號":{"origins":["https://…"],"maxRooms":50,"maxGuests":5}}`，各有自己的來源與限額 |
-| 只有 `ORIGINS` 或都不設 | 開放模式（開發用）：任何遊戲代號都收；不設就是 localhost 的 5173／4173 |
-| `HOST_RESUME_SECONDS` | 房主重整頁面後，房間保留多久等他接回（預設 120） |
-| `ESCROW` | 設 `1` 才開「房主換人」的鑰匙託管（預設關；沒開時 `host:escrow`、`host:claim` 都回 `unsupported`，行為和以前完全相同） |
-| `CLAIM_AFTER_SECONDS` | 房主不見多久之後，客人才能接手（預設 45，暫訂；1 秒–1 小時） |
-| `ESCROW_KEEP_SECONDS` | 有託管鑰匙的房間，房主不見後最多保留多久（預設 600，暫訂；要大於上一項） |
-| `TRUST_PROXY` | 前面有幾層可信的反向代理（Render、Railway 是 1），預設 0 |
-| `BUDGET_MB_PER_HOUR` | 全域流量預算，預設 200（暫訂，依主機額度調整） |
-| `MAX_CONNECTIONS_PER_IP`、`ROOMS_PER_IP_PER_MIN` | 每個 IP 同時連線數（預設 20）、每分鐘開房數（預設 10，暫訂） |
-| `ALLOW_INSECURE_ORIGINS=1` | 只給測試環境 |
+| `GAMES` | 多款遊戲的 JSON，各有自己的來源與限額 |
+| 只有 `ORIGINS` 或都不設 | 開放模式（開發用） |
+| `TRUST_PROXY` | 前面有幾層可信的反向代理（Render、Railway 是 1） |
+| `HOST_RESUME_SECONDS` | 房主重整後房間保留多久（預設 120） |
+| `ESCROW`、`CLAIM_AFTER_SECONDS`、`ESCROW_KEEP_SECONDS` | 房主換人（預設關；45 秒；600 秒） |
+| `BUDGET_MB_PER_HOUR`、`MAX_CONNECTIONS_PER_IP`、`ROOMS_PER_IP_PER_MIN` | 流量預算與每 IP 限制 |
+| `ALLOW_INSECURE_ORIGINS` | 只給測試環境，正式環境不要開 |
 
 ## 事件
 
 | 方向            | 事件                                                       |
 | --------------- | ---------------------------------------------------------- |
-| 客戶端 → 伺服器 | `host:create` `guest:join` `to-host` `to-peer` `kick`      |
-| 伺服器 → 客戶端 | `peer-open` `peer-msg` `peer-close` `host-msg` `host-down` |
+| 客戶端 → 伺服器 | `host:create` `host:resume` `host:close` `host:escrow` `host:claim` `guest:join` `to-host` `to-peer` `kick` |
+| 伺服器 → 客戶端 | `peer-open` `peer-msg` `peer-close` `host-msg` `host-down` `room-closed` |
 
 ## 防護（M3 本機版）
 
@@ -44,7 +42,7 @@ pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
   注意：同一個網域底下所有頁面的 Origin 相同（例如 `mangreen.github.io` 下的每個 repo），所以代號是「分類與限額」，不是「只有這個 repo 的網頁才能用」。要硬分開就用各自的網域。
 - **每個 IP**：同時連線數上限（超過直接斷線）、每分鐘開房數上限（`rate-limited`）。IP 來源看 `TRUST_PROXY`：設 0 時用連線的位址；在代理後面要設成代理層數，取 `X-Forwarded-For` 由右數來第 N 個。**設錯會出事**：在代理後面卻設 0，所有玩家看起來都是代理的 IP，一個人被限制全部人都被限制；沒有代理卻設 1，玩家可以自己偽造標頭躲開限制。
 - **每條連線的位元組流量**（客人每秒 128 KB、burst 512 KB，房主乘以客人數上限）與**全域預算**（最近一小時轉發的總位元組，預設 200 MB）：預算用完就不收新房間與新客人（`busy`），還在送訊息的房間會被關閉（`room-closed`，原因 `busy`），用量掉到一半以下才恢復。目的：不要把免費主機的流量額度燒光而被整個停掉。**暫訂的數字，要依你的主機額度調整**。
-- 房主斷線＝房間關閉（斷線接回留到 M4）。
+- 房主斷線：沒帶房主金鑰的房間立刻關閉；有帶的見下一項。
 - **房主金鑰（接回房間）**：房主開房時可以附一把金鑰（客人端用安全亂數產生，至少 32 字元，只放在房主自己的裝置）。中繼只在**記憶體**裡留金鑰的 SHA-256 雜湊，不留金鑰、不寫磁碟。帶了金鑰的房間，房主斷線（例如重整頁面）後房間會保留 `HOST_RESUME_SECONDS`（預設 120 秒，暫訂）：客人被斷開，這段時間新客人進房會得到 `host-away`（稍後再試）；房主用房號＋金鑰送 `host:resume` 接回，客人再自動重連。時間到房間就關。猜金鑰沒有意義（128 位元），所以限的是濫用：同一個 IP 接回的嘗試次數是開房次數上限的 3 倍。房主明確離開會送 `host:close`，馬上關房。沒帶金鑰的房間和以前一樣，房主一斷線就關。舊版客戶端不受影響。
 - **房主換人（鑰匙託管與接手，需 `ESCROW=1`）**：房主送 `host:escrow {key, claimHash}`，中繼只在**記憶體**放備份鑰匙與接手憑證的 SHA-256 雜湊（不寫磁碟、不看遊戲內容；鑰匙只能解開客人手上的加密備份）。房主不見 `CLAIM_AFTER_SECONDS` 之後，持有憑證的客人送 `host:claim {code, claimSecret, hostKey}`：憑證對、房主確實不在、時間夠久，才交出鑰匙，並把房主金鑰換成新的；先到先得，後到的得到 `taken`；舊房主帶舊金鑰回來得到 `replaced`。鑰匙交出就清掉，新房主要用新的鑰匙與憑證重新託管。接手有每 IP 限速。中繼重啟會丟掉鑰匙，這種房間退回「房主一不見就等他接回」的行為。
 - 房間閒置關閉：`idleRoomMs`（預設 30 分鐘）內沒有任何轉發訊息就關房，通知（`room-closed`，原因 `idle`）並斷開所有人；底層 ping 不算活動。
@@ -74,7 +72,7 @@ make relay      # 建出 survive-the-island-relay:latest（可用 RELAY_IMAGE=�
 ### Render（免費 Web Service）
 
 - 從 GitHub repo 建置時選 Docker；`Dockerfile` 最後一個階段就是中繼，不用指定 target。或用上面打包的映像推到映像庫再讓 Render 拉取。
-- 它會自己提供 `PORT`；`TRUST_PROXY` 保持 1。環境變數可以不改（預設已經是 mangreen.github.io）。
+- 它會自己提供 `PORT`；`TRUST_PROXY` 保持 1。要開房主換人再加 `ESCROW=1`。逐步操作、確認方法與常見問題見 [`docs/relay-operations.md`](../../docs/relay-operations.md)。
 - 免費方案：閒置 15 分鐘沒有流量就休眠，**休眠後第一個連線要等約 1 分鐘**（網頁會顯示「中繼伺服器還沒回應…」）；有人在玩時不會睡（既有連線上的 WebSocket 訊息算流量）。每月 750 小時、任何時候可能重啟（房間會消失）、異常高的流量可能被暫停。
 - 以上是 2026-12 查到的免費方案說明（<https://render.com/docs/free>），方案可能改，部署前再確認。
 

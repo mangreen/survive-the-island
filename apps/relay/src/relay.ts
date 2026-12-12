@@ -354,7 +354,9 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const http = createServer((req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+      // escrow：有沒有任何遊戲開了房主換人（部署後用來確認 ESCROW=1 真的生效；不含任何秘密）
+      const escrow = strict ? [...games.values()].some((g) => g.escrow) : open.escrow;
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size, escrow }));
     } else {
       res.writeHead(404).end();
     }
