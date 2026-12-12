@@ -13,6 +13,8 @@ export interface TurnBackupItem<Action> {
   readonly profiles: readonly unknown[];
   readonly auto: readonly number[];
   readonly over: boolean;
+  /** 房主自己的座位（換人時接手的人知道哪個座位的人不見了）；房主沒告訴就沒有 */
+  readonly host?: number | null;
 }
 
 interface Codecs {
@@ -58,6 +60,7 @@ export function restoreTurnBackup<Action>(
     last = item;
   }
   if (last === null) return null;
+  const host = last['host'];
   return {
     step: history.length,
     history,
@@ -65,5 +68,6 @@ export function restoreTurnBackup<Action>(
     profiles: last['profiles'] as unknown[],
     auto: last['auto'] as number[],
     over: last['over'] as boolean,
+    ...(Number.isInteger(host) ? { hostSeat: host as number } : {}),
   };
 }

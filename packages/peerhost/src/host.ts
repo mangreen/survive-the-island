@@ -36,6 +36,11 @@ export interface HostSnapshot<Action> {
   readonly auto: readonly number[];
   /** 這一局已經打完（打完的局不用接回） */
   readonly over: boolean;
+  /**
+   * 從封存備份還原（房主換人）時，備份裡記的上一位房主的座位；自己存的快照沒有這個欄位。
+   * 接手的人通常要讓這個座位先由電腦代打（`host.takeOver`）。
+   */
+  readonly hostSeat?: number;
 }
 
 /** 還原用的部分（動作日誌另外用 `history` 傳） */
@@ -99,6 +104,13 @@ export interface HostOptions<Setup, Action, View, Event> {
     readonly continueFrom?: readonly SealedItem[];
     /** 備份失敗（加密丟出錯誤）時通知；備份壞掉不影響遊戲進行 */
     readonly onError?: (error: unknown) => void;
+    /**
+     * 接手憑證（`generateClaimSecret`）：連同備份交給客人保管，房主不見後客人憑它向中繼取回鑰匙。
+     * 沒給就不送（客人只保管密文，不能自己換人）。
+     */
+    readonly claimSecret?: string;
+    /** 房主自己的座位；放進備份讓接手的人知道誰不見了。沒給就不記 */
+    readonly hostSeat?: () => number | null;
   };
   /** 局面或座位名單有變（走了一步、有人入座、改代打）時呼叫；要存檔就在這裡呼叫 `host.snapshot()` */
   readonly onChange?: () => void;
@@ -163,7 +175,8 @@ export function createHost<Setup, Action, View, Event>(
     if (!writer || closed) return;
     const snap = takeSnapshot();
     if (!snap) return;
-    const meta = JSON.stringify([snap.tokens, snap.profiles, snap.auto, snap.over]);
+    const hostSeat = options.backup?.hostSeat?.() ?? null;
+    const meta = JSON.stringify([snap.tokens, snap.profiles, snap.auto, snap.over, hostSeat]);
     if (snap.history.length === backedUp && meta === backedMeta) return;
     const item = {
       from: backedUp,
@@ -172,6 +185,7 @@ export function createHost<Setup, Action, View, Event>(
       profiles: snap.profiles,
       auto: snap.auto,
       over: snap.over,
+      ...(hostSeat === null ? {} : { host: hostSeat }),
     };
     backedUp = snap.history.length;
     backedMeta = meta;
@@ -309,6 +323,9 @@ export function createHost<Setup, Action, View, Event>(
       // 封存備份：整條鏈一次給他（密文；之後新增的項目另外送）
       if (backupChain.length > 0 && hub.caps(seat).has(BACKUP_CAP)) {
         hub.send(seat, { t: 'bk', items: [...backupChain], full: true });
+      }
+      if (options.backup?.claimSecret && hub.caps(seat).has(BACKUP_CAP)) {
+        hub.send(seat, { t: 'claim', secret: options.backup.claimSecret });
       }
       // 離線名單（他自己剛回來也要拿到最新的；有人離線時其他人也要看到）
       if (was || absent.size > 0) announce();
