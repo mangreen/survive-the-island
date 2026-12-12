@@ -30,5 +30,7 @@ export interface OnlineGame {
   readonly demoted?: ValueStore<GuestSaveCore | null>;
   /** 這個房主是房主不見後接手的（遊戲畫面提示一次） */
   readonly promoted?: boolean;
+  /** 這位客人是被換下來的舊房主（遊戲畫面說明一次） */
+  readonly wasHost?: boolean;
   readonly close: () => void;
 }
