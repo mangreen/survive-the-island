@@ -906,12 +906,7 @@ export function serpent({
     for (let y = 205; y < 350; y += 17) {
       extras.push(
         stripe(
-          [
-            se([606, y]),
-            se([626, y]),
-            se([626, y + 11]),
-            se([606, y + 11]),
-          ],
+          [se([606, y]), se([626, y]), se([626, y + 11]), se([606, y + 11])],
           PALETTE.cream,
           0.104,
         ),
@@ -919,36 +914,31 @@ export function serpent({
     }
     // 頭上兩支角
     extras.push(
-      card(
-        [se([578, 114]), se([584, 66]), se([600, 108])],
-        PALETTE.serpent,
-        0.125,
-      ),
-      card(
-        [se([602, 108]), se([626, 74]), se([620, 134])],
-        PALETTE.serpent,
-        0.125,
-      ),
+      card([se([578, 114]), se([584, 66]), se([600, 108])], PALETTE.serpent, 0.125),
+      card([se([602, 108]), se([626, 74]), se([620, 134])], PALETTE.serpent, 0.125),
       // 鼻孔和眉
       card(ellipse(...se([676, 160]), 0.022, 0.022, 8), PALETTE.ink, 0.14),
       stripe([se([606, 138]), se([650, 126]), se([652, 136]), se([608, 148])], '#6c1523', 0.135),
     );
     // 身上的暗紋（隔一段一道）和背上的亮邊
     for (let i = 4; i < centre.length - 8; i += 7) {
-      extras.push(
-        stripe(
-          [left[i]!, left[i + 2]!, right[i + 2]!, right[i]!],
-          '#7c1b29',
-          0.104,
-        ),
-      );
+      extras.push(stripe([left[i]!, left[i + 2]!, right[i + 2]!, right[i]!], '#7c1b29', 0.104));
     }
     extras.push(line(left.slice(8, -6), 0.03, 0.015, '#c24457', 0.106));
     // 尾巴上的小刺
     for (const [t, b] of [
-      [[158, 338], [165, 372]],
-      [[196, 352], [198, 386]],
-      [[232, 372], [228, 404]],
+      [
+        [158, 338],
+        [165, 372],
+      ],
+      [
+        [196, 352],
+        [198, 386],
+      ],
+      [
+        [232, 372],
+        [228, 404],
+      ],
     ] as const) {
       extras.push(...spike(t, b, 0.06));
     }

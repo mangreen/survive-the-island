@@ -28,7 +28,9 @@ export interface Frame {
 }
 
 const lighten = (hex: string, gain: number): string => {
-  const c = [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * gain)));
+  const c = [1, 3, 5].map((i) =>
+    Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * gain)),
+  );
   return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 };
 
