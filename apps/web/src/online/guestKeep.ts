@@ -60,11 +60,15 @@ export function keepGuest(args: KeepGuestArgs): { stop(): void } {
   const pacer = createClaimPacer(Date.now, Math.floor(Math.random() * 3000));
 
   /** 房主不見時試著接手；回傳 true＝已成為房主（連線交給新房主，這裡不要再收） */
-  const tryTakeOver = async (socket: Parameters<typeof joinerFor>[0]): Promise<boolean> => {
+  const tryTakeOver = async (): Promise<boolean> => {
     const { token } = guest.getState();
     const claimSecret = guest.claimSecret();
     const sealed = guest.backup();
     if (!token || !claimSecret || sealed.length === 0 || !pacer.due()) return false;
+    // 加入失敗時 `joinRelayRoom` 已經把那條連線斷了：接手另外開一條新的
+    const connection = await connectRelay(relay, { timeoutMs: 10_000 });
+    if (!connection.ok) return false;
+    const { socket } = connection;
     const peers = createPeerRoutes();
     const relayDown = createValueStore(false);
     const demoted = createValueStore<GuestSaveCore | null>(null);
@@ -84,6 +88,7 @@ export function keepGuest(args: KeepGuestArgs): { stop(): void } {
       persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
     });
     if (!result.ok) {
+      socket.disconnect();
       pacer.result(
         result.reason === 'broken' ? 'bad-backup' : (result.reason as TakeOverFailure),
         result.retryAfterMs,
@@ -130,7 +135,7 @@ export async function reconnectOnce(
   code: string,
   route: RouteStore,
   cause: ValueStore<LinkCause>,
-  takeOver?: (socket: Parameters<typeof joinerFor>[0]) => Promise<boolean>,
+  takeOver?: () => Promise<boolean>,
 ): Promise<ReconnectResult> {
   const connection = await connectRelay(relay, { timeoutMs: 10_000 });
   if (!connection.ok) {
@@ -142,7 +147,7 @@ export async function reconnectOnce(
     cause.set('unknown');
     return { kind: 'link', link: joined.link };
   }
-  if (joined.reason === 'host-away' && takeOver && (await takeOver(connection.socket))) {
+  if (joined.reason === 'host-away' && takeOver && (await takeOver())) {
     return { kind: 'handled' };
   }
   connection.socket.disconnect();

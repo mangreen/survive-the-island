@@ -586,6 +586,7 @@ export function RejoinScreen({ relay, save, notice, onJoined, onBack }: RejoinPr
                 session: ready.session,
                 guest: joined.guest,
                 successor,
+                ...(notice === 'replaced' ? { wasHost: true } : {}),
                 close: closeAll,
               });
             }
@@ -613,7 +614,7 @@ export function RejoinScreen({ relay, save, notice, onJoined, onBack }: RejoinPr
         await sleep(REJOIN_RETRY_MS);
       }
     })();
-  }, [relay, save, attempt]);
+  }, [relay, save, attempt, notice]);
 
   return (
     <main className="setup">

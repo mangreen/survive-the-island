@@ -217,7 +217,11 @@ function OnlineGameScreen({
         relayDown={relayDown}
       />
       <TurnClock guest={game.guest} roster={roster} />
-      <SuccessionNotice guest={game.guest} promoted={game.promoted === true} />
+      <SuccessionNotice
+        guest={game.guest}
+        promoted={game.promoted === true}
+        wasHost={game.wasHost === true}
+      />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>
