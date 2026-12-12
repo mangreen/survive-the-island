@@ -11,7 +11,7 @@ import { chooseAction } from '@sti/room';
 import { createRandom, type Action } from '@sti/rules';
 import { settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
-import type { OnlineGuest } from './guestPort';
+import { guestPort, type OnlineGuest } from './guestPort';
 import {
   joinLobby,
   openHostLobby,
@@ -209,6 +209,47 @@ describe('房主換人', () => {
     await playSteps([game.guest, t.b.guest], 3, clock.run);
     expect(game.host.step()).toBeGreaterThan(stepBefore);
     game.close();
+  });
+
+  it('備份比房主最後的局面舊：新房主從舊的一步開始，其他客人收到撤回通知，畫面換成那一步', async () => {
+    const t = await room();
+    await playSteps([t.game.guest, t.a.guest, t.b.guest], 4);
+    await backedUp([t.a.guest, t.b.guest]);
+    const stepBefore = t.game.host.step();
+    const seen: { events: readonly unknown[]; step: number }[] = [];
+    guestPort(t.b.guest).subscribe?.((r) =>
+      seen.push({ events: r.events, step: t.b.guest.getState().step }),
+    );
+    const sealed = t.a.guest.backup().slice(0, -1); // 最後一步的密文沒送到就當機
+    const tokenA = t.a.guest.getState().token!;
+    const secret = t.a.guest.claimSecret()!;
+    t.game.host.close();
+    for (const link of t.relay.links) link.close();
+    await later();
+    const clock = manualTimers();
+    const result = await becomeHost({
+      claim: t.relay.claim,
+      escrow: t.relay.newEscrow,
+      code: 'ABCDE',
+      name: '小華',
+      token: tokenA,
+      claimSecret: secret,
+      sealed,
+      deps: deps(clock.timers),
+    });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.game.host.step()).toBe(stepBefore - 1);
+    const again = await t.relay.join();
+    if (!again.ok) throw new Error('客人重連失敗');
+    t.b.guest.rebind(again.link);
+    await later();
+    await flush();
+    expect(t.b.guest.getState().rollback).toEqual({ from: stepBefore, to: stepBefore - 1 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.events).toEqual([]);
+    await playSteps([result.game.guest, t.b.guest], 2, clock.run);
+    expect(seen.length).toBeGreaterThan(1);
+    result.game.close();
   });
 
   it('拿不到房主身分（太早、被搶先）就原樣回報原因，不建房主', async () => {

@@ -1,8 +1,6 @@
 /** 連線大廳的兩個畫面：房主（建房、等人、開始）與客人（輸入房號、等房主開始）。邏輯在 game/lobby.ts。 */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Host } from '@sti/peerhost';
-import type { SeatState } from '@sti/room';
-import type { GameEvent, GameSettings } from '@sti/rules';
+import type { GameSettings } from '@sti/rules';
 import type { OnlineGuest } from '../game/guestPort';
 import {
   browserDeps,
@@ -12,23 +10,18 @@ import {
   type HostLobby,
   type LobbyState,
 } from '../game/lobby';
-import { createPeerRoutes, type PeerRoutes } from './peerRoutes';
-import {
-  createRouteStore,
-  createValueStore,
-  type LinkCause,
-  type RouteStore,
-  type ValueStore,
-} from './route';
-import { clearGuestSave, writeGuestSave, type GuestSave } from '../game/guestSave';
+import type { OnlineGame } from './onlineGame';
+import { keepGuest, replacedBy } from './guestKeep';
+import { createPeerRoutes } from './peerRoutes';
+import { createRouteStore, createValueStore, type LinkCause } from './route';
+import { clearGuestSave, type GuestSave, type GuestSaveCore } from '../game/guestSave';
 import { clearHostSave, writeHostSave, type HostSave } from '../game/hostSave';
 import { limitName, saveNickname } from '../game/profile';
-import { keepConnected, type ReconnectResult } from '../game/reconnect';
-import type { Session } from '../game/session';
 import { t } from '../i18n';
 import {
   cleanCode,
   connectRelay,
+  escrowFor,
   joinerFor,
   openerFor,
   reconnectRelay,
@@ -37,25 +30,7 @@ import {
   shareLink,
 } from './relay';
 
-/** 開局後交給 App 的東西：`close` 負責收掉房間或連線 */
-export interface OnlineGame {
-  /** 客人這條連線現在走中繼還是直連（房主自己的那條不顯示） */
-  readonly route?: RouteStore;
-  /** 房主：每位客人的連線現在走直連還是中繼 */
-  readonly peers?: PeerRoutes;
-  /** 客人：斷線時知道多少原因（房主不在／連不上中繼） */
-  readonly cause?: ValueStore<LinkCause>;
-  /** 房主：自己到中繼的連線是不是斷了（斷了就是房主自己的網路，不是客人） */
-  readonly relayDown?: ValueStore<boolean>;
-  /** 房號：遊戲中顯示在玩家欄，讓斷線的人找得回來 */
-  readonly code: string;
-  readonly session: Session;
-  /** 這一端的連線（名單與斷線都從這裡看） */
-  readonly guest: OnlineGuest;
-  /** 房主才有：離線的客人寬限到了要由房主決定（電腦代打或繼續等） */
-  readonly host?: Pick<Host<SeatState, GameEvent>, 'takeOver' | 'keepWaiting'>;
-  readonly close: () => void;
-}
+export type { OnlineGame };
 
 const reasonText = (reason: string): string =>
   (t.online.reasons as Record<string, string>)[reason] ?? t.online.reasons.closed;
@@ -92,6 +67,10 @@ export function HostLobbyScreen({
   const handedOver = useRef(false);
   const peers = useRef(createPeerRoutes());
   const relayDown = useRef(createValueStore(false));
+  // 房主身分被別人接手（換人）時，用自己的座位降級成客人
+  const demoted = useRef(createValueStore<GuestSaveCore | null>(null));
+  const ownGuest = useRef<OnlineGuest | null>(null);
+  const codeRef = useRef('');
 
   useEffect(() => {
     let cancelled = false;
@@ -102,12 +81,24 @@ export function HostLobbyScreen({
       if (!connection.ok) return setError(text.relayFailed);
       saveNickname(name);
       const result = await openHostLobby(
-        openerFor(connection.socket, peers.current, reconnectRelay(relay), relayDown.current),
+        openerFor(
+          connection.socket,
+          peers.current,
+          reconnectRelay(relay),
+          relayDown.current,
+          replacedBy(
+            demoted.current,
+            () => ownGuest.current,
+            () => codeRef.current,
+            name,
+          ),
+        ),
         settings,
         name,
         undefined,
         {
           turnLimitMs,
+          escrow: escrowFor(connection.socket),
           // 房主重整頁面後能接回：局面存在這台裝置；一局結束或房主離開時清掉
           persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
         },
@@ -118,6 +109,7 @@ export function HostLobbyScreen({
       }
       if (!result.ok) return setError(reasonText(result.reason));
       opened = result.lobby;
+      codeRef.current = result.lobby.code;
       setLobby(result.lobby);
     })();
     return () => {
@@ -142,9 +134,11 @@ export function HostLobbyScreen({
       const game = await lobby.start(shuffle);
       if (!game) return;
       handedOver.current = true;
+      ownGuest.current = game.guest;
       onStarted({
         peers: peers.current,
         relayDown: relayDown.current,
+        demoted: demoted.current,
         code: lobby.code,
         session: game.session,
         guest: game.guest,
@@ -225,12 +219,14 @@ interface ResumeProps {
   readonly relay: string;
   readonly save: HostSave;
   readonly onResumed: (game: OnlineGame) => void;
+  /** 房主身分已經被別人接手：用自己的座位回到房間當客人 */
+  readonly onReplaced: (seat: GuestSaveCore) => void;
   /** 接不回來（或房主放棄）：存檔已經清掉，回開局畫面 */
   readonly onBack: () => void;
 }
 
 /** 房主重整頁面後接回自己的房間：連中繼、用金鑰接管房間、還原局面，客人會自己重連 */
-export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps) {
+export function ResumeHostScreen({ relay, save, onResumed, onReplaced, onBack }: ResumeProps) {
   const text = t.online;
   const [failure, setFailure] = useState<'relay' | 'gone' | 'broken' | null>(null);
   const [slow, setSlow] = useState(false);
@@ -240,13 +236,15 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
   const alive = useRef(true);
   const ran = useRef(-1);
   const resumed = useRef(onResumed);
+  const replacedRef = useRef(onReplaced);
   useEffect(() => {
     alive.current = true;
     resumed.current = onResumed;
+    replacedRef.current = onReplaced;
     return () => {
       alive.current = false;
     };
-  }, [onResumed]);
+  }, [onResumed, onReplaced]);
 
   useEffect(() => {
     if (ran.current === attempt) return;
@@ -257,6 +255,8 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       if (!connection.ok) return setFailure('relay'); // 網路還沒回來：存檔還在，可以再試
       const peers = createPeerRoutes();
       const relayDown = createValueStore(false);
+      const demoted = createValueStore<GuestSaveCore | null>(null);
+      let own: OnlineGuest | null = null;
       const result = await resumeHostGame(
         resumerFor(
           connection.socket,
@@ -265,14 +265,30 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
           peers,
           reconnectRelay(relay),
           relayDown,
+          replacedBy(
+            demoted,
+            () => own,
+            () => save.code,
+            save.hostName,
+          ),
         ),
         save,
         undefined,
-        { persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()) },
+        {
+          persist: (core) => (core ? writeHostSave(core, relay) : clearHostSave()),
+          escrow: escrowFor(connection.socket),
+        },
       );
       if (!result.ok) {
         connection.socket.disconnect();
         if (!alive.current) return;
+        // 重整期間別的客人已經接手成為房主：自己的座位憑證還在備份裡，降級成客人回到房間
+        if (result.reason === 'replaced') {
+          const token = save.snapshot.tokens.find(([seat]) => seat === save.seat)?.[1];
+          clearHostSave();
+          if (token) return replacedRef.current({ code: save.code, name: save.hostName, token });
+          return setFailure('gone');
+        }
         // 房間已經不在（超過保留時間、中繼重啟）或存檔不合：回不去了，把存檔清掉
         if (result.reason === 'closed') return setFailure('relay');
         clearHostSave();
@@ -280,9 +296,11 @@ export function ResumeHostScreen({ relay, save, onResumed, onBack }: ResumeProps
       }
       const { game } = result;
       if (!alive.current) return game.close();
+      own = game.guest;
       resumed.current({
         peers,
         relayDown,
+        demoted,
         code: save.code,
         session: game.session,
         guest: game.guest,
@@ -391,13 +409,26 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
       return setError(reasonText(ready.reason));
     }
     handedOver.current = true;
-    rememberSeat(joined.guest, relay, code, name);
-    // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位
-    keeper = keepConnected(joined.guest, {
-      timers: browserDeps().timers,
-      connect: () => reconnectOnce(relay, code, route, cause),
+    // 開局之後連線意外斷掉：自動重連，用同一張憑證接回座位；房主不見而且手上有備份，就接手成為新房主
+    const successor = createValueStore<OnlineGame | null>(null);
+    keeper = keepGuest({
+      relay,
+      code,
+      name,
+      guest: joined.guest,
+      route,
+      cause,
+      onPromoted: (game) => successor.set(game),
     });
-    onJoined({ route, cause, code, session: ready.session, guest: joined.guest, close: closeAll });
+    onJoined({
+      route,
+      cause,
+      code,
+      session: ready.session,
+      guest: joined.guest,
+      successor,
+      close: closeAll,
+    });
   };
 
   return (
@@ -456,12 +487,6 @@ export function JoinScreen({ relay, initialCode, initialName, onJoined, onBack }
   );
 }
 
-/** 入座後把座位憑證記在這台裝置：誤按上一頁或關掉分頁之後，開局畫面能「回到房間」 */
-function rememberSeat(guest: OnlineGuest, relay: string, code: string, name: string): void {
-  const { token } = guest.getState();
-  if (token) writeGuestSave({ code, name, token }, relay);
-}
-
 /** 房主離開（房主重整中）時，每隔多久再試一次、最多等多久；暫訂，接近房主的保留時間（約 2 分鐘）再多一點 */
 const REJOIN_RETRY_MS = 3000;
 const REJOIN_WAIT_MS = 3 * 60 * 1000;
@@ -469,13 +494,15 @@ const REJOIN_WAIT_MS = 3 * 60 * 1000;
 interface RejoinProps {
   readonly relay: string;
   readonly save: GuestSave;
+  /** 從房主換人過來的：說明一下 */
+  readonly notice?: 'replaced' | undefined;
   readonly onJoined: (game: OnlineGame) => void;
   /** 回不去（或玩家放棄）：存檔已經清掉，回開局畫面 */
   readonly onBack: () => void;
 }
 
 /** 房客誤離頁面後回到房間：連中繼、用原來的座位憑證進同一個房間，畫面自動重連 */
-export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
+export function RejoinScreen({ relay, save, notice, onJoined, onBack }: RejoinProps) {
   const text = t.online;
   const [failure, setFailure] = useState<'relay' | 'gone' | 'denied' | null>(null);
   const [hostAway, setHostAway] = useState(false);
@@ -520,6 +547,10 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
             save.name,
             {
               token: save.token,
+              // 上次存的備份接著保管（房主接回時會重送，所以沒有也行）
+              ...(save.backup
+                ? { backup: { initial: save.backup.items, claimSecret: save.backup.claimSecret } }
+                : {}),
             },
           );
           if (!alive.current) {
@@ -538,10 +569,15 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
             if (!alive.current) return closeAll();
             if (ready.ok) {
               handedOver.current = true;
-              rememberSeat(joined.guest, relay, save.code, save.name);
-              keeper = keepConnected(joined.guest, {
-                timers,
-                connect: () => reconnectOnce(relay, save.code, route, cause),
+              const successor = createValueStore<OnlineGame | null>(null);
+              keeper = keepGuest({
+                relay,
+                code: save.code,
+                name: save.name,
+                guest: joined.guest,
+                route,
+                cause,
+                onPromoted: (game) => successor.set(game),
               });
               return joinedRef.current({
                 route,
@@ -549,6 +585,7 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
                 code: save.code,
                 session: ready.session,
                 guest: joined.guest,
+                successor,
                 close: closeAll,
               });
             }
@@ -584,6 +621,7 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
         <h1>{text.rejoin.heading}</h1>
         {failure === null ? (
           <>
+            {notice === 'replaced' && <p role="status">{text.rejoin.replaced}</p>}
             <p role="status">{text.rejoin.connecting(save.code)}</p>
             {hostAway && <p role="status">{text.rejoin.hostAway}</p>}
             {slow && <p role="status">{text.relaySlow}</p>}
@@ -612,29 +650,6 @@ export function RejoinScreen({ relay, save, onJoined, onBack }: RejoinProps) {
       </footer>
     </main>
   );
-}
-
-/** 重連一次：連中繼、進同一個房間。房間不在了（房主離開或房號失效）就不用再試 */
-async function reconnectOnce(
-  relay: string,
-  code: string,
-  route: RouteStore,
-  cause: ValueStore<LinkCause>,
-): Promise<ReconnectResult> {
-  const connection = await connectRelay(relay, { timeoutMs: 10_000 });
-  if (!connection.ok) {
-    cause.set('network'); // 連不上中繼：多半是自己的網路
-    return { kind: 'retry' };
-  }
-  const joined = await joinerFor(connection.socket, code, route)();
-  if (joined.ok) {
-    cause.set('unknown');
-    return { kind: 'link', link: joined.link };
-  }
-  connection.socket.disconnect();
-  cause.set(joined.reason === 'host-away' ? 'host-away' : 'unknown');
-  // 房間不存在（房主走了、房間被關）＝回不去；其他（擁擠、限流、斷了）稍後再試
-  return joined.reason === 'no-room' ? { kind: 'gone' } : { kind: 'retry' };
 }
 
 /** 連線遊戲中，客人這一端的連線真的結束了（不是暫時斷線）：蓋一層說明，讓玩家回開局畫面 */

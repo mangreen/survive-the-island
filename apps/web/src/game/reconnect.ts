@@ -14,7 +14,9 @@ export type ReconnectResult =
   /** 這次沒連上（網路還沒回來、中繼在喚醒中…），稍後再試 */
   | { readonly kind: 'retry' }
   /** 房間已經不在了：不用再試，這一局回不去 */
-  | { readonly kind: 'gone' };
+  | { readonly kind: 'gone' }
+  /** 別的流程接手了（例如這位客人升級成新房主）：停止重連，連線由接手的人負責收掉 */
+  | { readonly kind: 'handled' };
 
 export interface ReconnectDeps {
   readonly connect: () => Promise<ReconnectResult>;
@@ -59,7 +61,11 @@ export function keepConnected(guest: OnlineGuest, deps: ReconnectDeps): { stop()
       return;
     }
     if (result.kind === 'link') guest.rebind(result.link);
-    else if (result.kind === 'gone') {
+    else if (result.kind === 'handled') {
+      stopped = true;
+      unsubscribe();
+      return;
+    } else if (result.kind === 'gone') {
       stopped = true;
       unsubscribe();
       guest.close();
