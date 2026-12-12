@@ -24,6 +24,7 @@
 | `node tools/quiet-check.mjs` | 和 `pnpm check` 同樣的步驟，每步只印一行，失敗才印細節 |
 | `node tools/ui-check/run.mjs [情境…]` | 固定局面在五個驗收尺寸走一段操作，每個尺寸一行，截圖拼成一張總覽圖 |
 | `node --experimental-strip-types --no-warnings tools/online-check/run.mjs` | 連線端對端：真中繼＋打包好的網頁＋兩個瀏覽器分頁（建房、分享連結加入、開局、離開、房號不存在） |
+| `node --experimental-strip-types --no-warnings tools/online-check/migrate.mjs` | 房主換人端對端：真中繼（開換人、接手等待 3 秒）＋三個瀏覽器分頁（關房主分頁→客人接手→舊房主回來降級→第二次換人） |
 
 `ui-check`、`online-check` 用沙盒已裝好的 playwright（不是專案依賴，CI 不跑）。
 
@@ -93,3 +94,8 @@
 - 小步提交並推送，中斷後能接續。
 - 回覆與文件用繁體中文。
 - papercraft skill 是美術參考；與本文件或 ADR-0003 衝突時，以本專案為準。
+
+## 擴充 `packages/peerhost`（程式搬出前也要遵守）
+
+- 依 peerhost 的 [ADR-0006](https://github.com/mangreen/peerhost/blob/docs-adr-0005/docs/adr/0006-evolution-and-compatibility.md)：新功能放對層（核心不認識回合、動作、座位）、選項一律選用且預設維持舊行為、新訊息舊版必須忽略、用能力旗標協商。
+- 新增功能的 PR 說明寫「對已採用遊戲（本專案、king-of-tokyo）的影響」；測試要保留「不開這個功能時行為與訊息和以前相同」的案例。

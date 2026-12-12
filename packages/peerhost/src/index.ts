@@ -1,3 +1,31 @@
+// 封存備份（ADR-0005）：加密鏈、輪替制的備份項目格式
+export {
+  BACKUP_CAP,
+  chainLooksValid,
+  createBackupWriter,
+  generateBackupKey,
+  generateClaimSecret,
+  hashClaimSecret,
+  openBackup,
+  type BackupWriter,
+  type BackupWriterOptions,
+  type CryptoLike,
+  type OpenBackupOptions,
+  type OpenFailure,
+  type OpenResult,
+  type SealedItem,
+} from './backup';
+export { restoreTurnBackup, type TurnBackupItem } from './backup-kit';
+export {
+  createClaimPacer,
+  startEscrow,
+  takeOverRoom,
+  type ClaimPacer,
+  type TakeOverFailure,
+  type TakeOverOptions,
+  type TakeOverResult,
+} from './takeover';
+
 // 遊戲介面（輪替制遊戲套件用）
 export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';
 
@@ -30,12 +58,15 @@ export { simulatedRtc, type SimulatedRtc, type SimulatedRtcOptions } from './sim
 
 // 經過中繼伺服器的連線（socket 由呼叫端傳入，peerhost 不依賴 socket 套件）
 export {
+  claimRelayRoom,
+  escrowBackupKey,
   joinRelayRoom,
   KEEP_ROOM_DELAYS,
   keepRelayRoom,
   openRelayRoom,
   RELAY_EVENTS,
   resumeRelayRoom,
+  type ClaimRelayResult,
   type GuestJoinAck,
   type HostCreateAck,
   type KeepRoomOptions,

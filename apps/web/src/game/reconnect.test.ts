@@ -138,6 +138,22 @@ describe('自動重連', () => {
     expect(calls).toBe(1);
   });
 
+  it('別的流程接手了（handled）：不再試，也不關閉客人（連線由接手的人收）', async () => {
+    const f = fake();
+    let calls = 0;
+    keepConnected(f.guest, {
+      timers: f.timers,
+      connect: async () => (calls++, { kind: 'handled' }),
+    });
+    f.set('offline');
+    await f.advance(1000);
+    expect(f.closed()).toBe(0);
+    f.set('playing');
+    f.set('offline');
+    await f.advance(60_000);
+    expect(calls).toBe(1);
+  });
+
   it('connect 丟出錯誤當作這次沒連上', async () => {
     const f = fake();
     let calls = 0;

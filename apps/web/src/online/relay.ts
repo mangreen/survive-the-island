@@ -4,7 +4,9 @@ import {
   keepRelayRoom,
   openRelayRoom,
   resumeRelayRoom,
+  startEscrow,
   systemTimers,
+  takeOverRoom,
   upgradeLink,
   type FromHub,
   type KitToGuest,
@@ -12,9 +14,17 @@ import {
   type ToHub,
 } from '@sti/peerhost';
 import type { SeatState } from '@sti/room';
-import type { GameEvent } from '@sti/rules';
+import type { Action, GameEvent } from '@sti/rules';
 import { io } from 'socket.io-client';
-import type { GuestSide, HostSide, JoinRoom, OpenRoom, ResumeRoom } from '../game/lobby';
+import type { ClaimRoom } from '../game/migration';
+import type {
+  EscrowKeys,
+  GuestSide,
+  HostSide,
+  JoinRoom,
+  OpenRoom,
+  ResumeRoom,
+} from '../game/lobby';
 import { browserRtc } from './rtc';
 import type { PeerRoutes } from './peerRoutes';
 import type { RouteStore } from './route';
@@ -110,6 +120,8 @@ export const openerFor =
     peers?: PeerRoutes,
     reconnect?: Reconnect,
     relayDown?: { set(down: boolean): void },
+    /** 房主身分被別人接手了（換人）：不會再重試，通常要把自己降級成客人 */
+    onReplaced?: () => void,
   ): OpenRoom =>
   async (onPeer, options) => {
     const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
@@ -127,6 +139,7 @@ export const openerFor =
         onPeer: attach,
         reconnect,
         onConnection: (up) => relayDown?.set(!up),
+        ...(onReplaced ? { onReplaced } : {}),
       }),
     };
   };
@@ -140,6 +153,7 @@ export const resumerFor =
     peers?: PeerRoutes,
     reconnect?: Reconnect,
     relayDown?: { set(down: boolean): void },
+    onReplaced?: () => void,
   ): ResumeRoom =>
   async (onPeer) => {
     const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
@@ -153,7 +167,56 @@ export const resumerFor =
         onPeer: attach,
         reconnect,
         onConnection: (up) => relayDown?.set(!up),
+        ...(onReplaced ? { onReplaced } : {}),
       }),
+    };
+  };
+
+/**
+ * 房主換人：向中繼託管新的備份鑰匙與接手憑證（開局、接回、接手後都做一次）。
+ * 中繼沒開換人或連線有問題就回傳 null：這一局照舊，只是不能換人。
+ */
+export const escrowFor =
+  (socket: SocketLike): EscrowKeys =>
+  async () => {
+    const started = await startEscrow(socket).catch(() => null);
+    return started?.ok ? { key: started.key, claimSecret: started.claimSecret } : null;
+  };
+
+/** 客人接手：向中繼取回房主身分與備份鑰匙、開啟自己保管的備份，成為新房主（接手後的連線照房主的方式維持） */
+export const claimerFor =
+  (
+    socket: SocketLike,
+    code: string,
+    peers?: PeerRoutes,
+    reconnect?: Reconnect,
+    relayDown?: { set(down: boolean): void },
+    onReplaced?: () => void,
+  ): ClaimRoom =>
+  async (onPeer, input) => {
+    const attach = (link: HostSide, peer: number) => onPeer(upgradeGuest(link, peer, peers), peer);
+    const taken = await takeOverRoom<ToHub, FromHost, Action>({
+      socket,
+      code,
+      claimSecret: input.claimSecret,
+      sealed: input.sealed,
+      newHostKey: input.hostKey,
+      onPeer: attach,
+    });
+    if (!taken.ok) return taken;
+    return {
+      ok: true,
+      snapshot: taken.snapshot,
+      room: reconnect
+        ? keepRelayRoom(socket, taken.room, {
+            code,
+            hostKey: input.hostKey,
+            onPeer: attach,
+            reconnect,
+            onConnection: (up) => relayDown?.set(!up),
+            ...(onReplaced ? { onReplaced } : {}),
+          })
+        : taken.room,
     };
   };
 

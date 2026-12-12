@@ -15,6 +15,7 @@ import {
   type Host,
   type KitToGuest,
   type Link,
+  type SealedItem,
   type Timers,
   type ToHub,
 } from '@sti/peerhost';
@@ -99,7 +100,7 @@ export interface HostLobby {
 }
 
 /** 先收下連線上來的訊息，等有人接手再一次交出去；中途斷線也記得 */
-function held(link: HostSide, onMeta: () => void) {
+export function held(link: HostSide, onMeta: () => void) {
   const queue: ToHub[] = [];
   const closes: (() => void)[] = [];
   let handler: ((m: ToHub) => void) | null = null;
@@ -140,6 +141,15 @@ function held(link: HostSide, onMeta: () => void) {
   };
 }
 
+/** 房主換人用：備份鑰匙與接手憑證（`startEscrow` 產生並已託管給中繼） */
+export interface HostBackup {
+  readonly key: string;
+  readonly claimSecret: string;
+}
+
+/** 向中繼託管新的備份鑰匙；中繼沒開換人或連線有問題就回傳 null（這局照舊，只是不能換人） */
+export type EscrowKeys = () => Promise<HostBackup | null>;
+
 /** 房主端要存檔時呼叫：有內容就存，`null` 代表這一局結束了或房主離開了，把存檔清掉 */
 export type HostPersist = (core: HostSaveCore | null) => void;
 
@@ -148,6 +158,8 @@ export interface HostLobbyOptions {
   readonly turnLimitMs?: number;
   /** 開局後每有變動就呼叫，讓房主重整頁面後能接回；沒給就不存 */
   readonly persist?: HostPersist;
+  /** 開局時託管備份鑰匙（房主換人）；沒給就不開備份，和以前一樣 */
+  readonly escrow?: EscrowKeys;
 }
 
 /** 房主端的遊戲（開局與重整接回共用）：電腦節奏、名單、限時、存檔都在這裡接好 */
@@ -162,6 +174,8 @@ function buildHost(args: {
   readonly session: () => Session | null;
   readonly persist: HostPersist | undefined;
   readonly resume?: HostSave['snapshot'];
+  /** 房主換人的備份（鑰匙與接手憑證）；沒給就不開備份 */
+  readonly backup?: HostBackup;
 }): { readonly host: Host<SeatState, GameEvent>; readonly persistNow: () => void } {
   const { deps, setup } = args;
   let built: Host<SeatState, GameEvent, Action> | null = null;
@@ -205,6 +219,19 @@ function buildHost(args: {
       const view = args.own()?.getState().view?.view;
       return view ? botDelay(events, view, args.session()?.getSnapshot().fast ?? false) : 0;
     },
+    ...(args.backup
+      ? {
+          backup: {
+            key: args.backup.key,
+            ctx: args.code,
+            claimSecret: args.backup.claimSecret,
+            // 房主自己的座位：接手的人要知道是誰不見了
+            hostSeat: () => args.own()?.getState().seat ?? null,
+            // 限時設定跟著備份走（接手的人沿用）
+            meta: { turnLimitMs: args.turnLimitMs },
+          },
+        }
+      : {}),
     onChange: persistNow,
   });
   return { host: built, persistNow };
@@ -278,6 +305,7 @@ export async function openHostLobby(
       };
       let own: OnlineGuest | null = null;
       let session: Session | null = null;
+      const backup = (await options.escrow?.()) ?? undefined;
       const built = buildHost({
         setup,
         deps,
@@ -288,6 +316,7 @@ export async function openHostLobby(
         own: () => own,
         session: () => session,
         persist: options.persist,
+        ...(backup ? { backup } : {}),
       });
       host = built.host;
       const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
@@ -324,9 +353,14 @@ export async function openHostLobby(
  */
 export async function resumeHostGame(
   resume: ResumeRoom,
-  save: HostSave,
+  save: HostSaveCore,
   deps: LobbyDeps = browserDeps(),
-  options: { readonly persist?: HostPersist } = {},
+  options: {
+    readonly persist?: HostPersist;
+    readonly escrow?: EscrowKeys;
+    /** 房主換人後，上一位房主的座位：先由電腦代打（他回來會以客人身分接回座位） */
+    readonly takeOver?: number | null;
+  } = {},
 ): Promise<
   | {
       readonly ok: true;
@@ -336,9 +370,8 @@ export async function resumeHostGame(
 > {
   let own: OnlineGuest | null = null;
   let session: Session | null = null;
-  let built: ReturnType<typeof buildHost>;
-  try {
-    built = buildHost({
+  const make = (backup?: HostBackup) =>
+    buildHost({
       setup: save.setup,
       deps,
       turnLimitMs: save.turnLimitMs,
@@ -349,16 +382,44 @@ export async function resumeHostGame(
       session: () => session,
       persist: options.persist,
       resume: save.snapshot,
+      ...(backup ? { backup } : {}),
     });
-  } catch {
-    return { ok: false, reason: 'broken' }; // 日誌套不上：改版或存檔壞掉
+  let built: ReturnType<typeof buildHost>;
+  let resumed: Awaited<ReturnType<ResumeRoom>>;
+  if (!options.escrow) {
+    try {
+      built = make();
+    } catch {
+      return { ok: false, reason: 'broken' }; // 日誌套不上：改版或存檔壞掉
+    }
+    const { host } = built;
+    resumed = await resume((link) => host.attach(link));
+    if (!resumed.ok) {
+      host.close();
+      return resumed;
+    }
+  } else {
+    // 要託管新的備份鑰匙：先接回房間（託管要用房主身分），客人在房主建好之前先暫存
+    const waiting: ReturnType<typeof held>[] = [];
+    let live: Host<SeatState, GameEvent> | null = null;
+    resumed = await resume((link) => {
+      if (live) return void live.attach(link);
+      waiting.push(held(link, () => {}));
+    });
+    if (!resumed.ok) return resumed;
+    const backup = (await options.escrow()) ?? undefined;
+    try {
+      built = make(backup);
+    } catch {
+      resumed.room.close();
+      return { ok: false, reason: 'broken' };
+    }
+    live = built.host;
+    for (const entry of waiting) live.attach(entry.side);
   }
   const { host } = built;
-  const resumed = await resume((link) => host.attach(link));
-  if (!resumed.ok) {
-    host.close();
-    return resumed;
-  }
+  if (options.takeOver !== undefined && options.takeOver !== null && options.takeOver !== save.seat)
+    host.takeOver(options.takeOver);
   const token = save.snapshot.tokens.find(([seat]) => seat === save.seat)?.[1];
   const meta = profileMeta(save.hostName);
   const [guestEnd, hostEnd] = loopbackPair<ToHub, FromHost>();
@@ -405,6 +466,8 @@ export async function joinLobby(
   options: {
     readonly token?: string;
     readonly heartbeat?: { readonly intervalMs: number; readonly timeoutMs: number } | null;
+    /** 替房主保管封存備份（密文）：房主換人時，持有備份的客人才接得了手。`initial`／`claimSecret` 是上次存下的 */
+    readonly backup?: { readonly initial?: readonly SealedItem[]; readonly claimSecret?: string };
   } = {},
 ): Promise<
   | {
@@ -422,6 +485,7 @@ export async function joinLobby(
     ...(options.token === undefined ? {} : { token: options.token }),
     // 入座之後斷線不算結束：畫面會自動重連，用同一張憑證接回座位
     resumable: true,
+    backup: { ...(options.backup ?? {}) },
     ...(options.heartbeat === null ? {} : { heartbeat: options.heartbeat ?? GUEST_HEARTBEAT }),
   });
   return { ok: true, guest, ready: openOnlineSession(guest) };

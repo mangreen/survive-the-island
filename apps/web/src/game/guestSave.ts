@@ -4,6 +4,7 @@
  * 只放在房客自己的瀏覽器（localStorage），**不上傳**；只有房號、中繼位址、暱稱與座位憑證，沒有遊戲內容。
  * 憑證只能接回座位、看自己座位的畫面，看不到別人的隱藏資訊。
  */
+import type { SealedItem } from '@sti/peerhost';
 import { browserStore, type Store } from './save';
 
 export const GUEST_SAVE_KEY = 'survive-the-island.guest';
@@ -14,12 +15,26 @@ const VERSION = 1;
  */
 export const GUEST_SAVE_MAX_AGE_MS = 3 * 60 * 60 * 1000;
 
+/**
+ * 房主換人用：替房主保管的封存備份（**密文**，沒有鑰匙讀不了；鑰匙只在中繼的記憶體裡）與接手憑證。
+ * 接手憑證只能向中繼換出鑰匙，而且要等房主離開夠久才給；這些只放在這台裝置。
+ */
+export interface GuestBackup {
+  readonly items: readonly SealedItem[];
+  readonly claimSecret: string;
+}
+
+/** 備份最多存幾項（輪替制的鏈很短；太多就不存，不讓存檔脹到寫不進去） */
+export const GUEST_BACKUP_MAX_ITEMS = 1500;
+
 /** 開局後房客要存的東西（中繼位址與時間在寫入時才補） */
 export interface GuestSaveCore {
   readonly code: string;
   readonly name: string;
   /** 座位憑證：只存在這台裝置，回到房間時用 */
   readonly token: string;
+  /** 房主換人的備份；沒有（房主沒開換人、或還沒收到）就省略 */
+  readonly backup?: GuestBackup;
 }
 
 export interface GuestSave extends GuestSaveCore {
@@ -31,18 +46,39 @@ export interface GuestSave extends GuestSaveCore {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** 備份欄位不合格式就當沒有（不影響回到房間；只是不能接手） */
+function decodeBackup(raw: unknown): GuestBackup | null {
+  if (!isRecord(raw)) return null;
+  const { items, claimSecret } = raw;
+  if (typeof claimSecret !== 'string' || claimSecret.length === 0 || claimSecret.length > 200)
+    return null;
+  if (!Array.isArray(items) || items.length === 0 || items.length > GUEST_BACKUP_MAX_ITEMS)
+    return null;
+  if (!items.every(isRecord)) return null;
+  return { items: items as unknown as readonly SealedItem[], claimSecret };
+}
+
 /** 讀回來的文字長得像不像存檔（不信任儲存空間裡的東西） */
 export function decodeGuestSave(text: string | null, now = Date.now()): GuestSave | null {
   if (text === null) return null;
   try {
     const raw: unknown = JSON.parse(text);
     if (!isRecord(raw) || raw['version'] !== VERSION) return null;
-    const { code, name, token, relay, savedAt } = raw;
+    const { code, name, token, relay, savedAt, backup } = raw;
     if (typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
     if (typeof token !== 'string' || token.length === 0 || token.length > 200) return null;
     if (typeof name !== 'string' || name.length > 32 || typeof relay !== 'string') return null;
     if (typeof savedAt !== 'number' || now - savedAt > GUEST_SAVE_MAX_AGE_MS) return null;
-    return { version: VERSION, code, name, token, relay, savedAt };
+    const kept = decodeBackup(backup);
+    return {
+      version: VERSION,
+      code,
+      name,
+      token,
+      relay,
+      savedAt,
+      ...(kept ? { backup: kept } : {}),
+    };
   } catch {
     return null;
   }

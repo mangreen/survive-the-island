@@ -14,7 +14,10 @@ export interface SocketLike {
 }
 
 /** 中繼拒絕的原因：找不到房、房滿了、房間太多、格式不對、遊戲代號不認得、來源不允許、
- * 太忙（流量預算用完）、開房太頻繁、房主重整中（`host-away`：房間還在，稍後再試） */
+ * 太忙（流量預算用完）、開房太頻繁、房主重整中（`host-away`：房間還在，稍後再試）。
+ * 房主換人才會有的：`unsupported`（這個中繼／遊戲沒開）、`no-escrow`（沒託管鑰匙）、
+ * `host-present`（房主還在）、`too-early`（房主離開還不夠久）、`taken`（已經被別人接手）、
+ * `replaced`（你的房主身分已被接手的人取代） */
 export type RelayDeny =
   | 'no-room'
   | 'room-full'
@@ -24,7 +27,13 @@ export type RelayDeny =
   | 'forbidden'
   | 'busy'
   | 'rate-limited'
-  | 'host-away';
+  | 'host-away'
+  | 'unsupported'
+  | 'no-escrow'
+  | 'host-present'
+  | 'too-early'
+  | 'taken'
+  | 'replaced';
 
 /** 事件名稱與內容（客人與房主各自可以送、收的） */
 export const RELAY_EVENTS = {
@@ -34,6 +43,10 @@ export const RELAY_EVENTS = {
   hostResume: 'host:resume',
   /** 房主 → 中繼：我要離開了，馬上關房（不是重整，不用保留） */
   hostClose: 'host:close',
+  /** 房主 → 中繼：託管備份鑰匙與接手憑證的雜湊（房主換人用；中繼只放記憶體） */
+  hostEscrow: 'host:escrow',
+  /** 客人 → 中繼：房主不見夠久之後，用接手憑證與新的房主金鑰接手成為房主（先到先得） */
+  hostClaim: 'host:claim',
   /** 客人 → 中繼：用房號加入 */
   guestJoin: 'guest:join',
   /** 客人 → 房主 */
@@ -54,7 +67,8 @@ export const RELAY_EVENTS = {
 } as const;
 
 export type HostCreateAck =
-  { readonly ok: true; readonly code: string } | { readonly ok: false; readonly reason: RelayDeny };
+  | { readonly ok: true; readonly code: string; readonly escrowKey?: string }
+  | { readonly ok: false; readonly reason: RelayDeny; readonly retryAfterMs?: number };
 export type GuestJoinAck =
   { readonly ok: true; readonly peer: number } | { readonly ok: false; readonly reason: RelayDeny };
 
@@ -99,6 +113,51 @@ export function resumeRelayRoom<In, Out>(
   return hostRoom(socket, RELAY_EVENTS.hostResume, options, onPeer);
 }
 
+/** 接手結果：成功時多一把中繼交還的備份鑰匙（用來解開客人手上的備份）；太早時 `retryAfterMs` 是還要等多久 */
+export type ClaimRelayResult =
+  | { readonly ok: true; readonly room: RelayRoom; readonly escrowKey: string }
+  | { readonly ok: false; readonly reason: RelayDeny | 'closed'; readonly retryAfterMs?: number };
+
+/**
+ * 客人：房主不見夠久後，向中繼接手成為新房主（房主換人，見 ADR-0005）。
+ * `claimSecret` 是舊房主交給客人的接手憑證；`hostKey` 是新房主自己產生的新金鑰（取代舊的，舊房主就接不回去）。
+ * 成功後行為和 `openRelayRoom` 一樣（每位客人連進來呼叫 `onPeer`）。先到先得，後到的得到 `taken`。
+ */
+export async function claimRelayRoom<In, Out>(
+  socket: SocketLike,
+  options: { readonly code: string; readonly claimSecret: string; readonly hostKey: string },
+  onPeer: (link: PeerLink<In, Out>, peer: number) => void,
+): Promise<ClaimRelayResult> {
+  const result = await hostRoom<In, Out>(socket, RELAY_EVENTS.hostClaim, options, onPeer);
+  if (!result.ok) return result;
+  if (result.escrowKey === undefined) {
+    result.room.close();
+    return { ok: false, reason: 'closed' };
+  }
+  return { ok: true, room: result.room, escrowKey: result.escrowKey };
+}
+
+/**
+ * 房主：把備份鑰匙與接手憑證的雜湊託管在中繼（只放記憶體）。
+ * 房主不見夠久後，持有憑證的客人才能向中繼取回鑰匙。中繼沒開這個功能會回 `unsupported`。
+ * 每次房主換人後，新房主要用新的鑰匙與憑證重新託管。
+ */
+export function escrowBackupKey(
+  socket: SocketLike,
+  options: { readonly key: string; readonly claimHash: string },
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: RelayDeny | 'closed' }> {
+  return new Promise((resolve) => {
+    let answered = false;
+    socket.on('disconnect', (() => {
+      if (!answered) resolve({ ok: false, reason: 'closed' });
+    }) as never);
+    socket.emit(RELAY_EVENTS.hostEscrow, options, (ack: { ok: boolean; reason?: RelayDeny }) => {
+      answered = true;
+      resolve(ack.ok ? { ok: true } : { ok: false, reason: ack.reason ?? 'bad-request' });
+    });
+  });
+}
+
 /** 房主明確離開時，等中繼收到「關房」後斷線的最長時間 */
 const HOST_CLOSE_FALLBACK_MS = 2000;
 
@@ -108,12 +167,16 @@ interface Timers {
   clearTimeout(id: unknown): void;
 }
 
+type HostRoomResult =
+  | { readonly ok: true; readonly room: RelayRoom; readonly escrowKey?: string }
+  | { readonly ok: false; readonly reason: RelayDeny | 'closed'; readonly retryAfterMs?: number };
+
 function hostRoom<In, Out>(
   socket: SocketLike,
   event: string,
   request: unknown,
   onPeer: (link: PeerLink<In, Out>, peer: number) => void,
-): Promise<OpenRelayResult> {
+): Promise<HostRoomResult> {
   const peers = new Map<
     number,
     { readonly messages: ((m: In) => void)[]; readonly closes: (() => void)[]; open: boolean }
@@ -167,6 +230,7 @@ function hostRoom<In, Out>(
         ack.ok
           ? {
               ok: true,
+              ...(ack.escrowKey === undefined ? {} : { escrowKey: ack.escrowKey }),
               room: {
                 code: ack.code,
                 // 明確離開：告訴中繼馬上關房（不是重整）。斷線交給中繼收到後去做，
@@ -182,7 +246,11 @@ function hostRoom<In, Out>(
                 },
               },
             }
-          : { ok: false, reason: ack.reason },
+          : {
+              ok: false,
+              reason: ack.reason,
+              ...(ack.retryAfterMs === undefined ? {} : { retryAfterMs: ack.retryAfterMs }),
+            },
       );
     });
   });
@@ -252,6 +320,8 @@ export interface KeepRoomOptions<In, Out> {
   readonly reconnect: () => Promise<SocketLike | null>;
   /** 連線狀態變化：斷線（false）、接回（true）；畫面可以據此告訴房主「是你自己斷線了」 */
   readonly onConnection?: (up: boolean) => void;
+  /** 接回時發現房主身分已被別人接手（`replaced`）：不會再重試；通常要把自己降級成客人 */
+  readonly onReplaced?: () => void;
   readonly timers?: KeepTimers;
   readonly delays?: readonly number[];
 }
@@ -330,6 +400,7 @@ export function keepRelayRoom<In, Out>(
         schedule();
       } else {
         stopped = true;
+        if (result.reason === 'replaced') options.onReplaced?.();
       }
       return;
     }

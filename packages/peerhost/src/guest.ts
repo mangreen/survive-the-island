@@ -1,4 +1,5 @@
 import type { Link } from './link';
+import { BACKUP_CAP, type SealedItem } from './backup';
 import type { HeartbeatSetting, Timers } from './options';
 import { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
 import {
@@ -8,6 +9,15 @@ import {
   type PeerClient,
   type ToHub,
 } from './session';
+
+const isSealedItem = (value: unknown): value is SealedItem =>
+  typeof value === 'object' &&
+  value !== null &&
+  Number.isInteger((value as SealedItem).seq) &&
+  ((value as SealedItem).kind === 'a' || (value as SealedItem).kind === 'c') &&
+  typeof (value as SealedItem).prev === 'string' &&
+  typeof (value as SealedItem).iv === 'string' &&
+  typeof (value as SealedItem).data === 'string';
 
 /** `offline`：連線斷了但可以用 `rebind` 接回（只有 `resumable: true` 的客人，且已經入座過才會有） */
 export type GuestStatus = 'connecting' | 'playing' | 'denied' | 'closed' | 'offline';
@@ -36,6 +46,11 @@ export interface GuestState<View, Event, Profile = unknown> {
   readonly clock: { readonly actor: number; readonly ms: number; readonly since: number } | null;
   /** 最近一次「時間到、由電腦代打」：哪個座位、發生在第幾步；還沒發生過是 null */
   readonly lastTimeout: { readonly seat: number; readonly step: number } | null;
+  /**
+   * 房主換人後，新房主手上的局面比這位客人之前看到的舊（備份少了最後幾步）：
+   * `from` 是之前看到的步數，`to` 是現在的。下一次局面往前走就清掉；沒發生過是 null。
+   */
+  readonly rollback: { readonly from: number; readonly to: number } | null;
 }
 
 export type SubmitResult<View, Event, Profile = unknown> =
@@ -59,6 +74,15 @@ export interface Guest<Action, View, Event, Profile = unknown> {
   submit(...actions: readonly Action[]): Promise<SubmitResult<View, Event, Profile>>;
   /** 到房主的來回時間（毫秒，平滑後）；沒開心跳、還沒量到、或連線斷了就是 null */
   rtt(): number | null;
+  /**
+   * 替房主保管的封存備份（密文；`backup: true` 才會收到，否則是空的）。
+   * 這串密文沒有鑰匙讀不了；房主換人時由接手的人用 `openBackup` 開啟。
+   */
+  backup(): readonly SealedItem[];
+  /** 房主給的接手憑證（房主有開換人才有）；要接手的人連同 `backup()` 一起存本機 */
+  claimSecret(): string | null;
+  /** 備份有新項目時通知（要存本機就在這裡存）；回傳取消訂閱 */
+  onBackup(listener: (items: readonly SealedItem[]) => void): () => void;
   close(): void;
 }
 
@@ -76,6 +100,13 @@ export interface GuestOptions {
    * 自己呼叫 `close()` 還是 `closed`。預設 false。
    */
   readonly resumable?: boolean;
+  /**
+   * 替房主保管封存備份（ADR-0005）：打招呼時聲明 `BACKUP_CAP`，房主有開才會傳密文過來。
+   * 預設 false：不聲明、不收，行為與沒有這個功能的版本完全相同。
+   * `initial` 是上次存下來的密文（重新整理後回來可以接著保管；房主會在接回時重送整條，所以沒給也行）。
+   */
+  readonly backup?:
+    boolean | { readonly initial?: readonly SealedItem[]; readonly claimSecret?: string };
 }
 
 /** 輪替制遊戲的客人：只看得到房主送來的、屬於自己座位的畫面 */
@@ -95,8 +126,16 @@ export function createGuest<Action, View, Event, Profile = unknown>(
     awaySince: 0,
     clock: null as GuestState<View, Event>['clock'],
     lastTimeout: null as GuestState<View, Event>['lastTimeout'],
+    rollback: null as GuestState<View, Event>['rollback'],
   };
   const listeners = new Set<() => void>();
+  const backupListeners = new Set<(items: readonly SealedItem[]) => void>();
+  let sealed: readonly SealedItem[] =
+    typeof options.backup === 'object'
+      ? [...(options.backup.initial ?? [])].filter(isSealedItem)
+      : [];
+  let claim: string | null =
+    typeof options.backup === 'object' ? (options.backup.claimSecret ?? null) : null;
   const pending = new Map<number, (result: SubmitResult<View, Event, Profile>) => void>();
   let nextN = 1;
   let client: PeerClient<KitToGuest<View, Event>, KitToHost>;
@@ -128,6 +167,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       awaySince: game.awaySince,
       clock: game.clock,
       lastTimeout: game.lastTimeout,
+      rollback: game.rollback,
     };
   }
   const update = () => {
@@ -144,6 +184,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       version: KIT_VERSION,
       ...(seatToken === null ? {} : { token: seatToken }),
       ...(options.meta === undefined ? {} : { meta: options.meta }),
+      ...(options.backup ? { caps: [BACKUP_CAP] } : {}),
       ...(options.heartbeat === undefined ? {} : { heartbeat: options.heartbeat }),
       ...(options.timers ? { timers: options.timers } : {}),
       ...(options.now ? { now: options.now } : {}),
@@ -165,6 +206,11 @@ export function createGuest<Action, View, Event, Profile = unknown>(
         case 'full':
           game = {
             ...game,
+            // 新房主的局面比之前看到的舊：記下來讓畫面說明（最後幾步被撤回）
+            rollback:
+              game.started && message.step < game.step
+                ? { from: game.step, to: message.step }
+                : null,
             view: message.view,
             actor: message.actor,
             step: message.step,
@@ -183,6 +229,7 @@ export function createGuest<Action, View, Event, Profile = unknown>(
             actor: message.actor,
             step: message.step,
             events: message.events,
+            rollback: null,
             clock: clockOf(message.actor, message.clockMs),
             lastTimeout:
               message.timedOut === undefined
@@ -203,12 +250,51 @@ export function createGuest<Action, View, Event, Profile = unknown>(
           game = { ...game, away: message.away, awaySince: nowMs() };
           update();
           break;
+        case 'bk':
+          if (options.backup) takeBackup(message.items, message.full === true);
+          break;
+        case 'claim':
+          if (options.backup && typeof message.secret === 'string' && message.secret !== claim) {
+            claim = message.secret;
+            for (const listener of backupListeners) listener(sealed);
+          }
+          break;
         case 'rejected':
           pending.get(message.n)?.({ ok: false, reason: message.reason });
           pending.delete(message.n);
           break;
       }
     });
+  }
+
+  /** 收下房主送來的密文：整條鏈換掉，或接在後面（流水號必須剛好接上，快照取代之前全部） */
+  function takeBackup(items: unknown, full: boolean) {
+    if (!Array.isArray(items) || !items.every(isSealedItem)) return;
+    const next = items as readonly SealedItem[];
+    const restarted =
+      !full &&
+      next[0] !== undefined &&
+      next[0].kind === 'a' &&
+      next[0].seq === 0 &&
+      next[0].prev === '' &&
+      (sealed.at(-1)?.seq ?? -1) >= 0;
+    if (full) {
+      if (next.length === 0) return;
+      sealed = next;
+    } else if (restarted) {
+      // 房主換人後新房主從頭寫一條新的鏈（新鑰匙）：整條換掉
+      sealed = next;
+    } else {
+      const added = next.filter((item) => item.seq > (sealed.at(-1)?.seq ?? -1));
+      if (added.length === 0) return;
+      const tail = sealed.at(-1);
+      const first = added[0]!;
+      if (first.kind === 'c') sealed = added;
+      else if (tail && first.seq === tail.seq + 1) sealed = [...sealed, ...added];
+      else if (!tail && first.seq === 0) sealed = added;
+      else return; // 中間缺了：忽略，下次接回時房主會重送整條
+    }
+    for (const listener of backupListeners) listener(sealed);
   }
 
   const clockOf = (
@@ -227,6 +313,12 @@ export function createGuest<Action, View, Event, Profile = unknown>(
       return () => void listeners.delete(listener);
     },
     rtt: () => (lost || client.status !== 'ready' ? null : client.rtt),
+    backup: () => sealed,
+    claimSecret: () => claim,
+    onBackup(listener) {
+      backupListeners.add(listener);
+      return () => void backupListeners.delete(listener);
+    },
     rebind(next) {
       if (!lost) return;
       lost = false;

@@ -1,4 +1,12 @@
 import type { GameInstance, HostedGame } from './game';
+import {
+  BACKUP_CAP,
+  createBackupWriter,
+  type BackupWriter,
+  type CryptoLike,
+  type SealedItem,
+} from './backup';
+import { encodeTurnBackup } from './backup-kit';
 import type { Link } from './link';
 import { KIT_VERSION, type AwaySeat, type KitToGuest, type KitToHost } from './protocol';
 import {
@@ -28,6 +36,14 @@ export interface HostSnapshot<Action> {
   readonly auto: readonly number[];
   /** 這一局已經打完（打完的局不用接回） */
   readonly over: boolean;
+  /**
+   * 從封存備份還原（房主換人）時，備份裡記的上一位房主的座位；自己存的快照沒有這個欄位。
+   * 接手的人通常要讓這個座位先由電腦代打（`host.takeOver`）。
+   */
+  readonly hostSeat?: number;
+  /** 同上：備份裡記的開局設定與遊戲自己的小東西（`backup.meta`） */
+  readonly setup?: unknown;
+  readonly meta?: unknown;
 }
 
 /** 還原用的部分（動作日誌另外用 `history` 傳） */
@@ -77,6 +93,30 @@ export interface HostOptions<Setup, Action, View, Event> {
    * 帶著憑證回來就接回原座位（代打中的座位繼續代打直到他回來）。
    */
   readonly restore?: HostRestore;
+  /**
+   * 封存備份（ADR-0005）：把「重播這一局需要的東西」加密後傳給**打招呼時聲明了 `BACKUP_CAP`** 的客人保管。
+   * 預設關閉：不給就沒有任何新訊息、也不多存任何資料。鑰匙由呼叫端保管（`generateBackupKey`），
+   * 不會傳給客人。遊戲必須實作 `history`（沒有就什麼都不做）。
+   */
+  readonly backup?: {
+    readonly key: string;
+    /** 綁進認證資料的情境字串（例如房號） */
+    readonly ctx: string;
+    readonly crypto?: CryptoLike;
+    /** 接著既有的鏈寫（房主還原、換人之後）；必須對應 `history` 與 `restore` 的同一份快照 */
+    readonly continueFrom?: readonly SealedItem[];
+    /** 備份失敗（加密丟出錯誤）時通知；備份壞掉不影響遊戲進行 */
+    readonly onError?: (error: unknown) => void;
+    /**
+     * 接手憑證（`generateClaimSecret`）：連同備份交給客人保管，房主不見後客人憑它向中繼取回鑰匙。
+     * 沒給就不送（客人只保管密文，不能自己換人）。
+     */
+    readonly claimSecret?: string;
+    /** 房主自己的座位；放進備份讓接手的人知道誰不見了。沒給就不記 */
+    readonly hostSeat?: () => number | null;
+    /** 遊戲要跟著備份帶走的小東西（JSON，只放在第一項；例如限時設定）；peerhost 不看內容 */
+    readonly meta?: unknown;
+  };
   /** 局面或座位名單有變（走了一步、有人入座、改代打）時呼叫；要存檔就在這裡呼叫 `host.snapshot()` */
   readonly onChange?: () => void;
 }
@@ -92,6 +132,8 @@ export interface Host<View, Event, Action = unknown> {
   keepWaiting(seat: number): void;
   /** 目前離線的座位 */
   away(): readonly AwaySeat[];
+  /** 目前的封存備份鏈（沒開備份就是空的）；房主自己換人、還原後要接著寫時存起來 */
+  backupChain(): readonly SealedItem[];
   /** 現在的可還原狀態；遊戲沒實作 `history` 時是 null */
   snapshot(): HostSnapshot<Action> | null;
   close(): void;
@@ -117,7 +159,60 @@ export function createHost<Setup, Action, View, Event>(
   const profiles: unknown[] = [...(options.restore?.profiles ?? [])];
   /** 剛還原、還沒開始計時：第一位真人回來時要開始這一步的限時 */
   let restoring = options.restore !== undefined;
-  const changed = () => options.onChange?.();
+  const changed = () => {
+    options.onChange?.();
+    replicate();
+  };
+  // ---- 封存備份 ----
+  const backupChain: SealedItem[] = [...(options.backup?.continueFrom ?? [])];
+  const writer: BackupWriter | null = options.backup
+    ? createBackupWriter({
+        key: options.backup.key,
+        ctx: options.backup.ctx,
+        ...(options.backup.crypto ? { crypto: options.backup.crypto } : {}),
+        ...(options.backup.continueFrom ? { continueFrom: options.backup.continueFrom } : {}),
+      })
+    : null;
+  /** 已經備份到日誌的第幾個動作；接著既有的鏈寫時，鏈已經涵蓋還原時的整份日誌 */
+  let backedUp = options.backup?.continueFrom?.length ? (options.history?.length ?? 0) : 0;
+  let backedMeta = '';
+  function replicate() {
+    if (!writer || closed) return;
+    const snap = takeSnapshot();
+    if (!snap) return;
+    const hostSeat = options.backup?.hostSeat?.() ?? null;
+    const meta = JSON.stringify([snap.tokens, snap.profiles, snap.auto, snap.over, hostSeat]);
+    if (snap.history.length === backedUp && meta === backedMeta) return;
+    const item0 = backedUp === 0;
+    const item = {
+      from: backedUp,
+      actions: snap.history.slice(backedUp),
+      tokens: snap.tokens,
+      profiles: snap.profiles,
+      auto: snap.auto,
+      over: snap.over,
+      ...(hostSeat === null ? {} : { host: hostSeat }),
+      // 開局設定（含種子）與遊戲的小東西只放第一項，而且只以密文存在客人手上
+      ...(item0
+        ? {
+            setup: options.setup,
+            ...(options.backup?.meta === undefined ? {} : { meta: options.backup.meta }),
+          }
+        : {}),
+    };
+    backedUp = snap.history.length;
+    backedMeta = meta;
+    writer.append(encodeTurnBackup(item)).then(
+      (sealed) => {
+        backupChain.push(sealed);
+        if (closed) return;
+        for (const id of hub.connected()) {
+          if (hub.caps(id).has(BACKUP_CAP)) hub.send(id, { t: 'bk', items: [sealed] });
+        }
+      },
+      (error: unknown) => options.backup?.onError?.(error),
+    );
+  }
   const limits = withDefaults(DEFAULT_HOST_LIMITS, options.limits);
   const graceMs = options.awayGraceMs ?? DEFAULT_AWAY_GRACE_MS;
   const turnLimit = options.turnLimitMs && options.turnLimitMs > 0 ? options.turnLimitMs : 0;
@@ -238,6 +333,13 @@ export function createHost<Setup, Action, View, Event>(
         const roster = instance.seats.map((_, i) => profiles[i] ?? null);
         for (const other of hub.connected()) hub.send(other, { t: 'roster', profiles: roster });
       }
+      // 封存備份：整條鏈一次給他（密文；之後新增的項目另外送）
+      if (backupChain.length > 0 && hub.caps(seat).has(BACKUP_CAP)) {
+        hub.send(seat, { t: 'bk', items: [...backupChain], full: true });
+      }
+      if (options.backup?.claimSecret && hub.caps(seat).has(BACKUP_CAP)) {
+        hub.send(seat, { t: 'claim', secret: options.backup.claimSecret });
+      }
       // 離線名單（他自己剛回來也要拿到最新的；有人離線時其他人也要看到）
       if (was || absent.size > 0) announce();
       // 第一位客人入座後，輪到電腦的局面才開始走；第一位真人的計時也從這裡開始
@@ -352,6 +454,19 @@ export function createHost<Setup, Action, View, Event>(
     scheduleBot(events);
   }
 
+  function takeSnapshot(): HostSnapshot<Action> | null {
+    const history = instance.history?.();
+    if (!history) return null;
+    return {
+      step,
+      history: [...history],
+      tokens: [...hub.tokens()].map(([id, token]) => [id as number, token] as const),
+      profiles: instance.seats.map((_, i) => profiles[i] ?? null),
+      auto: instance.seats.flatMap((_, i) => (instance.autoplay?.(i) ? [i] : [])),
+      over: instance.actor() === null,
+    };
+  }
+
   return {
     attach: (link) => hub.attach(link),
     step: () => step,
@@ -361,18 +476,8 @@ export function createHost<Setup, Action, View, Event>(
       if (entry?.state === 'expired') announce();
     },
     away: awayList,
-    snapshot() {
-      const history = instance.history?.();
-      if (!history) return null;
-      return {
-        step,
-        history: [...history],
-        tokens: [...hub.tokens()].map(([id, token]) => [id as number, token] as const),
-        profiles: instance.seats.map((_, i) => profiles[i] ?? null),
-        auto: instance.seats.flatMap((_, i) => (instance.autoplay?.(i) ? [i] : [])),
-        over: instance.actor() === null,
-      };
-    },
+    snapshot: takeSnapshot,
+    backupChain: () => [...backupChain],
     close() {
       closed = true;
       for (const entry of absent.values()) if (entry.timer !== null) timers.clear(entry.timer);
