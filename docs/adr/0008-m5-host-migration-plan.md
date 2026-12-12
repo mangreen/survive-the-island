@@ -4,7 +4,7 @@
 - 日期：2026-12-11
 - 前提：M4 已併入 main（PR #93，2026-12-11 使用者同意）。
 - 里程碑分支：`m5-host-migration`（小 PR 併入；併入 main 前等使用者驗收）。
-- **函式庫設計在 peerhost**：[ADR-0005 房主換人（封存備份、中繼保管鑰匙、先到先得接手）](https://github.com/mangreen/peerhost/blob/docs-adr-0005/docs/adr/0005-host-migration-sealed-backup.md)與[ADR-0006 擴充與相容原則](https://github.com/mangreen/peerhost/blob/docs-adr-0005/docs/adr/0006-evolution-and-compatibility.md)（peerhost PR #5）。本文只放這款遊戲的部分：使用者的決定、暫訂數值、隱藏資訊對照、批次、驗收。
+- **函式庫設計在 peerhost**：[ADR-0005 房主換人（封存備份、中繼保管鑰匙、先到先得接手）](https://github.com/mangreen/peerhost/blob/main/docs/adr/0005-host-migration-sealed-backup.md)與[ADR-0006 擴充與相容原則](https://github.com/mangreen/peerhost/blob/main/docs/adr/0006-evolution-and-compatibility.md)（peerhost PR #5）。本文只放這款遊戲的部分：使用者的決定、暫訂數值、隱藏資訊對照、批次、驗收。
 - 相關：[ADR-0002](0002-networking-p2p-host-authoritative.md)（房主持有全部隱藏資訊）、[ADR-0007](0007-m4-webrtc-reconnect-plan.md)（M4）。
 
 ## 1. 使用者的決定（2026-12-11 17:30）
