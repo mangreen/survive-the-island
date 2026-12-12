@@ -16,6 +16,7 @@ export type JoinFailure = 'denied' | 'closed';
 
 export function guestPort(guest: OnlineGuest): RoomPort {
   let lastStep = guest.getState().step;
+  let lastRollback: unknown = null;
   return {
     // 看不到別人是不是電腦，也不需要：電腦由房主走
     seats: [],
@@ -36,7 +37,15 @@ export function guestPort(guest: OnlineGuest): RoomPort {
     subscribe(listener) {
       return guest.subscribe(() => {
         const state = guest.getState();
-        if (state.status !== 'playing' || !state.view || state.step <= lastStep) return;
+        if (state.status !== 'playing' || !state.view) return;
+        // 房主換人後局面退回到較早的一步：直接換成那一步的狀態（沒有事件可播），之後照常往前
+        if (state.rollback && state.rollback !== lastRollback) {
+          lastRollback = state.rollback;
+          lastStep = state.step;
+          listener({ events: [], state: state.view });
+          return;
+        }
+        if (state.step <= lastStep) return;
         lastStep = state.step;
         const result: StepResult = { events: state.events, state: state.view };
         listener(result);

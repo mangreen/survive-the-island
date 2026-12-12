@@ -80,4 +80,26 @@ describe('房客存檔', () => {
     expect(() => clearGuestSave(broken)).not.toThrow();
     expect(loadGuestSave(null)).toBeNull();
   });
+
+  it('房主換人用的備份（密文）和接手憑證跟著存，讀得回來', () => {
+    const store = memoryStore();
+    const item = { seq: 0, kind: 'a', prev: '', iv: 'aXY=', data: 'Y2lwaGVy' } as const;
+    writeGuestSave({ ...core, backup: { items: [item], claimSecret: 's3cret' } }, 'r', store, 0);
+    expect(loadGuestSave(store, 1)?.backup).toEqual({ items: [item], claimSecret: 's3cret' });
+  });
+
+  it('備份欄位壞了或太大：只丟掉備份，座位憑證照樣讀得回來', () => {
+    const store = memoryStore();
+    for (const backup of [
+      { items: [], claimSecret: 'x' },
+      { items: [{ seq: 0 }], claimSecret: '' },
+      { items: 'nope', claimSecret: 'x' },
+      7,
+    ]) {
+      writeGuestSave({ ...core, backup } as never, 'r', store, 0);
+      const loaded = loadGuestSave(store, 1);
+      expect(loaded?.token).toBe(core.token);
+      expect(loaded?.backup).toBeUndefined();
+    }
+  });
 });

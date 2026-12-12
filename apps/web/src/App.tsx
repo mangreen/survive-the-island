@@ -9,7 +9,13 @@ import { keepScreenAwake } from './online/wakeLock';
 import type { LinkInfo } from './online/linkInfo';
 import type { PeerRoutes } from './online/peerRoutes';
 import type { RouteStore, ValueStore } from './online/route';
-import { clearGuestSave, loadGuestSave, type GuestSave } from './game/guestSave';
+import {
+  clearGuestSave,
+  loadGuestSave,
+  writeGuestSave,
+  type GuestSave,
+  type GuestSaveCore,
+} from './game/guestSave';
 import { loadNickname } from './game/profile';
 import { canSave, loadSave } from './game/save';
 import { offlineStore } from './offline';
@@ -23,6 +29,7 @@ import {
   type OnlineGame,
 } from './online/OnlineScreens';
 import { PresenceNotice } from './online/PresenceNotice';
+import { SuccessionNotice } from './online/SuccessionNotice';
 import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
@@ -45,7 +52,7 @@ type Screen =
   | { kind: 'online-resume'; save: HostSave }
   | { kind: 'online-join'; code: string }
   /** 房客誤離頁面後回到房間 */
-  | { kind: 'online-rejoin'; save: GuestSave }
+  | { kind: 'online-rejoin'; save: GuestSave; notice?: 'replaced' }
   /** 連線的一局：離開時要收掉房間或連線 */
   | { kind: 'online-game'; game: OnlineGame }
   /** round 每開一局加一，讓遊戲畫面整個重建，不留上一局的選擇 */
@@ -112,7 +119,44 @@ function useStoreValue<T>(store: ValueStore<T> | undefined, fallback: T): T {
   );
 }
 
-function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => void }) {
+const gameKeys = new WeakMap<OnlineGame, number>();
+let gameKeyCount = 0;
+/** 換了房主（新的遊戲物件）時，畫面整個重建，不留上一個房主身分的選擇 */
+function keyOf(game: OnlineGame): number {
+  let key = gameKeys.get(game);
+  if (key === undefined) {
+    key = ++gameKeyCount;
+    gameKeys.set(game, key);
+  }
+  return key;
+}
+
+function OnlineGameScreen({
+  game,
+  onLeave,
+  onSuccessor,
+  onDemoted,
+}: {
+  game: OnlineGame;
+  onLeave: () => void;
+  /** 房主不見，這位客人接手成了新房主 */
+  onSuccessor: (next: OnlineGame) => void;
+  /** 房主身分被別人接手，要降級成客人 */
+  onDemoted: (seat: GuestSaveCore) => void;
+}) {
+  const successor = useStoreValue(game.successor, null);
+  const demoted = useStoreValue(game.demoted, null);
+  // 回呼每次重畫都是新的函式；只在 store 的值出現時各執行一次
+  const handlers = useRef({ onSuccessor, onDemoted });
+  useEffect(() => {
+    handlers.current = { onSuccessor, onDemoted };
+  });
+  useEffect(() => {
+    if (successor) handlers.current.onSuccessor(successor);
+  }, [successor]);
+  useEffect(() => {
+    if (demoted) handlers.current.onDemoted(demoted);
+  }, [demoted]);
   const lost = useConnectionLost(game.guest);
   const roster = useRoster(game.guest);
   const { session } = game;
@@ -173,6 +217,7 @@ function OnlineGameScreen({ game, onLeave }: { game: OnlineGame; onLeave: () => 
         relayDown={relayDown}
       />
       <TurnClock guest={game.guest} roster={roster} />
+      <SuccessionNotice guest={game.guest} promoted={game.promoted === true} />
       {lost && (
         <div className="result confirm" role="alertdialog" aria-label={t.online.game.lost}>
           <h2>{t.online.game.lost}</h2>
@@ -209,6 +254,15 @@ export function App() {
     setScreen({ kind: 'setup' });
     // 分享連結帶的房號用過就拿掉，重新整理才不會又跳進加入畫面
     if (location.search) history.replaceState(null, '', location.pathname);
+  };
+  /** 房主身分被別人接手：座位憑證記成客人存檔，進「回到房間」 */
+  const rejoinAsGuest = (seat: GuestSaveCore) => {
+    if (!relay) return;
+    writeGuestSave(seat, relay);
+    const save = loadGuestSave();
+    setHostSave(loadHostSave());
+    setGuestSave(save);
+    setScreen(save ? { kind: 'online-rejoin', save, notice: 'replaced' } : { kind: 'setup' });
   };
   /** `replacing`：重玩時要收掉的上一局 */
   const enter = async (
@@ -251,6 +305,7 @@ export function App() {
         relay={relay}
         save={screen.save}
         onResumed={(game) => setScreen({ kind: 'online-game', game })}
+        onReplaced={rejoinAsGuest}
         onBack={back}
       />
     );
@@ -260,6 +315,7 @@ export function App() {
       <RejoinScreen
         relay={relay}
         save={screen.save}
+        notice={screen.notice}
         onJoined={(game) => setScreen({ kind: 'online-game', game })}
         onBack={back}
       />
@@ -280,10 +336,18 @@ export function App() {
     const { game } = screen;
     return (
       <OnlineGameScreen
+        key={keyOf(game)}
         game={game}
         onLeave={() => {
           game.close();
           back();
+        }}
+        onSuccessor={(next) => setScreen({ kind: 'online-game', game: next })}
+        onDemoted={(seat) => {
+          if (!relay) return;
+          // 舊房主：收掉房間（存檔一併清掉），用自己座位的憑證回到房間當客人
+          game.close();
+          rejoinAsGuest(seat);
         }}
       />
     );
