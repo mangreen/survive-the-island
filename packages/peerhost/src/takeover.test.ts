@@ -54,7 +54,7 @@ function room() {
     timers: c.timers,
     now: c.now,
     newToken: () => `fresh-${issued++}`,
-    backup: { key, ctx: CTX, claimSecret, hostSeat: () => 0 },
+    backup: { key, ctx: CTX, claimSecret, hostSeat: () => 0, meta: { limit: 60 } },
   });
   const connect = (
     target: ToyHost = host,
@@ -166,6 +166,9 @@ describe('房主換人：接手核心', () => {
     expect(took.snapshot.history).toEqual(live.history);
     expect(took.snapshot.tokens).toEqual(live.tokens);
     expect(took.snapshot.hostSeat).toBe(0);
+    // 開局設定（含種子）與遊戲的小東西跟著密文走，接手的人才重建得出房主
+    expect(took.snapshot.setup).toEqual(setup);
+    expect(took.snapshot.meta).toEqual({ limit: 60 });
 
     // 新房主：新的備份鑰匙與接手憑證；舊房主的座位先由電腦代打
     const c2 = manualClock();

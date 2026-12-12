@@ -41,6 +41,9 @@ export interface HostSnapshot<Action> {
    * 接手的人通常要讓這個座位先由電腦代打（`host.takeOver`）。
    */
   readonly hostSeat?: number;
+  /** 同上：備份裡記的開局設定與遊戲自己的小東西（`backup.meta`） */
+  readonly setup?: unknown;
+  readonly meta?: unknown;
 }
 
 /** 還原用的部分（動作日誌另外用 `history` 傳） */
@@ -111,6 +114,8 @@ export interface HostOptions<Setup, Action, View, Event> {
     readonly claimSecret?: string;
     /** 房主自己的座位；放進備份讓接手的人知道誰不見了。沒給就不記 */
     readonly hostSeat?: () => number | null;
+    /** 遊戲要跟著備份帶走的小東西（JSON，只放在第一項；例如限時設定）；peerhost 不看內容 */
+    readonly meta?: unknown;
   };
   /** 局面或座位名單有變（走了一步、有人入座、改代打）時呼叫；要存檔就在這裡呼叫 `host.snapshot()` */
   readonly onChange?: () => void;
@@ -178,6 +183,7 @@ export function createHost<Setup, Action, View, Event>(
     const hostSeat = options.backup?.hostSeat?.() ?? null;
     const meta = JSON.stringify([snap.tokens, snap.profiles, snap.auto, snap.over, hostSeat]);
     if (snap.history.length === backedUp && meta === backedMeta) return;
+    const item0 = backedUp === 0;
     const item = {
       from: backedUp,
       actions: snap.history.slice(backedUp),
@@ -186,6 +192,13 @@ export function createHost<Setup, Action, View, Event>(
       auto: snap.auto,
       over: snap.over,
       ...(hostSeat === null ? {} : { host: hostSeat }),
+      // 開局設定（含種子）與遊戲的小東西只放第一項，而且只以密文存在客人手上
+      ...(item0
+        ? {
+            setup: options.setup,
+            ...(options.backup?.meta === undefined ? {} : { meta: options.backup.meta }),
+          }
+        : {}),
     };
     backedUp = snap.history.length;
     backedMeta = meta;
