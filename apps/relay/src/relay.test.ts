@@ -255,7 +255,7 @@ describe('防濫用', () => {
 
   it('健康檢查', async () => {
     const response = await fetch(`${url()}/healthz`);
-    expect(await response.json()).toEqual({ ok: true, rooms: 0 });
+    expect(await response.json()).toEqual({ ok: true, rooms: 0, escrow: false });
     expect((await fetch(`${url()}/nope`)).status).toBe(404);
   });
 });
