@@ -173,7 +173,8 @@ describe('封存備份：接手的人開啟並還原', () => {
     if (!opened.ok) return;
     const restored = restoreTurnBackup<ToyAction>(opened.items);
     const live = r.host.snapshot()!;
-    expect(restored).toEqual(live);
+    // 還原出的快照 = 房主的快照，外加備份帶著的開局設定
+    expect(restored).toEqual({ ...live, setup });
   });
 
   it('沒有鑰匙（或錯的鑰匙）就打不開客人手上的備份', async () => {

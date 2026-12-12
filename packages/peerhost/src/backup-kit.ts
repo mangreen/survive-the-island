@@ -13,6 +13,12 @@ export interface TurnBackupItem<Action> {
   readonly profiles: readonly unknown[];
   readonly auto: readonly number[];
   readonly over: boolean;
+  /** 房主自己的座位（換人時接手的人知道哪個座位的人不見了）；房主沒告訴就沒有 */
+  readonly host?: number | null;
+  /** 只放在第一項（`from` 是 0）：開這一局的設定，含亂數種子，所以只能是密文。接手的人用它重建房主 */
+  readonly setup?: unknown;
+  /** 只放在第一項：遊戲自己要帶走的小東西（例如限時設定），peerhost 不看內容 */
+  readonly meta?: unknown;
 }
 
 interface Codecs {
@@ -58,6 +64,8 @@ export function restoreTurnBackup<Action>(
     last = item;
   }
   if (last === null) return null;
+  const host = last['host'];
+  const first = JSON.parse(new codecs.TextDecoder().decode(plain[0]!)) as Record<string, unknown>;
   return {
     step: history.length,
     history,
@@ -65,5 +73,8 @@ export function restoreTurnBackup<Action>(
     profiles: last['profiles'] as unknown[],
     auto: last['auto'] as number[],
     over: last['over'] as boolean,
+    ...(Number.isInteger(host) ? { hostSeat: host as number } : {}),
+    ...(first['setup'] === undefined ? {} : { setup: first['setup'] }),
+    ...(first['meta'] === undefined ? {} : { meta: first['meta'] }),
   };
 }

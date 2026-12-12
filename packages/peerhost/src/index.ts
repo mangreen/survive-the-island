@@ -16,6 +16,15 @@ export {
   type SealedItem,
 } from './backup';
 export { restoreTurnBackup, type TurnBackupItem } from './backup-kit';
+export {
+  createClaimPacer,
+  startEscrow,
+  takeOverRoom,
+  type ClaimPacer,
+  type TakeOverFailure,
+  type TakeOverOptions,
+  type TakeOverResult,
+} from './takeover';
 
 // 遊戲介面（輪替制遊戲套件用）
 export type { GameInstance, HostedGame, SeatKind, StepResult } from './game';

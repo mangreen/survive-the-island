@@ -56,7 +56,12 @@ export type KitToGuest<View, Event> =
    * 封存備份（密文，客人只保管、讀不到；ADR-0005）。只送給打招呼時聲明了 `BACKUP_CAP` 的客人，
    * 其他客人不會收到。`full` 是整條鏈（剛加入、接回時），否則是接在後面的新項目。
    */
-  | { readonly t: 'bk'; readonly items: readonly SealedItem[]; readonly full?: boolean };
+  | { readonly t: 'bk'; readonly items: readonly SealedItem[]; readonly full?: boolean }
+  /**
+   * 接手憑證（ADR-0005）：房主不見之後，持有它的客人才能向中繼取回備份鑰匙、成為新房主。
+   * 只送給聲明了 `BACKUP_CAP` 的客人，而且只有房主開了備份並給了憑證才會送。
+   */
+  | { readonly t: 'claim'; readonly secret: string };
 
 /**
  * 一位離線的真人座位：
