@@ -29,3 +29,4 @@ test-results/
 
 # local-only reference material (rulebooks, third-party art)
 /private/
+tools/art-sheet/local/
