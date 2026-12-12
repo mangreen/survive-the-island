@@ -859,3 +859,49 @@ describe('房主換人：備份鑰匙託管與接手（peerhost ADR-0005）', ()
     expect(reasons).toContain('rate-limited');
   });
 });
+
+describe('設定一覽 GET /config', () => {
+  it('嚴格模式：列出生效的全域值、每款遊戲的設定、白名單環境變數與部署 commit；沒設的環境變數是 null', async () => {
+    await relay.close();
+    relay = await startRelay({
+      games: {
+        'survive-the-island': { origins: [ORIGIN], escrow: true, maxGuests: 5 },
+      },
+      trustProxy: 1,
+      info: { env: { TRUST_PROXY: '1', ESCROW: null }, build: 'e96947d' },
+    });
+    const response = await fetch(`${url()}/config`);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = (await response.json()) as Record<string, unknown> & {
+      games: Record<string, unknown>;
+    };
+    expect(body).toMatchObject({
+      ok: true,
+      build: 'e96947d',
+      mode: 'strict',
+      effective: { trustProxy: 1, escrow: true, claimAfterMs: 45_000, escrowKeepMs: 600_000 },
+      env: { TRUST_PROXY: '1', ESCROW: null },
+    });
+    expect(body.games['survive-the-island']).toMatchObject({
+      origins: [ORIGIN],
+      maxGuests: 5,
+      escrow: true,
+    });
+  });
+
+  it('開放模式、沒給 info：照樣有生效值；build 是 null、env 是空的；不含任何執行中的資料', async () => {
+    const body = (await (await fetch(`${url()}/config`)).json()) as Record<string, unknown> & {
+      games: Record<string, unknown>;
+    };
+    expect(body).toMatchObject({ ok: true, build: null, mode: 'open', env: {} });
+    expect(Object.keys(body.games)).toEqual(['*']);
+    // 房間、房號、金鑰、連線數都不在裡面
+    const host = client();
+    await ready(host);
+    const created = await ask<{ code: string }>(host, 'host:create', { game: 'x', hostKey: KEY });
+    const after = JSON.stringify(await (await fetch(`${url()}/config`)).json());
+    expect(after).not.toContain(created.code);
+    expect(after).not.toContain(KEY);
+    expect(after).not.toContain('"rooms"');
+  });
+});

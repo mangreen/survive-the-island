@@ -82,6 +82,14 @@ export interface RelayOptions {
   readonly claimAfterMs?: number;
   /** 託管了鑰匙的房間，房主不見之後保留多久；預設 10 分鐘（暫訂）。沒託管的房間仍用 `hostResumeMs` */
   readonly escrowKeepMs?: number;
+  /**
+   * 給 `GET /config` 顯示的部署資訊（中繼自己不讀環境變數，由 main.ts 準備）：
+   * `env` 是白名單環境變數的設定值（沒設是 null），`build` 是部署的 commit。不放任何機密。
+   */
+  readonly info?: {
+    readonly env: Readonly<Record<string, string | null>>;
+    readonly build: string | null;
+  };
   /** 回傳 [0, max) 的整數；正式環境用安全亂數 */
   readonly randomInt?: (max: number) => number;
   readonly now?: () => number;
@@ -351,12 +359,50 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const resumedByIp = new RecentEvents();
   let connections = 0;
 
+  const showGame = (game: Game) => ({
+    origins: [...game.origins],
+    maxRooms: game.maxRooms,
+    maxGuests: game.maxGuests,
+    maxMessageBytes: game.maxMessageBytes,
+    rate: game.rate,
+    escrow: game.escrow,
+    claimAfterMs: game.claimAfterMs,
+    escrowKeepMs: game.escrowKeepMs,
+  });
+  const describeConfig = () => ({
+    ok: true,
+    build: options.info?.build ?? null,
+    mode: strict ? 'strict' : 'open',
+    // 全域生效值（單位都寫在名字裡）
+    effective: {
+      trustProxy,
+      hostResumeMs,
+      idleRoomMs,
+      roomCodeLength: codeLength,
+      budgetBytesPerHour: options.budgetBytesPerHour ?? DEFAULTS.budgetBytesPerHour,
+      perIp,
+      bytes: byteRate,
+      allowInsecureOrigins: options.allowInsecureOrigins ?? false,
+      escrow: strict ? [...games.values()].some((g) => g.escrow) : open.escrow,
+      claimAfterMs: globalClaimAfterMs,
+      escrowKeepMs: globalEscrowKeepMs,
+    },
+    games: strict
+      ? Object.fromEntries([...games].map(([id, game]) => [id, showGame(game)]))
+      : { '*': showGame(open) },
+    // 白名單環境變數：有設是設定的值，null＝沒設（用預設）
+    env: options.info?.env ?? {},
+  });
   const http = createServer((req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
       // escrow：有沒有任何遊戲開了房主換人（部署後用來確認 ESCROW=1 真的生效；不含任何秘密）
       const escrow = strict ? [...games.values()].some((g) => g.escrow) : open.escrow;
       res.end(JSON.stringify({ ok: true, rooms: rooms.size, escrow }));
+    } else if (req.url === '/config') {
+      // 目前生效的設定一覽（部署後快速確認用）。只有設定值，沒有房間、房號、金鑰或任何執行中的資料
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(describeConfig(), null, 2));
     } else {
       res.writeHead(404).end();
     }

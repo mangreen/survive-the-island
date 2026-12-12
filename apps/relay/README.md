@@ -24,6 +24,8 @@ pnpm --filter @sti/relay start    # 預設 127.0.0.1:8787
 | `BUDGET_MB_PER_HOUR`、`MAX_CONNECTIONS_PER_IP`、`ROOMS_PER_IP_PER_MIN` | 流量預算與每 IP 限制 |
 | `ALLOW_INSECURE_ORIGINS` | 只給測試環境，正式環境不要開 |
 
+部署後：`GET /healthz`（活著、房間數、`escrow`）、`GET /config`（目前生效的全部設定、哪些環境變數有設、部署的 commit；只有設定值）。
+
 ## 事件
 
 | 方向            | 事件                                                       |

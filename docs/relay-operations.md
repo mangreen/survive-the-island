@@ -10,6 +10,8 @@
 
 ## 1. 環境變數一覽（全部，共 14 個）
 
+> 想快速知道**現在實際生效的是什麼**：開 `https://你的中繼網址/config`（見 1.7）。
+
 `apps/relay/src/main.ts` 讀取的環境變數就這些。**有測試把關**：`main.ts` 讀了新變數卻沒寫進這份文件（或文件寫了不存在的變數），測試會失敗。
 設定不合理時中繼**不會啟動**，並在日誌印出所有問題（例如「HOST_RESUME_SECONDS …」「escrowKeepMs 要比 claimAfterMs 長」）。
 
@@ -75,6 +77,30 @@
 
 `idleRoomMs`（房間閒置 30 分鐘關閉）、`roomCodeLength`（房號 5 碼）、全域的 `rate`／`bytes`（連線流量）、`maxRooms` 等全域值：預設值已寫在 `apps/relay/src/relay.ts` 的 `DEFAULTS`。需要調整時，用 `GAMES` 的各遊戲欄位（1.4），或改程式後重新部署。
 
+### 1.7 檢視目前生效的設定：`GET /config`
+
+不用翻 Render 後台，瀏覽器直接開 `https://你的中繼網址/config`（或 `curl`）就會得到 JSON：
+
+```json
+{
+  "ok": true,
+  "build": "e96947d…",
+  "mode": "strict",
+  "effective": { "trustProxy": 1, "hostResumeMs": 120000, "escrow": true, "claimAfterMs": 45000, "escrowKeepMs": 600000, "budgetBytesPerHour": 209715200, "perIp": { "maxConnections": 20, "roomsPerMinute": 10 }, "…": "…" },
+  "games": { "survive-the-island": { "origins": ["https://mangreen.github.io"], "maxRooms": 200, "maxGuests": 7, "escrow": true, "…": "…" } },
+  "env": { "PORT": null, "GAME": "survive-the-island", "TRUST_PROXY": "1", "ESCROW": "1", "…": "…" }
+}
+```
+
+- `build`：現在部署的 commit（讀主機平台提供的 `RENDER_GIT_COMMIT`，或 `GIT_COMMIT`；這兩個不用自己設，也不是中繼的設定；沒有就是 `null`）。可以和 GitHub 上的 commit 對照，確認重新部署真的換成新版。
+- `mode`：`strict`（正式）或 `open`（開發）。
+- `effective`：套用預設值之後**實際生效**的全域設定（單位寫在名字裡，例如 `Ms`＝毫秒）。
+- `games`：每款遊戲各自生效的設定（開放模式只有一個 `*`）。
+- `env`：上面第 1 節那 14 個變數**你有沒有設**：有設就是設定的值，`null` ＝沒設（用預設）。
+- 只有設定值：沒有房間、房號、金鑰、連線數等執行中的資料，也**不會**列出白名單以外的環境變數（主機平台環境裡可能有別的機密，所以不是把 `process.env` 整包倒出來）。回應帶 `cache-control: no-store`，沒有 CORS 標頭（只能直接開網址或 `curl` 看，別人的網頁讀不到）。
+- 這是公開的端點（和 `/healthz` 一樣不用認證）。裡面的內容（來源白名單、限額）本來就不是機密，但會讓別人知道限額多少；介意的話可以在前面加平台的存取控制，或之後改成需要權杖。**不要把機密放進這 14 個變數**。
+- `/healthz` 維持精簡（`ok`、房間數、`escrow`），給存活探測用。
+
 ## 2. 目前正式環境（Render）的建議設定
 
 Docker 映像已經內建 `HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-island`、`ORIGINS=https://mangreen.github.io`、`TRUST_PROXY=1`。
@@ -104,12 +130,12 @@ Docker 映像已經內建 `HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-islan
 
 ## 4. 部署之後怎麼確認
 
-1. 瀏覽器開 `https://你的中繼網址/healthz`，應該看到：
+1. 瀏覽器開 `https://你的中繼網址/config`：`build` 是剛部署的 commit、`env` 是你設的那幾個、`effective.escrow` 是 `true`（要開換人時）。再開 `https://你的中繼網址/healthz` 確認活著：
    ```json
    {"ok":true,"rooms":0,"escrow":true}
    ```
    - `escrow` 是 `true` 表示房主換人已啟用；`false` 表示 `ESCROW=1` 沒生效（變數名稱拼錯、沒存檔、還沒部署完成）。
-   - `escrow` 欄位在 M5-2 之後的版本才有；舊版只回 `{"ok":true,"rooms":N}`，所以看不到 `escrow` 也代表部署的還是舊版。
+   - `escrow` 欄位與 `/config` 在 M5-2 之後的版本才有；舊版只回 `{"ok":true,"rooms":N}`、`/config` 是 404，所以看不到也代表部署的還是舊版。
 2. 用 GitHub Pages 的網頁建房，另一台裝置加入。
 3. 從別的網址（不是允許的來源）的瀏覽器連線，應該被拒絕（`forbidden`）。
 
@@ -124,11 +150,11 @@ Docker 映像已經內建 `HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-islan
 | `unknown-game` | 網頁用的遊戲代號和 `GAME`／`GAMES` 的不一致 | 對齊代號 |
 | 開房被拒 `busy` | 一小時流量預算用完 | 等一下，或調高 `BUDGET_MB_PER_HOUR`（注意主機的流量額度） |
 | 房主不見後客人一直等、沒有人接手 | `ESCROW` 沒開（`/healthz` 的 `escrow` 是 `false`），或中繼剛重啟（鑰匙在記憶體，重啟就沒了） | 確認變數並重新部署；重啟前已經存在的房間不會換人 |
-| `/healthz` 沒有 `escrow` 欄位 | 部署的是 M5-2 之前的版本 | 重新部署最新 commit |
+| `/healthz` 沒有 `escrow` 欄位、`/config` 是 404 | 部署的是舊版 | 重新部署最新 commit，再看 `/config` 的 `build` 對照 |
 
 ## 6. 維護者備忘
 
-- **新增環境變數時**：寫在 `main.ts` 開頭的註解、這份文件的第 1 節，再補測試；`relay-docs.test.ts` 會檢查 `main.ts` 讀到的變數都有寫在這份文件。
+- **新增環境變數時**：寫在 `main.ts` 開頭的註解、這份文件的第 1 節、`config-report.ts` 的 `ENV_NAMES`（`GET /config` 的白名單）；`relay-docs.test.ts` 會檢查 `main.ts` 讀到的變數都有寫在文件、也都在白名單。
 - **改了中繼程式或協定** → 一定要告訴擁有者重新部署（專案規則）；PR 要寫清楚「需要重新部署」「需要新增／修改哪些環境變數」。
 - **安全相關**（來源白名單、`TRUST_PROXY`、託管鑰匙）的變更要擁有者同意後才合併。
 - 中繼不存、不看遊戲內容；不要為了除錯把訊息內容寫進日誌。
