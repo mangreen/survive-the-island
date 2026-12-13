@@ -1184,28 +1184,114 @@ button:disabled {
   text-align: center;
 }
 
-.result.settings .setting-row {
+.result h2 {
+  margin: 4px 0;
+  font-size: 1.0625rem;
+}
+
+/* 右側／下方面板：行動（含玩家與控制鈕）、紀錄、設定共用同一塊高度。
+   行動頁撐出高度；其他分頁疊在同一位置、各自捲動，切換分頁時棋盤不會重新取景 */
+.side {
+  position: relative;
   display: flex;
-  flex-basis: 100%;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.side-pane.act {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.side-pane.act[data-active='false'] {
+  visibility: hidden;
+}
+
+.side > .side-pane.actions {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  background: var(--paper);
+  z-index: 2;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0 10px;
+}
+
+.settings-panel h2 {
+  margin: 4px 0 0;
+  font-size: 0.9375rem;
+}
+
+.settings-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-panel p {
+  color: var(--ink-soft);
+  font-size: 0.8125rem;
+}
+
+.setting-row {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
 }
 
-.result.settings input[type='checkbox'] {
+.setting-row input[type='checkbox'] {
   width: 24px;
   height: 24px;
 }
 
-.result.settings input[type='range'] {
+.setting-row input[type='range'] {
   flex: 1;
   min-height: 44px;
 }
 
-.result h2 {
-  margin: 4px 0;
-  font-size: 1.0625rem;
+.segmented-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.segmented-row button[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.settings-panel .quality-now {
+  color: var(--ink);
+}
+
+/* 畫質自動降級後，在棋盤上方說一聲 */
+.quality-note {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: #fffaf0;
+  font-size: 0.8125rem;
+}
+
+.quality-note button {
+  flex-shrink: 0;
 }
 
 /* 寬螢幕和手機橫向：狀態、操作、玩家與控制項放右側，棋盤用滿整個高度 */
@@ -1213,12 +1299,19 @@ button:disabled {
   .game {
     display: grid;
     grid-template-columns: 1fr 280px;
-    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .game .side {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 0;
   }
 
   .game .actions {
     height: auto;
     min-height: 0;
+    flex: 1 1 auto;
   }
 
   .game .actions .chips {
