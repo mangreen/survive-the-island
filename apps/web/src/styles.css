@@ -1184,6 +1184,25 @@ button:disabled {
   text-align: center;
 }
 
+.result.settings .setting-row {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.result.settings input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+}
+
+.result.settings input[type='range'] {
+  flex: 1;
+  min-height: 44px;
+}
+
 .result h2 {
   margin: 4px 0;
   font-size: 1.0625rem;

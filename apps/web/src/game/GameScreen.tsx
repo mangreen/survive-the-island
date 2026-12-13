@@ -45,6 +45,8 @@ import {
   type Show,
 } from './shows';
 import { useShow } from './useShow';
+import { sound } from '../audio';
+import { SettingsDialog } from '../audio/SettingsDialog';
 
 const ignoreStats = () => {};
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
@@ -206,6 +208,7 @@ export function GameScreen({
   };
   const submit = (...steps: readonly Action[]) => {
     setAsked(null);
+    sound.play('tick');
     session.submit(...steps);
   };
 
@@ -239,6 +242,7 @@ export function GameScreen({
   useEffect(() => {
     if (!scene || !show || played.current === step) return;
     played.current = step;
+    sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
       const { explorer, color, path } = show;
       scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
@@ -337,6 +341,7 @@ export function GameScreen({
   const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
 
   // 重玩要再確認一次；確認期間電腦先停下
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
   const askRestart = () => {
     if (view.phase.kind === 'over') return onRestart();
@@ -511,6 +516,7 @@ export function GameScreen({
             )}
           </Dock>
         )}
+        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
         {confirming && (
           <div className="result confirm" role="alertdialog" aria-label={text.restartAsk}>
             <h2>{text.restartAsk}</h2>
@@ -605,6 +611,9 @@ export function GameScreen({
             {text.restart}
           </button>
         )}
+        <button type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+          {text.settings}
+        </button>
         <button type="button" onClick={onLeave}>
           {text.leave}
         </button>
