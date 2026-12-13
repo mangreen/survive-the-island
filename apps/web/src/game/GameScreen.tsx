@@ -47,9 +47,9 @@ import {
 import { ColorGlyph } from './ColorGlyph';
 import { useShow } from './useShow';
 import { sound } from '../audio';
-import { SettingsDialog } from '../audio/SettingsDialog';
+import { SettingsPanel } from './SettingsPanel';
+import { quality, useQuality } from '../scene/quality';
 
-const ignoreStats = () => {};
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
 const DOCK_HEIGHT = 60;
 
@@ -235,6 +235,11 @@ export function GameScreen({
   });
   useEffect(() => scene?.reserveBottom(DOCK_HEIGHT), [scene]);
   useEffect(() => {
+    quality.attach(scene);
+    return () => quality.attach(null);
+  }, [scene]);
+  const qualityView = useQuality();
+  useEffect(() => {
     scene?.onCellTap((cell) => tap.current(cell));
     return () => scene?.onCellTap(null);
   }, [scene]);
@@ -347,7 +352,6 @@ export function GameScreen({
   const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
 
   // 重玩要再確認一次；確認期間電腦先停下
-  const [settingsOpen, setSettingsOpen] = useState(false);
   // 背景音樂：進到牌桌才開始、離開就停；分頁在背景時暫停，回來再接上
   useEffect(() => {
     const sync = () => (document.hidden ? sound.stopMusic() : sound.startMusic());
@@ -418,7 +422,15 @@ export function GameScreen({
   return (
     <main className="game">
       <section className="stage">
-        <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
+        {qualityView.downgradedFrom !== null && (
+          <p className="quality-note" role="status">
+            {text.qualityNote(text.qualityNames[qualityView.effective])}
+            <button type="button" onClick={() => quality.dismissNote()}>
+              {text.noteOk}
+            </button>
+          </p>
+        )}
+        <Stage onScene={setScene} onStats={quality.report} onError={onError} />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
         {show?.kind === 'die' && (
           <DiceRoll
@@ -441,7 +453,7 @@ export function GameScreen({
             news={news}
             // 演出中不先講結果；玩家正在點棋盤時也收起來
             // 紀錄頁開著時不重複寫一次
-            quiet={busy || tab === 'log' || selection.subject !== null || chooser !== null}
+            quiet={busy || tab !== 'act' || selection.subject !== null || chooser !== null}
           />
         )}
         {open && scene && chooser && (
@@ -539,7 +551,6 @@ export function GameScreen({
             )}
           </Dock>
         )}
-        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
         {confirming && (
           <div className="result confirm" role="alertdialog" aria-label={text.restartAsk}>
             <h2>{text.restartAsk}</h2>
@@ -582,65 +593,77 @@ export function GameScreen({
         )}
       </section>
 
-      {tab === 'log' ? (
-        <section className="actions" aria-label={text.actions}>
-          {header}
-          <LogList items={items} name={name} />
-        </section>
-      ) : open ? (
-        <ActionPanel
-          header={header}
-          showPrompt={cardMessage === null}
-          view={view}
-          actions={actions}
-          board={board}
-          selection={selection}
-          onSelect={select}
-        />
-      ) : (
-        <section className="actions" aria-label={text.actions}>
-          {header}
-          <p className="prompt">
-            {rolling
-              ? text.show.watchingDie
-              : busy
-                ? text.show.watching
-                : over
-                  ? online
-                    ? text.overHintOnline
-                    : text.overHint
-                  : text.waitingFor(inline(playerToAct(view)!))}
-          </p>
-          <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
-        </section>
-      )}
+      <div className="side">
+        <div className="side-pane act" data-active={tab === 'act'} inert={tab !== 'act'}>
+          {open ? (
+            <ActionPanel
+              header={header}
+              showPrompt={cardMessage === null}
+              view={view}
+              actions={actions}
+              board={board}
+              selection={selection}
+              onSelect={select}
+            />
+          ) : (
+            <section className="actions" aria-label={text.actions}>
+              {header}
+              <p className="prompt">
+                {rolling
+                  ? text.show.watchingDie
+                  : busy
+                    ? text.show.watching
+                    : over
+                      ? online
+                        ? text.overHintOnline
+                        : text.overHint
+                      : text.waitingFor(inline(playerToAct(view)!))}
+              </p>
+              <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
+            </section>
+          )}
 
-      <PlayerList view={view} name={name} roomCode={roomCode} link={link} />
+          <PlayerList view={view} name={name} roomCode={roomCode} link={link} />
 
-      <nav className="controls">
-        {!online && (
-          <button type="button" aria-pressed={paused} onClick={() => session.setPaused(!paused)}>
-            {paused ? text.resume : text.pause}
-          </button>
+          <nav className="controls">
+            {!online && (
+              <button
+                type="button"
+                aria-pressed={paused}
+                onClick={() => session.setPaused(!paused)}
+              >
+                {paused ? text.resume : text.pause}
+              </button>
+            )}
+            <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
+              {text.fast}
+            </button>
+            <button type="button" onClick={() => scene?.resetView()}>
+              {text.resetView}
+            </button>
+            {!online && (
+              <button type="button" onClick={askRestart}>
+                {text.restart}
+              </button>
+            )}
+            <button type="button" onClick={onLeave}>
+              {text.leave}
+            </button>
+          </nav>
+        </div>
+        {tab === 'log' && (
+          <section className="side-pane actions" aria-label={text.actions}>
+            {header}
+            <LogList items={items} name={name} />
+          </section>
         )}
-        <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
-          {text.fast}
-        </button>
-        <button type="button" onClick={() => scene?.resetView()}>
-          {text.resetView}
-        </button>
-        {!online && (
-          <button type="button" onClick={askRestart}>
-            {text.restart}
-          </button>
+        {tab === 'set' && (
+          <section className="side-pane actions" aria-label={text.tabs.set}>
+            {header}
+            <SettingsPanel />
+          </section>
         )}
-        <button type="button" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
-          {text.settings}
-        </button>
-        <button type="button" onClick={onLeave}>
-          {text.leave}
-        </button>
-      </nav>
+      </div>
     </main>
   );
 }
