@@ -8,7 +8,7 @@
 
 程式碼目前在這個 repo 的 `apps/relay`，穩定後會跟著 `packages/peerhost` 一起搬到 `mangreen/peerhost`；搬家後這份文件跟著搬。
 
-## 1. 環境變數一覽（全部，共 14 個）
+## 1. 環境變數一覽（全部，共 19 個）
 
 `apps/relay/src/main.ts` 讀取的環境變數就這些。**有測試把關**：`main.ts` 讀了新變數卻沒寫進這份文件（或文件寫了不存在的變數），測試會失敗。
 設定不合理時中繼**不會啟動**，並在日誌印出所有問題（例如「HOST_RESUME_SECONDS …」「escrowKeepMs 要比 claimAfterMs 長」）。
@@ -31,11 +31,16 @@
 | 變數 | 預設 | 範圍 | 說明 |
 | ---- | ---- | ---- | ---- |
 | `TRUST_PROXY` | `0`（Docker 映像：`1`） | 0～5 整數 | 中繼前面有幾層**可信的**反向代理。Render、Railway 都是 **1**。看「每個 IP」的限制用的。**設錯會出事**：在代理後面卻設 0，所有玩家看起來是同一個 IP，一個人被限流全部人都被限；沒有代理卻設 1，玩家可以偽造標頭躲過限流。**Render 上不要設 0**（變數名稱要拼對，是 `TRUST_PROXY`） |
-| `BUDGET_MB_PER_HOUR` | `200`（暫訂） | 1～1048576 | 全域流量預算：最近一小時轉發的總 MB。用完就不收新房間與新客人（`busy`），還在傳訊息的房間會被關（`room-closed`／`busy`），降到一半以下才恢復。依主機的流量額度調整 |
+| `BUDGET_MB_PER_HOUR` | `200`（暫訂） | 1～1048576 | 全域流量預算：最近一小時轉發的總 MB（以**未壓縮**計，實際送出的流量因壓縮小很多）。用到 **80%** 就不收新房間與新客人（`busy`）；用到 **90%** 時先關掉**用量最大的那間房**（`room-closed`／`busy`；它即使沒在傳訊息，每次爬升只關一間），讓其他房間有餘裕玩完；真的到 100% 才關碰到上限的那間；降到 60% 以下才恢復收新房間並重新啟動這個保護 |
+| `BUDGET_MB_PER_DAY` | `512`（暫訂） | 1～1048576 | 全域每日預算：最近 24 小時的總 MB，規則同上。**依主機的月流量額度調整**：以壓縮約縮到兩成估，512 MB／天 ≈ 每月實際 3 GB 以內；若關掉壓縮（`COMPRESS=0`），實際流量就等於預算，要設成「月額度 ÷ 30」以下（Render Hobby 的 5 GB／月約 160） |
+| `BUDGET_MB_PER_ROOM_HOUR` | `48`（暫訂） | 1～1048576 | 單一房間每小時的 MB 上限；超過就只關那一間（`busy`），不影響別的房間。實測六人一整局約 8 MB |
+| `BUDGET_MB_PER_IP_HOUR` | `96`（暫訂） | 1～1048576 | 單一 IP 每小時送出的 MB 上限（含被拒絕請求的回覆）；超過就斷開那個 IP 的連線，不影響別人 |
 | `MAX_CONNECTIONS_PER_IP` | `20` | 1～100000 | 每個 IP 同時連線數，超過直接斷線。同一個家用網路的朋友共用一個 IP，別設太小 |
 | `ROOMS_PER_IP_PER_MIN` | `10`（暫訂） | 1～100000 | 每個 IP 每分鐘開房數；房主接回與接手的嘗試次數另外限（接回是 3 倍） |
+| `JOINS_PER_IP_PER_MIN` | `30`（暫訂） | 1～100000 | 每個 IP 每分鐘加入房間的嘗試次數，**失敗的也算**（防止拿房號亂試、或用被拒絕的請求耗流量）。超過回 `rate-limited` |
+| `COMPRESS` | 開 | 只認 `0`（關閉） | WebSocket 壓縮（permessage-deflate）：超過 1 KiB 的訊息壓縮後再送，遊戲的 JSON 約縮到兩成。**部署後要確認有生效**（見第 4 節）；代理不支援或出問題時才關 |
 
-只設了其中一個 IP 限制時，另一個用預設值。
+只設了 `MAX_CONNECTIONS_PER_IP`、`ROOMS_PER_IP_PER_MIN`、`JOINS_PER_IP_PER_MIN` 其中一個時，另外兩個用預設值。
 
 ### 1.3 房主重整、接回與換人
 
@@ -106,9 +111,12 @@ Docker 映像已經內建 `HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-islan
 
 1. 瀏覽器開 `https://你的中繼網址/healthz`，應該看到：
    ```json
-   {"ok":true,"rooms":0,"escrow":true}
+   {"ok":true,"rooms":0,"escrow":true,"bytesLastHour":0,"bytesLastDay":0,"compress":true}
    ```
    - `escrow` 是 `true` 表示房主換人已啟用；`false` 表示 `ESCROW=1` 沒生效（變數名稱拼錯、沒存檔、還沒部署完成）。
+   - `bytesLastHour`／`bytesLastDay` 是最近一小時與一天轉發的位元組（未壓縮計；不含任何秘密）。玩過幾局之後看看這兩個數字，和 Render 的 Bandwidth 用量對照，就知道預算設得合不合理。
+   - `compress` 只代表中繼**有開**壓縮。代理（Render 前面那層）有沒有真的讓壓縮生效，要用瀏覽器開發者工具確認：Network → 篩選 WS → 點 `socket.io` 的連線 → Headers 裡 Response Headers 有 `Sec-WebSocket-Extensions: permessage-deflate`。沒有的話壓縮沒生效（流量會是預算的 100%），請把 `BUDGET_MB_PER_DAY` 調到月額度 ÷ 30 以下。
+   - `bytesLastHour` 以後的欄位在這次改版之後才有；舊版只回前面三個欄位。
    - `escrow` 欄位在 M5-2 之後的版本才有；舊版只回 `{"ok":true,"rooms":N}`，所以看不到 `escrow` 也代表部署的還是舊版。
 2. 用 GitHub Pages 的網頁建房，另一台裝置加入。
 3. 從別的網址（不是允許的來源）的瀏覽器連線，應該被拒絕（`forbidden`）。
@@ -122,7 +130,9 @@ Docker 映像已經內建 `HOST=0.0.0.0`、`PORT=8787`、`GAME=survive-the-islan
 | 所有玩家都被限流（`rate-limited`）、或朋友一個人開房其他人也開不了 | `TRUST_PROXY` 設成 0，所有人都被當成同一個 IP | 設成 `1` |
 | 網頁連線被拒（`forbidden`） | 網頁的網域不在 `ORIGINS`／`GAMES` 的 `origins` | 把它加進來（只有網域，不含路徑；必須 https） |
 | `unknown-game` | 網頁用的遊戲代號和 `GAME`／`GAMES` 的不一致 | 對齊代號 |
-| 開房被拒 `busy` | 一小時流量預算用完 | 等一下，或調高 `BUDGET_MB_PER_HOUR`（注意主機的流量額度） |
+| 開房或加入被拒 `busy` | 全域預算（小時或每日）用到八成 | 等一下（降到六成以下恢復），或調高 `BUDGET_MB_PER_HOUR`／`BUDGET_MB_PER_DAY`（注意主機的流量額度）；看 `/healthz` 的 `bytesLastHour`／`bytesLastDay` |
+| 玩到一半房間被關（`room-closed`／`busy`） | 這間房一小時超過 `BUDGET_MB_PER_ROOM_HOUR`，或全域用到九成而它是用量最大的 | 看 `/healthz`；真的是正常的大局就調高對應的預算 |
+| 加入一直 `rate-limited` | 同一個 IP 一分鐘嘗試超過 `JOINS_PER_IP_PER_MIN`（失敗的也算） | 確認 `TRUST_PROXY=1`；多人共用同一個 IP 時調高 |
 | 房主不見後客人一直等、沒有人接手 | `ESCROW` 沒開（`/healthz` 的 `escrow` 是 `false`），或中繼剛重啟（鑰匙在記憶體，重啟就沒了） | 確認變數並重新部署；重啟前已經存在的房間不會換人 |
 | `/healthz` 沒有 `escrow` 欄位 | 部署的是 M5-2 之前的版本 | 重新部署最新 commit |
 

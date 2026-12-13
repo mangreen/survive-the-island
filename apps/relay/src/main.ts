@@ -9,7 +9,9 @@
  *   HOST_RESUME_SECONDS  房主重整頁面後房間保留多久等他接回（預設 120）
  *   ESCROW=1  啟用房主換人的備份鑰匙託管（peerhost ADR-0005；預設關閉，GAMES 裡各遊戲可用 "escrow" 覆寫）
  *   CLAIM_AFTER_SECONDS  房主不見多久之後客人才可以接手（預設 45）；ESCROW_KEEP_SECONDS  託管鑰匙的房間保留多久（預設 600）
- *   BUDGET_MB_PER_HOUR（預設 200）、MAX_CONNECTIONS_PER_IP（預設 20）、ROOMS_PER_IP_PER_MIN（預設 10）
+ *   BUDGET_MB_PER_HOUR（預設 200）、BUDGET_MB_PER_DAY（預設 512）、BUDGET_MB_PER_ROOM_HOUR（預設 48）、BUDGET_MB_PER_IP_HOUR（預設 96）
+ *   MAX_CONNECTIONS_PER_IP（預設 20）、ROOMS_PER_IP_PER_MIN（預設 10）、JOINS_PER_IP_PER_MIN（預設 30）
+ *   COMPRESS=0  關閉 WebSocket 壓縮（預設開啟，超過 1 KiB 的訊息才壓）
  *   ALLOW_INSECURE_ORIGINS=1  只給測試環境，允許非本機的 http 來源（預設關閉，正式環境不要開）
  * 綁在本機以外的位址（對外開放）時，一定要明確給 GAMES 或 ORIGINS，不會用開發用的預設值。
  */
@@ -74,6 +76,11 @@ if (allowInsecureOrigins)
   );
 
 const budgetMb = number('BUDGET_MB_PER_HOUR');
+const budgetDayMb = number('BUDGET_MB_PER_DAY');
+const budgetRoomMb = number('BUDGET_MB_PER_ROOM_HOUR');
+const budgetIpMb = number('BUDGET_MB_PER_IP_HOUR');
+const joinsPerMinute = number('JOINS_PER_IP_PER_MIN');
+const compress = env['COMPRESS'] !== '0';
 const maxConnections = number('MAX_CONNECTIONS_PER_IP');
 const roomsPerMinute = number('ROOMS_PER_IP_PER_MIN');
 const trustProxy = number('TRUST_PROXY');
@@ -99,9 +106,25 @@ const relay = await startRelay({
     ? {}
     : { escrowKeepMs: Math.round(escrowKeepSeconds * 1000) }),
   ...(budgetMb === undefined ? {} : { budgetBytesPerHour: Math.round(budgetMb * 1024 * 1024) }),
-  ...(maxConnections === undefined && roomsPerMinute === undefined
+  ...(budgetDayMb === undefined
     ? {}
-    : { perIp: { maxConnections: maxConnections ?? 20, roomsPerMinute: roomsPerMinute ?? 10 } }),
+    : { budgetBytesPerDay: Math.round(budgetDayMb * 1024 * 1024) }),
+  ...(budgetRoomMb === undefined
+    ? {}
+    : { budgetBytesPerRoomHour: Math.round(budgetRoomMb * 1024 * 1024) }),
+  ...(budgetIpMb === undefined
+    ? {}
+    : { budgetBytesPerIpHour: Math.round(budgetIpMb * 1024 * 1024) }),
+  ...(compress ? {} : { compress }),
+  ...(maxConnections === undefined && roomsPerMinute === undefined && joinsPerMinute === undefined
+    ? {}
+    : {
+        perIp: {
+          maxConnections: maxConnections ?? 20,
+          roomsPerMinute: roomsPerMinute ?? 10,
+          joinsPerMinute: joinsPerMinute ?? 30,
+        },
+      }),
 }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
 console.warn(`中繼伺服器啟動：埠 ${relay.port}，${shown}`);
 
