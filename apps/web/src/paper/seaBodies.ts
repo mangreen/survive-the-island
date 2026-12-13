@@ -109,10 +109,29 @@ const SHARK_SIZE = 0.62;
 /** 身體的中心（水平方向） */
 const SHARK_CENTER = 0.1;
 
+/** 上唇：從吻端 (588,122) 到嘴角 (452,212)，中段往頭裡內凹 */
+const MOUTH_CURVE = 10;
+function mouthLip(t: number): Px {
+  const [ax, ay, bx, by] = [588, 122, 452, 212];
+  const [dx, dy] = [bx - ax, by - ay];
+  const len = Math.hypot(dx, dy);
+  const bow = 4 * MOUTH_CURVE * t * (1 - t);
+  return [ax + dx * t + (-dy / len) * bow, ay + dy * t + (dx / len) * bow];
+}
+const lipArc = (n = 8): Px[] => Array.from({ length: n + 1 }, (_, i) => mouthLip(i / n));
+/** 嘴前緣：紅色內側的邊，中段也往內凹 */
+const FRONT_DENT = MOUTH_CURVE * 0.8;
+const mouthFront = (): Px[] => [
+  [580, 128],
+  [572 - FRONT_DENT * 0.4, 160],
+  [568 - FRONT_DENT, 196],
+  [568, 236],
+];
+
 /** bite 是下顎往上合的程度：0 張最開，0.62 合起來 */
 export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry {
   const gape = Math.max(0, 1 - bite / 0.62); // 1 全開、0 合起來
-  const lip = (t: number): Px => [588 - 120 * t, 122 + 68 * t];
+  const lip = (t: number): Px => mouthLip(t);
   const upperTeeth: Point[][] = Array.from({ length: 4 }, (_, i) => {
     const a = sh(lip(i / 4));
     const b = sh(lip((i + 1) / 4));
@@ -287,16 +306,7 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
     ),
     // 嘴裡面
     card(
-      shapeOf([
-        [452, 214],
-        [468, 190],
-        [500, 172],
-        [545, 150],
-        [580, 128],
-        [578, 200],
-        [568, 236],
-        [455, 236],
-      ]),
+      shapeOf([...lipArc().reverse(), ...mouthFront().slice(1), [455, 236]]),
       PALETTE.sharkMouth,
       0.1,
     ),
@@ -308,7 +318,7 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
         [598, 200],
         [588, 236],
         [566, 236],
-        [578, 200],
+        ...mouthFront().reverse(),
       ]),
       PALETTE.sharkBack,
       0.105,
@@ -323,11 +333,7 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
         [500, 108],
         [560, 95],
         [601, 91],
-        [588, 122],
-        [545, 150],
-        [500, 172],
-        [468, 190],
-        [452, 212],
+        ...lipArc(),
         [440, 236],
       ]),
       PALETTE.shark,
