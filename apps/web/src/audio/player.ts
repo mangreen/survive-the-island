@@ -156,7 +156,8 @@ export function createSoundPlayer(make: Factory = defaultFactory): SoundPlayer {
     const pulse = pulseSeconds(intensity);
     for (const hit of barHits(index, intensity)) {
       const feel = humanize(index, hit.pulse);
-      const when = at + hit.pulse * pulse + feel.late;
+      // 人味的偏差可能讓第一下早於「現在」：不能排在過去
+      const when = Math.max(audio.currentTime, at + hit.pulse * pulse + feel.late);
       for (const voice of DRUMS[hit.drum]) {
         if (musicActive >= MUSIC_ACTIVE || !musicBus) return at + PULSES * pulse;
         const level = hit.accent * feel.gain;
@@ -168,6 +169,13 @@ export function createSoundPlayer(make: Factory = defaultFactory): SoundPlayer {
   };
 
   const pump = () => {
+    try {
+      pumpOnce();
+    } catch {
+      // 排程出錯不能拖垮遊戲：這一輪放棄，下一輪再試
+    }
+  };
+  const pumpOnce = () => {
     const audio = ctx;
     if (!audio || !wanted || !musicOn()) return;
     if (audio.state !== 'running') {
@@ -188,7 +196,7 @@ export function createSoundPlayer(make: Factory = defaultFactory): SoundPlayer {
       if (!audio) return;
       applyVolumes();
       startedAt = audio.currentTime;
-      nextBarAt = 0;
+      nextBarAt = audio.currentTime + 0.08;
       bar = 0;
       timer = setInterval(pump, TICK_MS);
       pump();
