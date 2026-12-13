@@ -2,12 +2,14 @@
 import { sound, useSoundSettings } from '../audio';
 import { t } from '../i18n';
 import { CHOICES, type QualityChoice } from '../scene/qualitySettings';
+import { marks, useMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 
 export function SettingsPanel() {
   const text = t.game;
   const settings = useSoundSettings();
   const view = useQuality();
+  const shapes = useMarks();
   const auto = view.settings.choice === 'auto';
   return (
     <div className="settings-panel">
@@ -102,6 +104,18 @@ export function SettingsPanel() {
               : text.qualityDowngraded(text.qualityNames[view.effective])}
           </p>
         )}
+      </section>
+      <section>
+        <h2>{text.markGroup}</h2>
+        <label className="setting-row">
+          <input
+            type="checkbox"
+            checked={shapes}
+            onChange={(event) => marks.set(event.target.checked)}
+          />
+          <span>{text.markShapes}</span>
+        </label>
+        <p>{text.markHelp}</p>
       </section>
     </div>
   );

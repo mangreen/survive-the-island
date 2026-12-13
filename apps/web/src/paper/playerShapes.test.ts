@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type * as THREE from 'three';
 import { PLAYER_COLORS } from './palette';
-import { PLAYER_SHAPES, SHAPE_NAMES } from './playerShapes';
+import { PLAYER_SHAPES, SHAPE_NAMES, marksEnabled, setMarksEnabled } from './playerShapes';
 import { explorerForms, withMark } from './pieces';
 
 const area = (points: readonly (readonly [number, number])[]) =>
@@ -49,5 +49,19 @@ describe('玩家形狀（色弱用的第二種辨識）', () => {
     const marked = withMark(plain.land.clone(), 0);
     marked.computeBoundingBox();
     expect(marked.boundingBox!.max.y).toBeGreaterThan(plain.land.boundingBox!.max.y + 0.2);
+  });
+
+  it('關掉頭頂形狀後，人物外形不再帶標誌；重新打開就回來', () => {
+    expect(marksEnabled()).toBe(true);
+    const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
+    const on = count(explorerForms(PLAYER_COLORS[0]!, 0).land);
+    setMarksEnabled(false);
+    try {
+      const off = count(explorerForms(PLAYER_COLORS[0]!, 0).land);
+      expect(off).toBeLessThan(on);
+    } finally {
+      setMarksEnabled(true);
+    }
+    expect(count(explorerForms(PLAYER_COLORS[0]!, 0).land)).toBe(on);
   });
 });

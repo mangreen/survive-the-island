@@ -13,7 +13,7 @@ import {
   type Point,
 } from './cut';
 import { PALETTE } from './palette';
-import { PLAYER_SHAPES } from './playerShapes';
+import { PLAYER_SHAPES, marksEnabled } from './playerShapes';
 import { between, type Rng } from './random';
 import type { Surface } from './surfaces';
 import { HEX_RADIUS, type Terrain } from '../board/atlantis';
@@ -228,7 +228,7 @@ export function explorer(color: string, wave?: number): THREE.BufferGeometry {
 /** 頭頂飄一個和玩家色配對的形狀（奶油底、深色框），色弱也分得出是誰 */
 export function withMark(figure: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const shape = PLAYER_SHAPES[color];
-  if (!shape) return figure;
+  if (!shape || !marksEnabled()) return figure;
   figure.computeBoundingBox();
   const top = figure.boundingBox!.max.y;
   const position = figure.getAttribute('position');
