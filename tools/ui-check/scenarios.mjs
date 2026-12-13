@@ -170,6 +170,15 @@ export const SCENARIOS = {
       const saved = await page.evaluate(() => localStorage.getItem('sti.sound'));
       if (JSON.parse(saved ?? '{}').enabled !== false) throw new Error(`設定沒有存下來：${saved}`);
       note(`已存：${saved}`);
+      // 頭頂形狀：名單旁的符號跟著開關
+      const glyphs = () => page.locator('.players .glyph').count();
+      if ((await glyphs()) === 0) throw new Error('形狀符號預設應該顯示');
+      await press(panel.getByRole('checkbox', { name: '玩家形狀' }));
+      if ((await glyphs()) !== 0) throw new Error('關掉玩家形狀後名單旁不該還有符號');
+      const marks = await page.evaluate(() => localStorage.getItem('sti.marks'));
+      if (JSON.parse(marks ?? '{}').shapes !== false)
+        throw new Error(`形狀設定沒有存下來：${marks}`);
+      note(`形狀：${marks}`);
       await press(panel.getByRole('radio', { name: '低' }));
       const quality = await page.evaluate(() => localStorage.getItem('sti.quality'));
       if (JSON.parse(quality ?? '{}').choice !== 'low')

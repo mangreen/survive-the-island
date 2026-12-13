@@ -48,3 +48,13 @@ export const PLAYER_SHAPES: readonly ((radius: number) => Point[])[] = [
 
 /** 形狀的中文名，給朗讀與說明用 */
 export const SHAPE_NAMES = ['圓形', '三角形', '方形', '星形', '菱形', '十字'] as const;
+
+/**
+ * 頭頂形狀要不要畫（玩家可以在設定關掉）。這是「之後建出來的紙偶」要不要帶標誌：
+ * 改了之後場景要重建外形（見 `boardScene.setShapeMarks`）。預設開。
+ */
+let marksOn = true;
+export const marksEnabled = (): boolean => marksOn;
+export const setMarksEnabled = (on: boolean): void => {
+  marksOn = on;
+};

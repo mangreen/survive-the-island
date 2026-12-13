@@ -403,6 +403,14 @@ export function createPerformers(
       animatePeek(seconds, true);
       return tileMoves;
     },
+    /** 頭頂形狀開關變了：揮手的人物要重新建 */
+    rebuildFrames() {
+      for (const [name, frames] of cache) {
+        if (!name.startsWith('land ')) continue;
+        for (const geometry of frames?.geometries ?? []) geometry.dispose();
+        cache.delete(name);
+      }
+    },
     dispose() {
       for (const frames of cache.values()) {
         for (const geometry of frames?.geometries ?? []) geometry.dispose();

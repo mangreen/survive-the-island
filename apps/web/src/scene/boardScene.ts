@@ -13,6 +13,7 @@ import {
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
+import { setMarksEnabled } from '../paper/playerShapes';
 import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
@@ -71,6 +72,8 @@ export interface ScreenPoint {
 
 export interface BoardScene {
   setQuality(quality: Quality): void;
+  /** 人物頭頂的玩家形狀（色弱輔助）開或關：重建人物外形並重新擺放 */
+  setShapeMarks(on: boolean): void;
   /** 效能原型的示範擺法 */
   setLoad(load: Load): void;
   showLayout(layout: BoardLayout): void;
@@ -319,7 +322,9 @@ export function createBoardScene(
     pendingSurface = { run, release };
   };
 
+  let lastLayout: BoardLayout | null = null;
   function showLayout(layout: BoardLayout) {
+    lastLayout = layout;
     tileHeights.clear();
     for (const { hex, terrain } of layout.tiles) {
       tileHeights.set(hexKey(hex), TILE_TOP[terrain] + MARK_HEIGHT.aboveTile);
@@ -530,6 +535,16 @@ export function createBoardScene(
         sun.shadow.map = null;
       }
       applySize();
+    },
+    setShapeMarks(on) {
+      setMarksEnabled(on);
+      PLAYER_COLORS.forEach((color, index) => {
+        const old = explorerShapes[index]!;
+        explorerShapes[index] = explorerForms(color, index);
+        for (const geometry of [old.land, old.sea, old.camp]) geometry.dispose();
+      });
+      performers.rebuildFrames();
+      if (lastLayout) showLayout(lastLayout);
     },
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,

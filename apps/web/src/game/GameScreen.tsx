@@ -48,6 +48,7 @@ import { ColorGlyph } from './ColorGlyph';
 import { useShow } from './useShow';
 import { sound } from '../audio';
 import { SettingsPanel } from './SettingsPanel';
+import { marks as shapeMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
@@ -236,7 +237,11 @@ export function GameScreen({
   useEffect(() => scene?.reserveBottom(DOCK_HEIGHT), [scene]);
   useEffect(() => {
     quality.attach(scene);
-    return () => quality.attach(null);
+    shapeMarks.attach(scene);
+    return () => {
+      quality.attach(null);
+      shapeMarks.attach(null);
+    };
   }, [scene]);
   const qualityView = useQuality();
   useEffect(() => {
