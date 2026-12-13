@@ -121,11 +121,13 @@ function mouthLip(t: number): Px {
 const lipArc = (n = 8): Px[] => Array.from({ length: n + 1 }, (_, i) => mouthLip(i / n));
 /** 嘴前緣：紅色內側的邊，中段也往內凹 */
 const FRONT_DENT = MOUTH_CURVE * 0.8;
+/** 嘴唇的厚度（外緣到紅色內緣的水平距離） */
+const MOUTH_LIP = 9;
 const mouthFront = (): Px[] => [
-  [580, 128],
-  [572 - FRONT_DENT * 0.4, 160],
-  [568 - FRONT_DENT, 196],
-  [568, 236],
+  [584, 128],
+  [578 - FRONT_DENT * 0.4, 160],
+  [574 - FRONT_DENT, 196],
+  [578, 236],
 ];
 
 /** bite 是下顎往上合的程度：0 張最開，0.62 合起來 */
@@ -310,15 +312,13 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
       PALETTE.sharkMouth,
       0.1,
     ),
-    // 嘴巴前緣：紅色內收，前面留一條嘴唇
+    // 嘴巴前緣：一條薄薄的嘴唇，外緣跟著紅色內側一起內凹
     card(
       shapeOf([
-        [578, 124],
-        [596, 120],
-        [598, 200],
-        [588, 236],
-        [566, 236],
-        ...mouthFront().reverse(),
+        ...mouthFront(),
+        ...mouthFront()
+          .map(([x, y]): Px => [x + MOUTH_LIP, y])
+          .reverse(),
       ]),
       PALETTE.sharkBack,
       0.105,
