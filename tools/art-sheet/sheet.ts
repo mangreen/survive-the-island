@@ -60,6 +60,7 @@ camera.lookAt(0, 0.12, 0.2);
 
 list.forEach((variant, i) => {
   const geometry = variant.build();
+  if (!showSea) geometry.groups = geometry.groups.filter((g) => g.materialIndex === 0);
   const mesh = new THREE.Mesh(geometry, geometry.groups.length > 0 ? [paper, water] : paper);
   scene.add(mesh);
   const [cx, cy] = [(i % COLS) * CELL, (ROWS - 1 - Math.floor(i / COLS)) * CELL];

@@ -41,6 +41,8 @@ export const PALETTE = {
   whaleBelly: '#e8ece9',
   whalePleat: '#a9bccb',
   whaleFlipper: '#22398a',
+  whaleFlipperDark: '#13275e',
+  whaleFlipperSheen: '#3452b8',
   whaleStripe: '#0a7cff',
   belly: '#e6e0cf',
   // 海豚是來幫忙的：明亮的天青灰，和深藍的鯨魚、綠色的鯊魚分得開
