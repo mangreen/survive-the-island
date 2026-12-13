@@ -6,6 +6,7 @@ import { isleOfPlace } from '../scene/marks';
 import { NOTHING, nextTarget, type Board, type Selection, type Subject } from './choices';
 import { HandRow } from './HandRow';
 import { promptText, subjectLabel } from './labels';
+import { ColorGlyph } from './ColorGlyph';
 import { subjectTint } from './tint';
 
 interface Props {
@@ -30,6 +31,13 @@ export function SubjectButton(props: {
   brief?: boolean;
 }) {
   const color = subjectTint(props.view, props.subject);
+  const { subject, view } = props;
+  const playerColor =
+    subject.kind === 'value'
+      ? subject.color
+      : subject.kind === 'explorer'
+        ? (view.explorers.find((e) => e.id === subject.id)?.color ?? null)
+        : null;
   return (
     <button
       type="button"
@@ -38,6 +46,7 @@ export function SubjectButton(props: {
       aria-pressed={props.pressed}
       onClick={props.onClick}
     >
+      {playerColor !== null && <ColorGlyph color={playerColor} />}
       {props.prefix}
       {props.subject.kind === 'value' ? (
         // 分成兩段：手機直向時上下排，六個分值才能放成一列

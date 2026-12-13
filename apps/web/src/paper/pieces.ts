@@ -13,6 +13,7 @@ import {
   type Point,
 } from './cut';
 import { PALETTE } from './palette';
+import { PLAYER_SHAPES } from './playerShapes';
 import { between, type Rng } from './random';
 import type { Surface } from './surfaces';
 import { HEX_RADIUS, type Terrain } from '../board/atlantis';
@@ -224,6 +225,27 @@ export function explorer(color: string, wave?: number): THREE.BufferGeometry {
   return merge([base, body, ...arm, ...headAndHat(color, 0.52)]);
 }
 
+/** 頭頂飄一個和玩家色配對的形狀（奶油底、深色框），色弱也分得出是誰 */
+export function withMark(figure: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const shape = PLAYER_SHAPES[color];
+  if (!shape) return figure;
+  figure.computeBoundingBox();
+  const top = figure.boundingBox!.max.y;
+  const position = figure.getAttribute('position');
+  // 頭頂最高處附近的頂點取平均，標誌就飄在那個位置正上方
+  let [sumX, sumZ, count] = [0, 0, 0];
+  for (let i = 0; i < position.count; i++) {
+    if (position.getY(i) < top - 0.12) continue;
+    sumX += position.getX(i);
+    sumZ += position.getZ(i);
+    count++;
+  }
+  const lift = (points: Point[]): Point[] => points.map(([x, y]): Point => [x, y + 0.2]);
+  const outline = card(lift(shape(0.15)), PALETTE.ink, 0.05);
+  const face = card(lift(shape(0.115)), PALETTE.cream, 0.06);
+  return merge([figure, place(merge([outline, face]), sumX / count, top, sumZ / count)]);
+}
+
 /** 水面高度，和海中人物歪向左邊的角度 */
 const WATERLINE = 0.02;
 const SWIM_TILT = 0.34;
@@ -390,8 +412,15 @@ export type Habitat = 'land' | 'sea';
  */
 export type AmphibiousForms = Readonly<Record<Habitat, THREE.BufferGeometry>>;
 
-export function explorerForms(color: string): AmphibiousForms & { camp: THREE.BufferGeometry } {
-  return { land: explorer(color), sea: swimmer(color), camp: sitter(color) };
+export function explorerForms(
+  color: string,
+  index: number,
+): AmphibiousForms & { camp: THREE.BufferGeometry } {
+  return {
+    land: withMark(explorer(color), index),
+    sea: withMark(swimmer(color), index),
+    camp: withMark(sitter(color), index),
+  };
 }
 
 const HULL: readonly Point[] = [

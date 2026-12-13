@@ -44,6 +44,7 @@ import {
   whirlpoolTimes,
   type Show,
 } from './shows';
+import { ColorGlyph } from './ColorGlyph';
 import { useShow } from './useShow';
 import { sound } from '../audio';
 import { SettingsDialog } from '../audio/SettingsDialog';
@@ -113,7 +114,12 @@ function PlayerList({
             style={edgeStyle(colors)}
             aria-current={acting === player ? 'true' : undefined}
           >
-            <strong>{name(player)}</strong>
+            <strong>
+              {colors.map((color) => (
+                <ColorGlyph key={color} color={color} />
+              ))}
+              {name(player)}
+            </strong>
             <span>
               {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
               {waiting > 0

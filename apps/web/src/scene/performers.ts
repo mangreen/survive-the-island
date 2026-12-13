@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
-import { DOLPHIN_SIZE, dolphin, explorer, splash, type Habitat } from '../paper/pieces';
+import { DOLPHIN_SIZE, dolphin, explorer, splash, withMark, type Habitat } from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
@@ -58,7 +58,7 @@ function buildFrames(kind: string, color: number | undefined): Frames | null {
       return {
         perSecond: 12,
         geometries: loop(8, (i) =>
-          explorer(PLAYER_COLORS[color!]!, 0.65 + Math.sin(turn(i, 8)) * 0.55),
+          withMark(explorer(PLAYER_COLORS[color!]!, 0.65 + Math.sin(turn(i, 8)) * 0.55), color!),
         ),
       };
     case 'serpent':

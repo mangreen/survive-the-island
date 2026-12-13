@@ -238,7 +238,7 @@ export function createBoardScene(
   const tileVariants = new Map(
     TERRAINS.map((terrain) => [terrain, Array.from({ length: 4 }, () => tile(terrain, rng))]),
   );
-  const explorerShapes = PLAYER_COLORS.map((color) => explorerForms(color));
+  const explorerShapes = PLAYER_COLORS.map((color, index) => explorerForms(color, index));
   const seaShapes = {
     boat: boat(),
     serpent: serpent(),

@@ -1254,21 +1254,17 @@ button:disabled {
     padding: 6px 8px;
   }
 
-  /* 五顆按鈕排兩列：上面三顆、下面兩顆 */
+  /* 六顆按鈕排兩列：每列三顆 */
   .game .controls button {
     grid-column: span 2;
     padding-inline: 2px;
-  }
-
-  .game .controls button:nth-child(n + 4) {
-    grid-column: span 3;
   }
 }
 
 /* 手機橫向很矮：控制鈕排成一列、玩家欄分三欄，把高度讓給操作區 */
 @media (orientation: landscape) and (max-height: 499px) {
   .game .controls {
-    grid-template-columns: repeat(5, auto);
+    grid-template-columns: repeat(6, auto);
     gap: 3px;
     padding: 4px 6px;
   }
@@ -1604,4 +1600,14 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* 玩家色旁的形狀圖示（色弱用的第二種辨識） */
+.glyph {
+  display: inline-block;
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.25em;
+  vertical-align: -0.2em;
 }
