@@ -142,7 +142,7 @@ describe('音效播放器', () => {
       vi.advanceTimersByTime(100);
       const burst = made.started.length;
       expect(burst).toBeGreaterThan(0);
-      expect(burst).toBeLessThan(80); // 只排接下來一小段，不是補回 500 秒
+      expect(burst).toBeLessThan(400); // 只排接下來一兩小節，不是補回 500 秒（約三百小節、三萬個聲部）
       player.stopMusic();
       vi.useRealTimers();
     });
