@@ -43,6 +43,32 @@ export function SettingsDialog({ onClose }: { readonly onClose: () => void }) {
           onChange={(event) => sound.set({ ...settings, volume: Number(event.target.value) / 100 })}
         />
       </label>
+      <label className="setting-row">
+        <input
+          type="checkbox"
+          checked={settings.music}
+          onChange={(event) => {
+            sound.unlock();
+            sound.set({ ...settings, music: event.target.checked });
+          }}
+        />
+        <span>{text.music}</span>
+      </label>
+      <p>{text.musicHelp}</p>
+      <label className="setting-row">
+        <span>{text.musicVolume}</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(settings.musicVolume * 100)}
+          disabled={!settings.music}
+          onChange={(event) =>
+            sound.set({ ...settings, musicVolume: Number(event.target.value) / 100 })
+          }
+        />
+      </label>
       <button
         type="button"
         disabled={!settings.enabled}

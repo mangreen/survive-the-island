@@ -348,6 +348,23 @@ export function GameScreen({
 
   // 重玩要再確認一次；確認期間電腦先停下
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // 背景音樂：進到牌桌才開始、離開就停；分頁在背景時暫停，回來再接上
+  useEffect(() => {
+    const sync = () => (document.hidden ? sound.stopMusic() : sound.startMusic());
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      sound.stopMusic();
+    };
+  }, []);
+  // 陸地被淹得越多越緊張：以這一局看過最多的板塊數為基準
+  const mostTiles = useRef(0);
+  useEffect(() => {
+    mostTiles.current = Math.max(mostTiles.current, view.tiles.length);
+    const sunk = 1 - view.tiles.length / Math.max(1, mostTiles.current);
+    sound.setTension(Math.min(1, sunk * 2));
+  }, [view.tiles.length]);
   const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
   const askRestart = () => {
     if (view.phase.kind === 'over') return onRestart();
