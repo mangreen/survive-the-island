@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createSoundPlayer } from './player';
+import { DEFAULT_SOUND } from './settings';
 
 /** 只記錄被呼叫幾次的假 AudioContext */
 function fakeContext(state: 'running' | 'suspended') {
@@ -47,9 +48,9 @@ describe('音效播放器', () => {
   it('關掉音效或音量 0 時完全不碰 Web Audio', () => {
     const make = vi.fn(() => fakeContext('running').ctx);
     const player = createSoundPlayer(make);
-    player.setSettings({ enabled: false, volume: 0.7 });
+    player.setSettings({ ...DEFAULT_SOUND, enabled: false, music: false });
     player.play('chime');
-    player.setSettings({ enabled: true, volume: 0 });
+    player.setSettings({ ...DEFAULT_SOUND, volume: 0, music: false });
     player.play('chime');
     expect(make).not.toHaveBeenCalled();
   });
@@ -68,5 +69,68 @@ describe('音效播放器', () => {
       player.unlock();
       player.play('step');
     }).not.toThrow();
+  });
+
+  describe('背景音樂', () => {
+    const music = () => {
+      vi.useFakeTimers();
+      const made = fakeContext('running');
+      const clock = made.ctx as unknown as { currentTime: number };
+      const player = createSoundPlayer(() => made.ctx);
+      return { ...made, clock, player };
+    };
+
+    it('開著就持續往前排音，關掉就停', () => {
+      const { started, clock, player } = music();
+      player.setSettings({ ...DEFAULT_SOUND, enabled: false });
+      player.startMusic();
+      const first = started.length;
+      expect(first).toBeGreaterThan(0);
+      for (let i = 0; i < 30; i++) {
+        clock.currentTime += 0.1;
+        vi.advanceTimersByTime(100);
+      }
+      const later = started.length;
+      expect(later).toBeGreaterThan(first);
+      player.setSettings({ ...DEFAULT_SOUND, enabled: false, music: false });
+      for (let i = 0; i < 10; i++) {
+        clock.currentTime += 0.1;
+        vi.advanceTimersByTime(100);
+      }
+      expect(started.length).toBe(later);
+      vi.useRealTimers();
+    });
+
+    it('音樂關著時 startMusic 不碰 Web Audio；之後打開設定才開始', () => {
+      vi.useFakeTimers();
+      const make = vi.fn(() => fakeContext('running').ctx);
+      const player = createSoundPlayer(make);
+      player.setSettings({ ...DEFAULT_SOUND, music: false });
+      player.startMusic();
+      expect(make).not.toHaveBeenCalled();
+      player.setSettings({ ...DEFAULT_SOUND, music: true });
+      expect(make).toHaveBeenCalled();
+      player.stopMusic();
+      vi.useRealTimers();
+    });
+
+    it('瀏覽器還沒解鎖時不排音，只嘗試恢復；解鎖後從現在開始，不補播', () => {
+      vi.useFakeTimers();
+      const made = fakeContext('suspended');
+      const state = made.ctx as unknown as { state: string; currentTime: number };
+      const player = createSoundPlayer(() => made.ctx);
+      player.setSettings(DEFAULT_SOUND);
+      player.startMusic();
+      expect(made.started).toHaveLength(0);
+      expect(made.resume).toHaveBeenCalled();
+      state.state = 'running';
+      state.currentTime = 500; // 凍結很久之後才恢復
+      vi.advanceTimersByTime(100);
+      const burst = made.started.length;
+      expect(burst).toBeGreaterThan(0);
+      expect(burst).toBeLessThan(80); // 只排接下來一小段，不是補回 500 秒
+      player.stopMusic();
+      vi.useRealTimers();
+    });
   });
 });

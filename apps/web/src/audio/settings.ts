@@ -4,9 +4,17 @@ export interface SoundSettings {
   readonly enabled: boolean;
   /** 0–1 */
   readonly volume: number;
+  /** 背景音樂（和音效分開開關與音量） */
+  readonly music: boolean;
+  readonly musicVolume: number;
 }
 
-export const DEFAULT_SOUND: SoundSettings = { enabled: true, volume: 0.7 };
+export const DEFAULT_SOUND: SoundSettings = {
+  enabled: true,
+  volume: 0.7,
+  music: true,
+  musicVolume: 0.6,
+};
 
 const KEY = 'sti.sound';
 
@@ -16,13 +24,16 @@ type Writer = Pick<Storage, 'setItem'>;
 /** 把任何來源的內容整理成合法設定（來路不明的內容一律不信任） */
 export function cleanSound(raw: unknown): SoundSettings {
   if (typeof raw !== 'object' || raw === null) return DEFAULT_SOUND;
-  const { enabled, volume } = raw as { enabled?: unknown; volume?: unknown };
+  const { enabled, volume, music, musicVolume } = raw as Record<string, unknown>;
+  const level = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(1, Math.max(0, value))
+      : fallback;
   return {
     enabled: typeof enabled === 'boolean' ? enabled : DEFAULT_SOUND.enabled,
-    volume:
-      typeof volume === 'number' && Number.isFinite(volume)
-        ? Math.min(1, Math.max(0, volume))
-        : DEFAULT_SOUND.volume,
+    volume: level(volume, DEFAULT_SOUND.volume),
+    music: typeof music === 'boolean' ? music : DEFAULT_SOUND.music,
+    musicVolume: level(musicVolume, DEFAULT_SOUND.musicVolume),
   };
 }
 

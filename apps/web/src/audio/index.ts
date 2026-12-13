@@ -17,6 +17,9 @@ export const sound = {
     for (const { cue, at } of cuesFor(show, fast)) player.play(cue, at);
   },
   unlock: () => player.unlock(),
+  startMusic: () => player.startMusic(),
+  stopMusic: () => player.stopMusic(),
+  setTension: (push: number) => player.setTension(push),
   get: () => current,
   set(next: SoundSettings) {
     current = next;
