@@ -152,25 +152,36 @@ export const SCENARIOS = {
       await shot('board');
     },
   },
-  /** ⚙ 設定：開啟、關掉音效（音量滑桿跟著停用、設定存進這台裝置）、關閉 */
+  /** 設定分頁：切過去、關掉音效（音量滑桿跟著停用、設定存進這台裝置）、改畫質、切回行動 */
   settings: {
     position: 'move',
     async run({ page, press, shot, note }) {
       await page.locator('.actions .piece-list button').first().waitFor({ state: 'attached' });
-      await press(page.getByRole('button', { name: '⚙ 設定' }));
-      const dialog = page.getByRole('dialog', { name: '設定' });
-      await dialog.waitFor();
+      await press(
+        page.getByRole('group', { name: '面板分頁' }).getByRole('button', { name: '設定' }),
+      );
+      const panel = page.locator('.settings-panel');
+      await panel.waitFor();
       await shot('open');
-      const slider = dialog.getByRole('slider');
-      if (await slider.isDisabled()) throw new Error('音效預設應該是開的');
-      await press(dialog.getByRole('checkbox'));
-      if (!(await slider.isDisabled())) throw new Error('關掉音效後音量滑桿應該停用');
+      const volume = panel.getByRole('slider', { name: '音量', exact: true });
+      if (await volume.isDisabled()) throw new Error('音效預設應該是開的');
+      await press(panel.getByRole('checkbox').first());
+      if (!(await volume.isDisabled())) throw new Error('關掉音效後音量滑桿應該停用');
       const saved = await page.evaluate(() => localStorage.getItem('sti.sound'));
       if (JSON.parse(saved ?? '{}').enabled !== false) throw new Error(`設定沒有存下來：${saved}`);
       note(`已存：${saved}`);
+      await press(panel.getByRole('radio', { name: '低' }));
+      const quality = await page.evaluate(() => localStorage.getItem('sti.quality'));
+      if (JSON.parse(quality ?? '{}').choice !== 'low')
+        throw new Error(`畫質沒有存下來：${quality}`);
+      note(`畫質：${quality}`);
       await shot('off');
-      await press(dialog.getByRole('button', { name: '關閉' }));
-      await dialog.waitFor({ state: 'detached' });
+      await press(
+        page
+          .getByRole('group', { name: '面板分頁' })
+          .getByRole('button', { name: /^(行動|輪到你)$/ }),
+      );
+      await page.locator('.settings-panel').waitFor({ state: 'detached' });
     },
   },
   /** 移動：選步數牌最多的棋子，走到最遠的一格 */
