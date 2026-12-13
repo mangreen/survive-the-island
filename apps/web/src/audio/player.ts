@@ -22,8 +22,11 @@ const MAX_ACTIVE = 28;
 const MASTER = 0.5;
 /** 背景音樂比音效再小一些，才不蓋過演出 */
 const MUSIC_MASTER = 0.32;
-/** 背景音樂同時最多幾個聲部（和音效分開算，音樂不會把音效擠掉） */
-const MUSIC_ACTIVE = 24;
+/**
+ * 背景音樂排程中＋發聲中的聲部上限（和音效分開算，音樂不會把音效擠掉）。
+ * 整小節會提前排好，最高強度一小節約一百個聲部，所以這只是防呆，不是日常會碰到的限制。
+ */
+const MUSIC_ACTIVE = 220;
 /** 提前排多久的音（秒）與檢查的間隔（毫秒）：分頁被節流到 1 秒一次也撐得住 */
 const LOOKAHEAD = 0.35;
 const TICK_MS = 100;
@@ -54,7 +57,18 @@ export function createSoundPlayer(make: Factory = defaultFactory): SoundPlayer {
       master = ctx.createGain();
       master.connect(ctx.destination);
       musicBus = ctx.createGain();
-      musicBus.connect(ctx.destination);
+      // 層數多的時候同時發聲的鼓很多：先過一道壓縮器，免得破音（沒有壓縮器的環境就直接輸出）
+      const squash = ctx.createDynamicsCompressor?.();
+      if (squash) {
+        squash.threshold.value = -14;
+        squash.knee.value = 12;
+        squash.ratio.value = 4;
+        squash.attack.value = 0.003;
+        squash.release.value = 0.12;
+        musicBus.connect(squash).connect(ctx.destination);
+      } else {
+        musicBus.connect(ctx.destination);
+      }
       const length = ctx.sampleRate;
       noiseBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
@@ -159,7 +173,7 @@ export function createSoundPlayer(make: Factory = defaultFactory): SoundPlayer {
       // 人味的偏差可能讓第一下早於「現在」：不能排在過去
       const when = Math.max(audio.currentTime, at + hit.pulse * pulse + feel.late);
       for (const voice of DRUMS[hit.drum]) {
-        if (musicActive >= MUSIC_ACTIVE || !musicBus) return at + PULSES * pulse;
+        if (musicActive >= MUSIC_ACTIVE || !musicBus) break;
         const level = hit.accent * feel.gain;
         if (voice.kind === 'tone') playTone(audio, musicBus, voice, when, true, level);
         else playNoise(audio, musicBus, voice, when, true, level);
