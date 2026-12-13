@@ -5,12 +5,13 @@ import { DEFAULT_SOUND } from './settings';
 /** 只記錄被呼叫幾次的假 AudioContext */
 function fakeContext(state: 'running' | 'suspended') {
   const started: number[] = [];
+  const times: number[] = [];
   const node = () => {
     const self: Record<string, unknown> = {
       connect: (next: unknown) => next ?? self,
       gain: {
         value: 1,
-        setValueAtTime() {},
+        setValueAtTime: (_value: number, at: number) => void times.push(at),
         linearRampToValueAtTime() {},
         exponentialRampToValueAtTime() {},
       },
@@ -34,7 +35,7 @@ function fakeContext(state: 'running' | 'suspended') {
     createBufferSource: node,
     createBuffer: () => ({ getChannelData: () => new Float32Array(100) }),
   };
-  return { ctx: ctx as unknown as AudioContext, started, resume };
+  return { ctx: ctx as unknown as AudioContext, started, resume, times };
 }
 
 describe('音效播放器', () => {
@@ -98,6 +99,19 @@ describe('音效播放器', () => {
         vi.advanceTimersByTime(100);
       }
       expect(started.length).toBe(later);
+      vi.useRealTimers();
+    });
+
+    it('排進去的時間從不早於現在（Web Audio 不接受負數）', () => {
+      const { times, player, clock } = music();
+      player.setSettings({ ...DEFAULT_SOUND, enabled: false });
+      player.startMusic();
+      for (let i = 0; i < 60; i++) {
+        clock.currentTime += 0.1;
+        vi.advanceTimersByTime(100);
+      }
+      expect(times.length).toBeGreaterThan(0);
+      expect(Math.min(...times)).toBeGreaterThanOrEqual(0);
       vi.useRealTimers();
     });
 
