@@ -3,7 +3,7 @@
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
  */
-/* global document, navigator, caches */
+/* global document, navigator, caches, localStorage */
 const target = (page, direction) => page.getByRole('button', { name: `${direction}一個目標` });
 
 /** 紀錄到了 count 件為止：輪到自己就照畫面上的按鈕隨便走，電腦的回合就等 */
@@ -150,6 +150,27 @@ export const SCENARIOS = {
       await shot('result');
       await press(peek);
       await shot('board');
+    },
+  },
+  /** ⚙ 設定：開啟、關掉音效（音量滑桿跟著停用、設定存進這台裝置）、關閉 */
+  settings: {
+    position: 'move',
+    async run({ page, press, shot, note }) {
+      await page.locator('.actions .piece-list button').first().waitFor({ state: 'attached' });
+      await press(page.getByRole('button', { name: '⚙ 設定' }));
+      const dialog = page.getByRole('dialog', { name: '設定' });
+      await dialog.waitFor();
+      await shot('open');
+      const slider = dialog.getByRole('slider');
+      if (await slider.isDisabled()) throw new Error('音效預設應該是開的');
+      await press(dialog.getByRole('checkbox'));
+      if (!(await slider.isDisabled())) throw new Error('關掉音效後音量滑桿應該停用');
+      const saved = await page.evaluate(() => localStorage.getItem('sti.sound'));
+      if (JSON.parse(saved ?? '{}').enabled !== false) throw new Error(`設定沒有存下來：${saved}`);
+      note(`已存：${saved}`);
+      await shot('off');
+      await press(dialog.getByRole('button', { name: '關閉' }));
+      await dialog.waitFor({ state: 'detached' });
     },
   },
   /** 移動：選步數牌最多的棋子，走到最遠的一格 */
