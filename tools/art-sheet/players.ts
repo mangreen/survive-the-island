@@ -5,46 +5,10 @@
 import type * as THREE from 'three';
 import { card, ellipse, merge, place, slab, type Point } from '../../apps/web/src/paper/cut';
 import { PALETTE, PLAYER_COLORS } from '../../apps/web/src/paper/palette';
+import { PLAYER_SHAPES } from '../../apps/web/src/paper/playerShapes';
 import { explorer } from '../../apps/web/src/paper/pieces';
 
-const poly = (sides: number, r: number, turn = Math.PI / 2): Point[] =>
-  Array.from({ length: sides }, (_, i): Point => {
-    const a = turn + (i / sides) * Math.PI * 2;
-    return [Math.cos(a) * r, Math.sin(a) * r];
-  });
-const star = (r: number): Point[] =>
-  Array.from({ length: 10 }, (_, i): Point => {
-    const a = Math.PI / 2 + (i / 10) * Math.PI * 2;
-    const k = i % 2 === 0 ? r : r * 0.45;
-    return [Math.cos(a) * k, Math.sin(a) * k];
-  });
-const plus = (r: number): Point[] => {
-  const t = r * 0.38;
-  return [
-    [-t, r],
-    [t, r],
-    [t, t],
-    [r, t],
-    [r, -t],
-    [t, -t],
-    [t, -r],
-    [-t, -r],
-    [-t, -t],
-    [-r, -t],
-    [-r, t],
-    [-t, t],
-  ];
-};
-
-/** 六種好分辨的形狀：圓、三角、方、星、菱形、十字 */
-export const SHAPES: readonly ((r: number) => Point[])[] = [
-  (r) => ellipse(0, 0, r, r, 16),
-  (r) => poly(3, r * 1.2, Math.PI / 2),
-  (r) => poly(4, r * 1.25, Math.PI / 4),
-  star,
-  (r) => poly(4, r * 1.3, Math.PI / 2),
-  plus,
-];
+const SHAPES = PLAYER_SHAPES;
 
 const pips = (n: number): Point[] =>
   (
