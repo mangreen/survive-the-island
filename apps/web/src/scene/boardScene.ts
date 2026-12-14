@@ -93,6 +93,11 @@ export interface BoardScene {
   playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
   /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
   playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
+  playSink(show: {
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; after: number };
+  }): void;
   /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
   playAttack(show: {
     creature: SeaCreature;
@@ -613,6 +618,11 @@ export function createBoardScene(
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
       performers.conceal(caught);
       spectacles.volcano(toWorld(toHex(cell)), ghosts, times);
+    },
+    playSink({ cell, caught, times }) {
+      const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
+      performers.conceal(caught);
+      spectacles.sink(toWorld(toHex(cell)), ghosts, times);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;

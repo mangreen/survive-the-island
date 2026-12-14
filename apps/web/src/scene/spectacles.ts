@@ -704,6 +704,31 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     };
   }
 
+  /** 板塊單純沉下去：板塊和上面的人一起沉進海裡，水面散開幾圈水紋 */
+  function sinkAct(
+    center: Center,
+    ghosts: readonly Ghost[],
+    times: { sink: number; after: number },
+  ): Act {
+    const own = new THREE.Group();
+    const { tiles, people } = cast(ghosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const waves = [0, 1].map(() => liquid(ripple, sea));
+    for (const wave of waves) wave.visible = false;
+    const length = times.sink + times.after;
+    return {
+      group: own,
+      update(elapsed) {
+        const down = easeInOut(elapsed / times.sink);
+        for (const ghost of [...tiles, ...people]) sinkTile(ghost, down, elapsed);
+        rippleAt(waves, span(elapsed, times.sink * 0.5, length), [0, 0.25], 0.4);
+        return elapsed < length;
+      },
+    };
+  }
+
   /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
   function surfaceAct(
     kind: 'shark' | 'whale',
@@ -1049,6 +1074,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       onEnd: () => void,
     ) {
       start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
+    },
+    sink(center: Center, ghosts: readonly Ghost[], times: { sink: number; after: number }) {
+      start(sinkAct(center, ghosts, times), times.sink + times.after);
     },
     surface(
       kind: 'shark' | 'whale',

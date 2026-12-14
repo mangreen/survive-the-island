@@ -282,6 +282,7 @@ for (const name of [
   'repel-shark',
   'surface-whale',
   'surface-shark',
+  'sink-people',
 ]) {
   const fixture = name.startsWith('travel-') ? name : `clash-${name}`;
   SCENARIOS[fixture] = {
