@@ -55,8 +55,12 @@ scene.add(sea);
 
 const camera = new THREE.PerspectiveCamera(28, 1, 0.5, 100);
 const elevation = THREE.MathUtils.degToRad(56);
-camera.position.set(0, Math.sin(elevation) * 5.2, Math.cos(elevation) * 5.2 + 0.2);
-camera.lookAt(0, 0.12, 0.2);
+// ?dist=：鏡頭距離（小件的人物、樹用較近的距離）
+const dist = Number(params.get('dist') ?? 5.2);
+camera.position.set(0, Math.sin(elevation) * dist, Math.cos(elevation) * dist + 0.2);
+const lookY = Number(params.get('ly') ?? 0.12);
+camera.position.y += lookY - 0.12;
+camera.lookAt(0, lookY, 0.2);
 
 list.forEach((variant, i) => {
   const geometry = variant.build();

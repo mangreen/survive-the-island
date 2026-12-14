@@ -39,6 +39,9 @@ execFileSync(
   { cwd: resolve(here, '../../apps/web'), stdio: ['ignore', 'ignore', 'inherit'] },
 );
 
+/** 小件用近一點的鏡頭 */
+const DIST = { explorer: 2.6, tree: 4.2, boat: 4.6, dolphin: 5, volcano: 10 };
+const LOOK = { explorer: 0.3, tree: 0.5, boat: 0.1, dolphin: 0.1, volcano: 1 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
@@ -64,7 +67,9 @@ for (const name of who) {
     ['', ''],
     ['-full', '&sea=0'],
   ]) {
-    await page.goto(`${origin}/?who=${name}${query}`);
+    await page.goto(
+      `${origin}/?who=${name}${query}&dist=${DIST[name] ?? 5.2}&ly=${LOOK[name] ?? 0.12}`,
+    );
     await page.waitForFunction(() => document.title === 'ready', null, { timeout: 60_000 });
     const file = join(out, `${name}${suffix}.png`);
     await page.locator('#wrap').screenshot({ path: file });

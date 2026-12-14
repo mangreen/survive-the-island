@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import { SHARK_REST, WHALE_REST, serpent, shark, whale } from '../../apps/web/src/paper/seaBodies';
 
 import { PLAYER_VARIANTS } from './players';
+import { FIGURES } from './figures';
 
 export interface Variant {
   readonly name: string;
@@ -11,6 +12,7 @@ export interface Variant {
 /** 每種生物的版本；sheet 會各出一張有水、一張去掉水的 */
 export const VARIANTS: Record<string, readonly Variant[]> = {
   players: PLAYER_VARIANTS,
+  ...FIGURES,
   shark: [
     { name: '新版（水面比例同現況）', build: () => shark() },
     { name: '新版・浮出一點', build: () => shark(0, { ...SHARK_REST, sink: -0.35 }) },
