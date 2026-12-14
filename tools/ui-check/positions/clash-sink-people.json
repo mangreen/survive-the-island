@@ -7,19 +7,9 @@
       "sinking": "player",
       "twoColors": false
     },
-    "seed": [
-      1,
-      1,
-      4,
-      1
-    ],
+    "seed": [1, 1, 4, 1],
     "botSeed": 1,
-    "seats": [
-      "human",
-      "bot",
-      "bot",
-      "bot"
-    ]
+    "seats": ["human", "bot", "bot", "bot"]
   },
   "actions": [
     {
@@ -462,9 +452,7 @@
       "type": "moveCreature",
       "player": 2,
       "creature": 0,
-      "path": [
-        "0,0"
-      ]
+      "path": ["0,0"]
     },
     {
       "type": "moveExplorer",
