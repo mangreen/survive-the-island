@@ -14,7 +14,15 @@ import {
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
 import { setMarksEnabled } from '../paper/playerShapes';
-import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import {
+  TILE_TOP,
+  TILE_YAW,
+  boat,
+  boatWithSail,
+  flame,
+  explorerForms,
+  tile,
+} from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
@@ -256,6 +264,7 @@ export function createBoardScene(
   const explorerShapes = PLAYER_COLORS.map((color, index) => explorerForms(color, index));
   const seaShapes = {
     boat: boat(),
+    sailing: boatWithSail(),
     serpent: serpent(),
     shark: shark(),
     whale: whale(),
@@ -608,7 +617,10 @@ export function createBoardScene(
     playTravel({ trips }) {
       if (!motion) return;
       const keys = trips.flatMap((trip) => [trip.key, ...trip.riders]);
-      const olds = ghostsOf(keys);
+      // 船航行時升帆；停著時是原本的樣子
+      const sailed = (ghosts: Ghost[]): Ghost[] =>
+        ghosts.map((g) => (g.key.startsWith('boat:') ? { ...g, geometry: seaShapes.sailing } : g));
+      const olds = sailed(ghostsOf(keys));
       const moving = trips.map((trip) => trip.key);
       // 真的先藏起來，演完才露面
       const release = performers.veil(keys);
@@ -617,7 +629,7 @@ export function createBoardScene(
         via: trip.via.map((cell) => toWorld(toHex(cell))),
       }));
       defer(() => {
-        const news = ghostsOf(moving);
+        const news = sailed(ghostsOf(moving));
         // 游上安全島的人：爬上岸那一下要站起來，另外備一個站著的替身
         const climbers = trips.flatMap((trip) => {
           const arrived = news.find((g) => g.key === trip.key);
