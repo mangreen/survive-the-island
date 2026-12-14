@@ -588,7 +588,14 @@ export function createBoardScene(
       const release = performers.veil([key, ...caught]);
       defer(() => {
         const ghosts = [...old, ...ghostsOf([key])];
-        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, release);
+        spectacles.surface(
+          creature,
+          toWorld(toHex(cell)),
+          ghosts,
+          ghostsOf(caught),
+          times,
+          release,
+        );
       }, release);
     },
     playTravel({ trips }) {
@@ -620,9 +627,14 @@ export function createBoardScene(
       spectacles.volcano(toWorld(toHex(cell)), ghosts, times);
     },
     playSink({ cell, caught, times }) {
-      const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
-      performers.conceal(caught);
-      spectacles.sink(toWorld(toHex(cell)), ghosts, times);
+      if (!motion) return;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      // 掉進海裡的人：真的先藏起來，演完才露面；演出裡用游泳的替身比生物先浮出來
+      const release = performers.veil(caught);
+      defer(
+        () => spectacles.sink(toWorld(toHex(cell)), old, ghostsOf(caught), times, release),
+        release,
+      );
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;
