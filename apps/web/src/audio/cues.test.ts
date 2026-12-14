@@ -49,6 +49,8 @@ const SHOWS: readonly Show[] = [
     trips: [trip({ key: 'creature:shark:0', role: 'creature', creature: 'shark', dive: true })],
   },
   { kind: 'sink', player: 0, cell: '0,0', caught: [] },
+  { kind: 'place', key: 'explorer:1', cell: '0,0', onWater: false },
+  { kind: 'place', key: 'boat:1', cell: '0,0', onWater: true },
   { kind: 'boat', player: 0, boatId: 1, cell: '0,0', caught: ['explorer:1'] },
 ];
 

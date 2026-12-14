@@ -108,6 +108,15 @@ export type Show =
       readonly caught: readonly string[];
     }
   | {
+      /** 開局把人物或船放上棋盤：從上方落下 */
+      readonly kind: 'place';
+      /** explorer:3 或 boat:2 */
+      readonly key: string;
+      readonly cell: CellKey;
+      /** 船落在水面（激起水紋）；人物落在陸地 */
+      readonly onWater: boolean;
+    }
+  | {
       /** 沉掉的板塊翻出船，船從水裡浮出來（落海的人在旁邊） */
       readonly kind: 'boat';
       readonly player: PlayerId;
@@ -157,6 +166,19 @@ function surfaceShow(events: readonly GameEvent[]): Show | null {
   );
   const { creature, id, cell } = placed;
   return { kind: 'surface', player: sunk.player, creature, id, cell, caught };
+}
+
+/** 開局放人物或船：一步放一個 */
+function placeShow(events: readonly GameEvent[]): Show | null {
+  for (const e of events) {
+    if (e.type === 'explorerPlaced') {
+      return { kind: 'place', key: `explorer:${e.explorerId}`, cell: e.cell, onWater: false };
+    }
+    if (e.type === 'boatPlaced' && e.cause === 'setup') {
+      return { kind: 'place', key: `boat:${e.boatId}`, cell: e.cell, onWater: true };
+    }
+  }
+  return null;
 }
 
 /** 翻出船：板塊沉下去，船從原地浮出來 */
@@ -296,6 +318,8 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   if (clash) return clash;
   const sink = sinkShow(events);
   if (sink) return sink;
+  const place = placeShow(events);
+  if (place) return place;
   for (const event of events) {
     if (event.type === 'dieRolled') {
       const { player, die } = event;
@@ -333,6 +357,8 @@ export const SHOW_TIMES = {
   repel: { strike: 1500, after: 400 },
   surface: { sink: 700, rise: 1500, after: 500 },
   boat: { sink: 700, rise: 1300, after: 500 },
+  /** 開局放棋子：落下、輕輕彈一下 */
+  place: { drop: 280, after: 240 },
   /** 單純沉下去：短一點，每回合都會有 */
   sink: { sink: 700, after: 500 },
   /** 生物：lead 潛下去、leg 每一格、tail 浮上來；船：每格 leg、tail 停穩；人：每一步跳或游 */
@@ -384,6 +410,12 @@ export function repelTimes(fast: boolean) {
   const { strike, after } = SHOW_TIMES.repel;
   const rate = fast ? FAST_RATE : 1;
   return { strike: strike * rate, after: after * rate };
+}
+
+export function placeTimes(fast: boolean) {
+  const { drop, after } = SHOW_TIMES.place;
+  const rate = fast ? FAST_RATE : 1;
+  return { drop: drop * rate, after: after * rate };
 }
 
 /** 船浮出水面；落海的人在旁邊，速度和有人落海的沉板塊演出一樣 */
@@ -474,6 +506,8 @@ export function showMillis(show: Show | null, fast: boolean): number {
       return sum(sinkTimes(fast, show.caught.length));
     case 'boat':
       return sum(boatTimes(fast, show.caught.length));
+    case 'place':
+      return sum(placeTimes(fast));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }

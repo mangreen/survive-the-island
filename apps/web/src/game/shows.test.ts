@@ -8,6 +8,7 @@ import {
   showMillis,
   sinkTimes,
   boatTimes,
+  placeTimes,
   surfaceTimes,
   tripTimes,
 } from './shows';
@@ -413,6 +414,22 @@ describe('演出節奏', () => {
     // 有人掉進海裡就演慢一點，讓人有時間浮上來
     expect(sinkTimes(false, 1).sink).toBeGreaterThan(sinkTimes(false).sink);
     expect(surfaceTimes(false, 'whale', 2).sink).toBeGreaterThan(surfaceTimes(false, 'whale').sink);
+  });
+
+  it('開局放人物或船：從上方落下，電腦會等演完', () => {
+    const person = showFor(
+      [{ type: 'explorerPlaced', cause: 'setup', player: 0, color: 0, explorerId: 4, cell: '1,1' }],
+      view,
+    );
+    expect(person).toEqual({ kind: 'place', key: 'explorer:4', cell: '1,1', onWater: false });
+    const boatShown = showFor(
+      [{ type: 'boatPlaced', cause: 'setup', player: 0, boatId: 2, cell: '3,3' }],
+      view,
+    );
+    expect(boatShown).toEqual({ kind: 'place', key: 'boat:2', cell: '3,3', onWater: true });
+    const { drop, after } = placeTimes(false);
+    expect(showMillis(person, false)).toBe(drop + after);
+    expect(placeTimes(true).drop).toBeLessThan(drop);
   });
 
   it('翻出船：板塊沉下去、船浮出來，落海的人記下；有人時演得比較慢', () => {

@@ -4,6 +4,7 @@ import {
   dieTimes,
   repelTimes,
   boatTimes,
+  placeTimes,
   sinkTimes,
   surfaceTimes,
   tripTimes,
@@ -107,6 +108,10 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
         { cue: 'sink', at: 0 },
         { cue: 'splash', at: sink * 0.8 },
       ];
+    }
+    case 'place': {
+      const { drop } = placeTimes(fast);
+      return [{ cue: show.onWater ? 'splash' : 'step', at: drop }];
     }
     case 'boat': {
       const { sink, rise } = boatTimes(fast, show.caught.length);
