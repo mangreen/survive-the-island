@@ -39,6 +39,7 @@ import {
   repelTimes,
   showFor,
   boatTimes,
+  placeTimes,
   sinkTimes,
   surfaceTimes,
   tripTimes,
@@ -280,6 +281,8 @@ export function GameScreen({
         ...show,
         times: surfaceTimes(showFast, show.creature, show.caught.length),
       });
+    } else if (show.kind === 'place') {
+      scene.playPlace({ ...show, times: placeTimes(showFast) });
     } else if (show.kind === 'boat') {
       scene.playBoatRise({ ...show, times: boatTimes(showFast, show.caught.length) });
     } else if (show.kind === 'travel') {
@@ -412,6 +415,8 @@ export function GameScreen({
       }
       case 'repel':
         return shows.repel(text.creatures[shown.creature]);
+      case 'place':
+        return null;
       case 'surface':
         return shows.surface(inline(shown.player), text.creatures[shown.creature]);
       default:

@@ -87,6 +87,9 @@ const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** 讓 t 在 from 到 to 之間從 0 走到 1 */
 const span = (t: number, from: number, to: number) => clamp01((t - from) / (to - from));
 
+/** 開局放棋子時，從多高的地方落下 */
+const PLACE_HEIGHT = 1.4;
+
 /** 鯊魚躍出後落水，整隻往下沉多深才完全看不見（鯊魚紙偶高約 1.9） */
 const SHARK_DEPTH = 2.6;
 /** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
@@ -755,6 +758,39 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     };
   }
 
+  /** 開局放棋子：從上方落下，輕輕彈一下；船落在水面會有水紋 */
+  function placeAct(
+    center: Center,
+    ghosts: readonly Ghost[],
+    onWater: boolean,
+    times: { drop: number; after: number },
+  ): Act {
+    const own = new THREE.Group();
+    const pieces = stand(ghosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const waves = [0, 1].map(() => liquid(ripple, sea));
+    for (const wave of waves) wave.visible = false;
+    const length = times.drop + times.after;
+    return {
+      group: own,
+      update(elapsed) {
+        const fall = span(elapsed, 0, times.drop);
+        const settle = span(elapsed, times.drop, length);
+        // 越落越快，落地後彈一小下
+        const lift =
+          PLACE_HEIGHT * (1 - fall * fall) + Math.sin(settle * Math.PI) * 0.1 * (1 - settle);
+        for (const piece of pieces) {
+          const { x, y, z } = piece.start;
+          moveGhost(piece, { x, y: y + lift, z }, 0, 0, 1);
+        }
+        if (onWater) rippleAt(waves, span(elapsed, times.drop, length), [0, 0.3], 0.6);
+        return elapsed < length;
+      },
+    };
+  }
+
   /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
   function surfaceAct(
     kind: 'shark' | 'whale' | 'boat',
@@ -1118,6 +1154,15 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       onEnd: () => void,
     ) {
       start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
+    },
+    place(
+      center: Center,
+      ghosts: readonly Ghost[],
+      onWater: boolean,
+      times: { drop: number; after: number },
+      onEnd: () => void,
+    ) {
+      start(placeAct(center, ghosts, onWater, times), times.drop + times.after, onEnd);
     },
     sink(
       center: Center,

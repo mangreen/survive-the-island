@@ -98,6 +98,13 @@ export interface BoardScene {
     caught: readonly string[];
     times: { sink: number; after: number };
   }): void;
+  /** 開局放人物或船：新放的那一個從上方落下。要在重排盤面之後呼叫 */
+  playPlace(show: {
+    key: string;
+    cell: string;
+    onWater: boolean;
+    times: { drop: number; after: number };
+  }): void;
   /** 沉掉的板塊翻出船，船從水裡浮出來。一樣要在重排盤面之前呼叫 */
   playBoatRise(show: {
     boatId: number;
@@ -640,6 +647,14 @@ export function createBoardScene(
       const release = performers.veil(caught);
       defer(
         () => spectacles.sink(toWorld(toHex(cell)), old, ghostsOf(caught), times, release),
+        release,
+      );
+    },
+    playPlace({ key, cell, onWater, times }) {
+      if (!motion) return;
+      const release = performers.veil([key]);
+      defer(
+        () => spectacles.place(toWorld(toHex(cell)), ghostsOf([key]), onWater, times, release),
         release,
       );
     },

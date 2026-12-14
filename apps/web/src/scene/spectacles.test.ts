@@ -185,6 +185,34 @@ describe('板塊單純沉下去', () => {
     expect(after[1]).toBeGreaterThan(0.5);
   });
 
+  it('開局放棋子：從上方落下、落地後回到原位，演完收乾淨', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    let ended = 0;
+    spectacles.place(
+      { x: 0, z: 0 },
+      [ghost('boat:1', 0)],
+      true,
+      { drop: 300, after: 200 },
+      () => ended++,
+    );
+    spectacles.update(100, true);
+    const group = () => spectacles.group.children[0] as THREE.Group;
+    const height = () => meshOf(group(), 0).matrix.elements[13]!;
+    spectacles.update(100.01, true);
+    const high = height();
+    spectacles.update(100.15, true);
+    const mid = height();
+    spectacles.update(100.3, true);
+    const landed = height();
+    expect(high).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(landed);
+    expect(landed).toBeCloseTo(0, 1);
+    spectacles.update(100.6, true);
+    expect(spectacles.group.children.length).toBe(0);
+    expect(ended).toBe(1);
+  });
+
   it('翻出船：人先浮出水面，船等人浮上來才出現，演完收乾淨', () => {
     const paper = new THREE.MeshBasicMaterial();
     const spectacles = createSpectacles(paper, paper);

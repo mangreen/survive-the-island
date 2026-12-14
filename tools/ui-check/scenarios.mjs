@@ -128,6 +128,18 @@ export const SCENARIOS = {
       await shot('confirm');
     },
   },
+  /** 開局放人物：確認後棋子從上方落下，連拍幾張看落下的過程 */
+  'place-drop': {
+    position: 'place',
+    async run({ page, press, shot }) {
+      const values = page.locator('.actions .chips.values button');
+      await target(page, '下').or(values).first().waitFor();
+      if ((await values.count()) > 0) await press(values);
+      await press(target(page, '下'));
+      await press(page.getByRole('button', { name: '確認放這裡' }));
+      for (let i = 0; i < 4; i++) await shot(`drop${i}`);
+    },
+  },
   /** 6 人打完且最高分同分、上岸人數也同：結算要說明怎麼分出勝負 */
   tie: {
     position: 'tie',
