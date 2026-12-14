@@ -411,6 +411,29 @@ export function GameScreen({
 
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
+
+  // 沒有大場面的步驟（例如收進手裡的板塊沉了）：只有水聲。一開始就在的步驟不補播
+  const quietPlayed = useRef(step);
+  useEffect(() => {
+    if (quietPlayed.current === step) return;
+    quietPlayed.current = step;
+    sound.playQuiet(events, show !== null);
+  }, [step, events, show]);
+  // 輪到你（演出看完、可以操作了）響一聲；同一個回合的後續步驟不重複
+  const turnForYou = events.some((e) => e.type === 'turnStarted' && e.player === view.you);
+  const pinged = useRef(step);
+  useEffect(() => {
+    if (busy || pinged.current === step || !turnForYou || actions.length === 0) return;
+    pinged.current = step;
+    sound.play('ping');
+  }, [step, busy, turnForYou, actions.length]);
+  // 結果揭曉：贏了響勝利，沒贏響低音；重新載入已經結束的局不補播
+  const announced = useRef(over !== null);
+  useEffect(() => {
+    if (!over || announced.current) return;
+    announced.current = true;
+    sound.play(over.winners.includes(view.you) ? 'fanfare' : 'lose');
+  }, [over, view.you]);
   const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
   const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';

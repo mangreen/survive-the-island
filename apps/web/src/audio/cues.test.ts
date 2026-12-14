@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cuesFor } from './cues';
+import type { GameEvent } from '@sti/rules';
+import { cuesFor, quietCues } from './cues';
 import { RECIPES } from './recipes';
 import { showMillis, type Show, type Trip } from '../game/shows';
 
@@ -75,5 +76,22 @@ describe('演出對應的音效', () => {
     const via = Array.from({ length: 30 }, (_, i) => `${i},0`);
     const cues = cuesFor({ kind: 'travel', trips: [trip({ via })] }, false);
     expect(cues.length).toBeLessThanOrEqual(8);
+  });
+});
+
+describe('沒有大場面的步驟', () => {
+  const sunk: GameEvent = {
+    type: 'tileSunk',
+    cause: 'sink',
+    player: 0,
+    cell: '0,0',
+    terrain: 'beach',
+  };
+  it('板塊下沉、沒有演出時有水聲；有演出時交給演出，不重複', () => {
+    expect(quietCues([sunk], false).map((t) => t.cue)).toEqual(['sink', 'splash']);
+    expect(quietCues([sunk], true)).toEqual([]);
+  });
+  it('沒有板塊下沉就沒有聲音', () => {
+    expect(quietCues([{ type: 'turnStarted', cause: 'turn', player: 0 }], false)).toEqual([]);
   });
 });

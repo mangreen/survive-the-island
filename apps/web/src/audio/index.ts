@@ -1,9 +1,10 @@
 /** 全遊戲共用的一個音效播放器和它的設定。 */
 import { useSyncExternalStore } from 'react';
-import { cuesFor } from './cues';
+import { cuesFor, quietCues } from './cues';
 import { createSoundPlayer } from './player';
 import type { CueName } from './recipes';
 import { loadSound, saveSound, type SoundSettings } from './settings';
+import type { GameEvent } from '@sti/rules';
 import type { Show } from '../game/shows';
 
 const player = createSoundPlayer();
@@ -15,6 +16,9 @@ export const sound = {
   play: (cue: CueName, delayMs = 0) => player.play(cue, delayMs),
   playShow(show: Show, fast: boolean) {
     for (const { cue, at } of cuesFor(show, fast)) player.play(cue, at);
+  },
+  playQuiet(events: readonly GameEvent[], hasShow: boolean) {
+    for (const { cue, at } of quietCues(events, hasShow)) player.play(cue, at);
   },
   unlock: () => player.unlock(),
   startMusic: () => player.startMusic(),

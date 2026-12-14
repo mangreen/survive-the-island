@@ -1,4 +1,5 @@
 /** 每一段演出對應哪些音效、什麼時候響（毫秒，從演出開始算）。純函式，只看演出資料。 */
+import type { GameEvent } from '@sti/rules';
 import {
   attackTimes,
   dieTimes,
@@ -108,4 +109,20 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
       ];
     }
   }
+}
+
+/**
+ * 沒有大場面的步驟也該有聲音：
+ * - 板塊沉了、又沒有翻出漩渦／火山／生物的演出（例如收進手裡的板塊）：沉下去的水聲。
+ * 輪到你、遊戲結束的提示音依畫面狀態播（見 GameScreen），不在這裡。
+ */
+export function quietCues(events: readonly GameEvent[], hasShow: boolean): Timed[] {
+  if (hasShow) return [];
+  if (events.some((event) => event.type === 'tileSunk')) {
+    return [
+      { cue: 'sink', at: 0 },
+      { cue: 'splash', at: 500 },
+    ];
+  }
+  return [];
 }
