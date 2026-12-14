@@ -185,6 +185,32 @@ describe('板塊單純沉下去', () => {
     expect(after[1]).toBeGreaterThan(0.5);
   });
 
+  it('翻出船：人先浮出水面，船等人浮上來才出現，演完收乾淨', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    const tile: Ghost = { ...ghost('tile:0,0', 0), isTile: true };
+    let ended = 0;
+    spectacles.surface(
+      'boat',
+      { x: 0, z: 0 },
+      [tile, ghost('boat:1', 0)],
+      [ghost('explorer:1', 0)],
+      { sink: 400, rise: 400, after: 200 },
+      () => ended++,
+    );
+    spectacles.update(100, true);
+    const group = () => spectacles.group.children[0] as THREE.Group;
+    spectacles.update(100.2, true);
+    // 0.2 秒：人已經浮出、船還沒出現
+    expect(meshOf(group(), 2).visible).toBe(true);
+    expect(meshOf(group(), 1).visible).toBe(false);
+    spectacles.update(100.6, true);
+    expect(meshOf(group(), 1).visible).toBe(true);
+    spectacles.update(101.2, true);
+    expect(spectacles.group.children.length).toBe(0);
+    expect(ended).toBe(1);
+  });
+
   it('動態關掉時直接跳到最後、不留殘影', () => {
     const paper = new THREE.MeshBasicMaterial();
     const spectacles = createSpectacles(paper, paper);

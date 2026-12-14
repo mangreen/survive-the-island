@@ -7,6 +7,7 @@ import {
   showFor,
   showMillis,
   sinkTimes,
+  boatTimes,
   surfaceTimes,
   tripTimes,
 } from './shows';
@@ -397,6 +398,30 @@ describe('演出節奏', () => {
     // 有人掉進海裡就演慢一點，讓人有時間浮上來
     expect(sinkTimes(false, 1).sink).toBeGreaterThan(sinkTimes(false).sink);
     expect(surfaceTimes(false, 'whale', 2).sink).toBeGreaterThan(surfaceTimes(false, 'whale').sink);
+  });
+
+  it('翻出船：板塊沉下去、船浮出來，落海的人記下；有人時演得比較慢', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'boat' },
+        { type: 'boatPlaced', cause: 'sink', player: 1, boatId: 5, cell: '2,2' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'boat',
+      player: 1,
+      boatId: 5,
+      cell: '2,2',
+      caught: ['explorer:3'],
+    });
+    expect(boatTimes(false, 1).sink).toBe(sinkTimes(false, 1).sink);
+    expect(boatTimes(false, 1).sink).toBeGreaterThan(boatTimes(false).sink);
+    expect(boatTimes(true, 1).rise).toBeLessThan(boatTimes(false, 1).rise);
+    const { sink, rise, after } = boatTimes(false, 1);
+    expect(showMillis(show, false)).toBe(sink + rise + after);
   });
 
   it('沉下去又有大場面時，大場面優先；沒有板塊下沉就沒有下沉演出', () => {

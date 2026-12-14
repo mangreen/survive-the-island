@@ -98,6 +98,13 @@ export interface BoardScene {
     caught: readonly string[];
     times: { sink: number; after: number };
   }): void;
+  /** 沉掉的板塊翻出船，船從水裡浮出來。一樣要在重排盤面之前呼叫 */
+  playBoatRise(show: {
+    boatId: number;
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; rise: number; after: number };
+  }): void;
   /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
   playAttack(show: {
     creature: SeaCreature;
@@ -635,6 +642,16 @@ export function createBoardScene(
         () => spectacles.sink(toWorld(toHex(cell)), old, ghostsOf(caught), times, release),
         release,
       );
+    },
+    playBoatRise({ boatId, cell, caught, times }) {
+      if (!motion) return;
+      const key = `boat:${boatId}`;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      const release = performers.veil([key, ...caught]);
+      defer(() => {
+        const ghosts = [...old, ...ghostsOf([key])];
+        spectacles.surface('boat', toWorld(toHex(cell)), ghosts, ghostsOf(caught), times, release);
+      }, release);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;

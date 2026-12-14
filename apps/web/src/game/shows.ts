@@ -104,6 +104,14 @@ export type Show =
       readonly cell: CellKey;
       /** 原本站在這塊板塊上、現在掉進海裡的人物 */
       readonly caught: readonly string[];
+    }
+  | {
+      /** 沉掉的板塊翻出船，船從水裡浮出來（落海的人在旁邊） */
+      readonly kind: 'boat';
+      readonly player: PlayerId;
+      readonly boatId: number;
+      readonly cell: CellKey;
+      readonly caught: readonly string[];
     };
 
 /** 沉掉的板塊翻出大漩渦或火山時的演出 */
@@ -147,6 +155,17 @@ function surfaceShow(events: readonly GameEvent[]): Show | null {
   );
   const { creature, id, cell } = placed;
   return { kind: 'surface', player: sunk.player, creature, id, cell, caught };
+}
+
+/** 翻出船：板塊沉下去，船從原地浮出來 */
+function boatShow(events: readonly GameEvent[]): Show | null {
+  const sunk = events.find((e) => e.type === 'tileSunk');
+  const placed = events.find((e) => e.type === 'boatPlaced' && e.cause === 'sink');
+  if (!sunk || placed?.type !== 'boatPlaced') return null;
+  const caught = events.flatMap((e) =>
+    e.type === 'explorerFellIn' && e.cause === 'sink' ? [`explorer:${e.explorerId}`] : [],
+  );
+  return { kind: 'boat', player: sunk.player, boatId: placed.boatId, cell: placed.cell, caught };
 }
 
 /** 生物破壞船、吃人，或被防禦擊退 */
@@ -264,7 +283,7 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
 }
 
 export function showFor(events: readonly GameEvent[], view: PlayerView): Show | null {
-  const reveal = revealShow(events) ?? surfaceShow(events);
+  const reveal = revealShow(events) ?? surfaceShow(events) ?? boatShow(events);
   if (reveal) return reveal;
   const clash = clashShow(events, view);
   if (clash) return clash;
@@ -306,6 +325,7 @@ export const SHOW_TIMES = {
   attack: { approach: 900, strike: 1800, after: 600 },
   repel: { strike: 1500, after: 400 },
   surface: { sink: 700, rise: 1500, after: 500 },
+  boat: { sink: 700, rise: 1300, after: 500 },
   /** 單純沉下去：短一點，每回合都會有 */
   sink: { sink: 700, after: 500 },
   /** 生物：lead 潛下去、leg 每一格、tail 浮上來；船：每格 leg、tail 停穩；人：每一步跳或游 */
@@ -357,6 +377,14 @@ export function repelTimes(fast: boolean) {
   const { strike, after } = SHOW_TIMES.repel;
   const rate = fast ? FAST_RATE : 1;
   return { strike: strike * rate, after: after * rate };
+}
+
+/** 船浮出水面；落海的人在旁邊，速度和有人落海的沉板塊演出一樣 */
+export function boatTimes(fast: boolean, people = 0) {
+  const { sink, rise, after } = SHOW_TIMES.boat;
+  const rate = fast ? FAST_RATE : 1;
+  const slow = people > 0 ? PEOPLE_SINK : 1;
+  return { sink: sink * rate * slow, rise: rise * rate, after: after * rate };
 }
 
 /** 有人掉進海裡時，板塊沉得慢一點，讓人有時間浮上來 */
@@ -437,6 +465,8 @@ export function showMillis(show: Show | null, fast: boolean): number {
       return sum(surfaceTimes(fast, show.creature, show.caught.length));
     case 'sink':
       return sum(sinkTimes(fast, show.caught.length));
+    case 'boat':
+      return sum(boatTimes(fast, show.caught.length));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }

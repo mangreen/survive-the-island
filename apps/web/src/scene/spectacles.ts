@@ -757,14 +757,16 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
 
   /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
   function surfaceAct(
-    kind: 'shark' | 'whale',
+    kind: 'shark' | 'whale' | 'boat',
     center: Center,
     ghosts: readonly Ghost[],
     swimmerGhosts: readonly Ghost[],
     times: { sink: number; rise: number; after: number },
   ): Act {
     const own = new THREE.Group();
-    const { hunter, tiles, people } = cast(ghosts, own);
+    const found = cast(ghosts, own);
+    const { tiles, people } = found;
+    const hunter = kind === 'boat' ? found.boats[0] : found.hunter;
     const swimmers = stand(swimmerGhosts, own);
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
@@ -786,7 +788,18 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         const u = span(elapsed, times.sink * go, times.sink + times.rise);
         if (hunter) {
           const { start } = hunter;
-          if (kind === 'whale') {
+          if (kind === 'boat') {
+            // 船從水下浮上來，在水面上輕輕搖晃
+            const up = easeInOut(span(u, 0, 0.7));
+            const sway = Math.sin(elapsed / 300) * 0.07 * up;
+            moveGhost(
+              hunter,
+              { x: start.x, y: start.y - 0.9 * (1 - up), z: start.z },
+              0,
+              sway,
+              u > 0 ? 1 : 0,
+            );
+          } else if (kind === 'whale') {
             // 鯨魚頂出水面：身體在水面上拱成一道弧，頭先上來再沉回去
             const rise = easeInOut(span(u, 0, 0.6));
             hunter.mesh.geometry = frame('whale', u > 0.3 ? (u * 16) % SPRAYS.length : 0, {
@@ -828,7 +841,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             );
           }
         }
-        if (kind === 'whale') {
+        if (kind === 'whale' || kind === 'boat') {
           rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
         } else if (hunter) {
           // 躍出的整段沒有水紋圈；落進海裡的那一下才濺出水紋，和被打飛落水一樣
@@ -1116,7 +1129,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       start(sinkAct(center, ghosts, swimmers, times), times.sink + times.after, onEnd);
     },
     surface(
-      kind: 'shark' | 'whale',
+      kind: 'shark' | 'whale' | 'boat',
       center: Center,
       ghosts: readonly Ghost[],
       swimmers: readonly Ghost[],
