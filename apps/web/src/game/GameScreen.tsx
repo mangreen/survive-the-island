@@ -38,6 +38,7 @@ import {
   dieTimes,
   repelTimes,
   showFor,
+  boatTimes,
   sinkTimes,
   surfaceTimes,
   tripTimes,
@@ -279,6 +280,8 @@ export function GameScreen({
         ...show,
         times: surfaceTimes(showFast, show.creature, show.caught.length),
       });
+    } else if (show.kind === 'boat') {
+      scene.playBoatRise({ ...show, times: boatTimes(showFast, show.caught.length) });
     } else if (show.kind === 'travel') {
       scene.playTravel({
         trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),

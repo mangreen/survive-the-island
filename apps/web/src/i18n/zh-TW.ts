@@ -443,6 +443,7 @@ export const zhTW = {
       whirlpool: (name: string) => `${name}沉掉的板塊翻出「大漩渦」！`,
       volcano: (name: string) => `${name}沉掉的板塊翻出「火山爆發」！`,
       sink: (name: string) => `${name}沉掉了一塊板塊。`,
+      boat: (name: string) => `${name}沉掉的板塊翻出一艘船！`,
       volcanoResult: (name: string) => `${name}沉掉板塊時翻出火山爆發。`,
       attackBoat: {
         whale: '鯨魚撞翻了船，船上的人掉進海裡！',

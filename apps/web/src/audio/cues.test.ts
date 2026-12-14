@@ -47,6 +47,7 @@ const SHOWS: readonly Show[] = [
     trips: [trip({ key: 'creature:shark:0', role: 'creature', creature: 'shark', dive: true })],
   },
   { kind: 'sink', player: 0, cell: '0,0', caught: [] },
+  { kind: 'boat', player: 0, boatId: 1, cell: '0,0', caught: ['explorer:1'] },
 ];
 
 describe('演出對應的音效', () => {
