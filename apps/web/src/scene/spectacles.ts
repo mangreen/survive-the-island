@@ -204,7 +204,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       else sinkTile(ghost, easeInOut(elapsed / sinkMs), elapsed);
     }
     swimmers.forEach((ghost, i) => {
-      const up = easeInOut(span(elapsed, sinkMs * 0.2, sinkMs * 0.6));
+      const up = easeInOut(span(elapsed, sinkMs * 0.2, sinkMs * 0.75));
       const { x, y, z } = ghost.start;
       const sway = Math.sin(elapsed / 260 + i) * 0.1 * up;
       moveGhost(ghost, { x, y: y - 0.55 * (1 - up), z }, 0, sway, up > 0 ? 1 : 0);
@@ -773,7 +773,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     for (const wave of waves) wave.visible = false;
     const length = times.sink + times.rise + times.after;
     // 鯊魚躍出後從這個時刻起落水
-    const fallFrom = times.sink * 0.6 + 0.8 * (times.sink + times.rise - times.sink * 0.6);
+    // 有人掉進海裡時，生物等人浮上來之後才出現
+    const go = swimmers.length > 0 ? 0.8 : 0.6;
+    const fallFrom = times.sink * go + 0.8 * (times.sink + times.rise - times.sink * go);
 
     return {
       group: own,
@@ -781,7 +783,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         const down = easeInOut(elapsed / times.sink);
         for (const ghost of tiles) sinkTile(ghost, down, elapsed);
         surfaceSwimmers(people, swimmers, elapsed, times.sink);
-        const u = span(elapsed, times.sink * 0.6, times.sink + times.rise);
+        const u = span(elapsed, times.sink * go, times.sink + times.rise);
         if (hunter) {
           const { start } = hunter;
           if (kind === 'whale') {

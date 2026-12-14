@@ -273,9 +273,12 @@ export function GameScreen({
     } else if (show.kind === 'repel') {
       scene.playRepel({ ...show, times: repelTimes(showFast) });
     } else if (show.kind === 'sink') {
-      scene.playSink({ ...show, times: sinkTimes(showFast) });
+      scene.playSink({ ...show, times: sinkTimes(showFast, show.caught.length) });
     } else if (show.kind === 'surface') {
-      scene.playSurface({ ...show, times: surfaceTimes(showFast, show.creature) });
+      scene.playSurface({
+        ...show,
+        times: surfaceTimes(showFast, show.creature, show.caught.length),
+      });
     } else if (show.kind === 'travel') {
       scene.playTravel({
         trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),
