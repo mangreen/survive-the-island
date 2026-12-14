@@ -392,8 +392,11 @@ describe('演出節奏', () => {
       view,
     );
     expect(show).toEqual({ kind: 'sink', player: 1, cell: '2,2', caught: ['explorer:3'] });
-    expect(showMillis(show, false)).toBe(sinkTimes(false).sink + sinkTimes(false).after);
-    expect(sinkTimes(true).sink).toBeLessThan(sinkTimes(false).sink);
+    expect(showMillis(show, false)).toBe(sinkTimes(false, 1).sink + sinkTimes(false, 1).after);
+    expect(sinkTimes(true, 1).sink).toBeLessThan(sinkTimes(false, 1).sink);
+    // 有人掉進海裡就演慢一點，讓人有時間浮上來
+    expect(sinkTimes(false, 1).sink).toBeGreaterThan(sinkTimes(false).sink);
+    expect(surfaceTimes(false, 'whale', 2).sink).toBeGreaterThan(surfaceTimes(false, 'whale').sink);
   });
 
   it('沉下去又有大場面時，大場面優先；沒有板塊下沉就沒有下沉演出', () => {

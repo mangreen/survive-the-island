@@ -359,16 +359,20 @@ export function repelTimes(fast: boolean) {
   return { strike: strike * rate, after: after * rate };
 }
 
-export function sinkTimes(fast: boolean) {
+/** 有人掉進海裡時，板塊沉得慢一點，讓人有時間浮上來 */
+const PEOPLE_SINK = 1.8;
+
+export function sinkTimes(fast: boolean, people = 0) {
   const { sink, after } = SHOW_TIMES.sink;
-  const rate = fast ? FAST_RATE : 1;
+  const rate = (fast ? FAST_RATE : 1) * (people > 0 ? PEOPLE_SINK : 1);
   return { sink: sink * rate, after: after * rate };
 }
 
-export function surfaceTimes(fast: boolean, creature?: Creature) {
+export function surfaceTimes(fast: boolean, creature?: Creature, people = 0) {
   const { sink, rise, after } = SHOW_TIMES.surface;
   const rate = (fast ? FAST_RATE : 1) * (creature === 'shark' ? PACE.sharkLeap : 1);
-  return { sink: sink * rate, rise: rise * rate, after: after * rate };
+  const slow = people > 0 ? PEOPLE_SINK : 1;
+  return { sink: sink * rate * slow, rise: rise * rate, after: after * rate };
 }
 
 export interface TripTimes {
@@ -430,9 +434,9 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'repel':
       return sum(repelTimes(fast));
     case 'surface':
-      return sum(surfaceTimes(fast, show.creature));
+      return sum(surfaceTimes(fast, show.creature, show.caught.length));
     case 'sink':
-      return sum(sinkTimes(fast));
+      return sum(sinkTimes(fast, show.caught.length));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }

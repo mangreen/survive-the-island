@@ -101,14 +101,14 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
       ];
     }
     case 'sink': {
-      const { sink } = sinkTimes(fast);
+      const { sink } = sinkTimes(fast, show.caught.length);
       return [
         { cue: 'sink', at: 0 },
         { cue: 'splash', at: sink * 0.8 },
       ];
     }
     case 'surface': {
-      const { sink, rise } = surfaceTimes(fast, show.creature);
+      const { sink, rise } = surfaceTimes(fast, show.creature, show.caught.length);
       return [
         { cue: 'sink', at: 0 },
         { cue: 'splash', at: sink },
