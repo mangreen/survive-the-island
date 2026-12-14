@@ -273,11 +273,26 @@ describe('生物的場面', () => {
       wrecked: [],
       eaten: ['explorer:3'],
       fallen: [],
+      spared: false,
     });
     // 有游過去才多一段時間
     expect(showMillis(show, false)).toBeGreaterThan(
       showMillis({ ...show!, path: [] } as typeof show, false),
     );
+  });
+
+  it('海蛇吃泳者、同格空船留下：標記 spared（橫幅說明空船不受影響）', () => {
+    const events = [
+      { type: 'explorerLost', cause: 'serpent', explorerId: 3, cell: '5,5' },
+    ] as const;
+    const withBoat = {
+      ...view,
+      serpents: [{ id: 2, cell: '5,5' }],
+      boats: [{ id: 1, cell: '5,5' }],
+    } as unknown as PlayerView;
+    expect(showFor(events, withBoat)).toMatchObject({ kind: 'attack', spared: true });
+    const noBoat = { ...withBoat, boats: [] } as unknown as PlayerView;
+    expect(showFor(events, noBoat)).toMatchObject({ kind: 'attack', spared: false });
   });
 
   it('鯨魚撞船：船毀、船上的人落水還活著；這步沒有移動就直接攻擊', () => {
