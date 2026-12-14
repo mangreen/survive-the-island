@@ -53,6 +53,55 @@ export function tree(height: number, rng: Rng): THREE.BufferGeometry {
   return merge([trunk, textured(crown, 'grass'), textured(inner, 'grass')]);
 }
 
+/** 三層杉樹：森林板塊上用；height 同 tree，一樣站在原點 */
+export function pine(height: number): THREE.BufferGeometry {
+  const u = height; // 以高度 1 的形狀按比例縮放
+  const trunk = cross(
+    [
+      [-0.05 * u, 0],
+      [0.05 * u, 0],
+      [0.04 * u, 0.3 * u],
+      [-0.04 * u, 0.3 * u],
+    ],
+    PALETTE.trunk,
+  );
+  const layers = [
+    { y: 0.2, w: 0.42, h: 0.42, c: PALETTE.leafDark },
+    { y: 0.42, w: 0.33, h: 0.4, c: PALETTE.leaf },
+    { y: 0.64, w: 0.23, h: 0.36, c: PALETTE.leafDark },
+  ].map(({ y, w, h, c }, i) =>
+    cross(
+      (
+        [
+          [-w, y],
+          [w, y],
+          [w * 0.55, y + h * 0.35],
+          [0, y + h],
+          [-w * 0.55, y + h * 0.35],
+        ] as Point[]
+      ).map(([px, py]): Point => [px * u, py * u]),
+      c,
+      (0.035 + i * 0.01) * u,
+    ),
+  );
+  return merge([trunk, ...layers]);
+}
+
+/** 圓冠樹加幾顆紅果子（安全島上和一般圓冠樹混著種） */
+export function fruitTree(height: number, rng: Rng): THREE.BufferGeometry {
+  const base = tree(height, rng);
+  const u = height;
+  const fruit = (
+    [
+      [-0.16, 0.62],
+      [0.12, 0.7],
+      [0.02, 0.5],
+      [0.2, 0.58],
+    ] as const
+  ).map(([x, y]) => cross(ellipse(x * u, y * u, 0.035 * u, 0.035 * u, 7), PALETTE.flame, 0.06 * u));
+  return merge([base, ...fruit]);
+}
+
 /**
  * 板塊不旋轉：人物站前半部（+z，靠鏡頭那側），樹和山固定在後半部。
  * 畫面變化靠多剪幾個版本。
@@ -139,7 +188,7 @@ export function tile(terrain: Terrain, rng: Rng): THREE.BufferGeometry {
       const radius = between(rng, 0.58, 0.66);
       parts.push(
         place(
-          tree(between(rng, 0.62, 0.85), rng),
+          pine(between(rng, 0.62, 0.85) * 1.15),
           Math.cos(angle) * radius,
           TILE_TOP.forest,
           Math.sin(angle) * radius,
@@ -475,6 +524,57 @@ export function boat(): THREE.BufferGeometry {
     );
   }
   return merge(parts);
+}
+
+/** 航行中的船：加桅杆、帆和小旗（停著時不升帆） */
+export function boatWithSail(): THREE.BufferGeometry {
+  const mast = card(
+    [
+      [-0.015, 0],
+      [0.015, 0],
+      [0.015, 0.95],
+      [-0.015, 0.95],
+    ],
+    PALETTE.woodDark,
+    0.04,
+  );
+  const sail = card(
+    [
+      [0, 0.25],
+      [0.5, 0.3],
+      [0, 0.9],
+    ],
+    PALETTE.cream,
+    0.025,
+  );
+  const stripe = card(
+    [
+      [0.02, 0.4],
+      [0.3, 0.42],
+      [0.2, 0.55],
+      [0.02, 0.55],
+    ],
+    PALETTE.flame,
+    0.03,
+  );
+  const flag = card(
+    [
+      [0, 0.95],
+      [0.18, 0.9],
+      [0, 0.85],
+    ],
+    PALETTE.lava,
+    0.02,
+  );
+  // 桅杆立在船頭那側，帆放大，才不會被船上的人擋住
+  const rig = merge([
+    place(mast, 0.05, 0, 0),
+    place(sail, 0.07, 0, 0),
+    place(stripe, 0.07, 0, 0.02),
+    place(flag, 0.05, 0, 0),
+  ]);
+  rig.scale(1.3, 1.3, 1.3);
+  return merge([boat(), place(rig, 0.26, 0.1, 0)]);
 }
 
 /** 沿折線剪出一條紙條，寬度從起點到終點漸漸收窄 */
