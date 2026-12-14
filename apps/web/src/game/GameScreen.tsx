@@ -405,8 +405,9 @@ export function GameScreen({
       case 'travel':
         return null;
       case 'attack': {
-        const { creature, wrecked, eaten } = shown;
+        const { creature, wrecked, eaten, spared } = shown;
         if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
+        if (spared) return shows.attackSpared;
         return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
       }
       case 'repel':

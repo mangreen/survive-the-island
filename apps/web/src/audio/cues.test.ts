@@ -27,6 +27,7 @@ const SHOWS: readonly Show[] = [
     wrecked: ['boat:1'],
     eaten: [],
     fallen: [],
+    spared: false,
   },
   {
     kind: 'attack',
@@ -37,6 +38,7 @@ const SHOWS: readonly Show[] = [
     wrecked: [],
     eaten: ['explorer:1'],
     fallen: [],
+    spared: false,
   },
   { kind: 'repel', creature: 'whale', id: 0, cell: '0,0' },
   { kind: 'surface', player: 0, creature: 'shark', id: 0, cell: '0,0', caught: [] },

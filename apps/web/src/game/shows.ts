@@ -87,6 +87,8 @@ export type Show =
       readonly eaten: readonly string[];
       /** 船毀了落水、但還活著的人物 */
       readonly fallen: readonly string[];
+      /** 海蛇吃了泳者，同一格的空船留著沒事（空船不受影響） */
+      readonly spared: boolean;
     }
   | {
       /** 防禦成功，生物被擊退離場 */
@@ -203,7 +205,12 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   const first = moves[0];
   const id = first?.id ?? view[`${creature}s`].find((piece) => piece.cell === cell)?.id ?? null;
   const path = first ? [first.from, ...moves.map((move) => move.to)] : [];
-  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen };
+  const spared =
+    creature === 'serpent' &&
+    wrecked.length === 0 &&
+    eaten.length > 0 &&
+    view.boats.some((boat) => boat.cell === cell);
+  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen, spared };
 }
 
 const footing = (at: ExplorerAt | Destination): Footing =>

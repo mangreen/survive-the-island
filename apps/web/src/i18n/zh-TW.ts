@@ -455,6 +455,7 @@ export const zhTW = {
         serpent: '海蛇把泳者拖進海裡！',
         shark: '鯊魚把泳者吃掉了！',
       },
+      attackSpared: '海蛇把泳者拖進海裡；船上沒有人，空船不受影響。',
       attackBoth: '海蛇纏碎了船，還把泳者拖進海裡！',
       repel: (creature: string) => `防禦成功，${creature}被打飛出去！`,
       surface: (name: string, creature: string) => `${name}沉掉的板塊翻出${creature}！`,

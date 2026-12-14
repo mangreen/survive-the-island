@@ -3,20 +3,11 @@
  * 只在沙盒看，不進遊戲；挑定的版本再整合進 paper/pieces.ts 與 paper/spectacle.ts。
  */
 import type * as THREE from 'three';
-import { card, ellipse, merge, place, slab, type Point } from '../../apps/web/src/paper/cut';
+import { card, cross, ellipse, merge, place, slab, type Point } from '../../apps/web/src/paper/cut';
 import { PALETTE } from '../../apps/web/src/paper/palette';
-import {
-  boat,
-  boatWithSail,
-  dolphin,
-  explorer,
-  fruitTree,
-  pine,
-  ribbon,
-  tree,
-} from '../../apps/web/src/paper/pieces';
+import { boat, dolphin, explorer, ribbon, tree } from '../../apps/web/src/paper/pieces';
 import { createRng } from '../../apps/web/src/paper/random';
-import { volcano } from '../../apps/web/src/paper/spectacle';
+import { smokePuff, volcano } from '../../apps/web/src/paper/spectacle';
 
 export interface Variant {
   readonly name: string;
@@ -75,6 +66,34 @@ function explorerHat(): THREE.BufferGeometry {
 }
 
 // ───── 樹 ─────
+function pine(): THREE.BufferGeometry {
+  const trunk = cross(poly([-0.05, 0], [0.05, 0], [0.04, 0.3], [-0.04, 0.3]), PALETTE.trunk);
+  const layers = [
+    { y: 0.2, w: 0.42, h: 0.42, c: PALETTE.leafDark },
+    { y: 0.42, w: 0.33, h: 0.4, c: PALETTE.leaf },
+    { y: 0.64, w: 0.23, h: 0.36, c: PALETTE.leafDark },
+  ].map(({ y, w, h, c }, i) =>
+    cross(
+      poly([-w, y], [w, y], [w * 0.55, y + h * 0.35], [0, y + h], [-w * 0.55, y + h * 0.35]),
+      c,
+      0.035 + i * 0.01,
+    ),
+  );
+  return merge([trunk, ...layers]);
+}
+
+function fruitTree(): THREE.BufferGeometry {
+  const base = tree(1.0, rng());
+  const fruit = [
+    [-0.16, 0.62],
+    [0.12, 0.7],
+    [0.02, 0.5],
+    [0.2, 0.58],
+  ].map(([x, y]) => cross(ellipse(x!, y!, 0.035, 0.035, 7), PALETTE.flame, 0.06));
+  const roots = cross(poly([-0.1, 0], [0.1, 0], [0.04, 0.08], [-0.04, 0.08]), PALETTE.trunk, 0.1);
+  return merge([base, ...fruit, roots]);
+}
+
 // ───── 船 ─────
 function boatProw(): THREE.BufferGeometry {
   const stem = card(poly([0, 0], [0.16, 0.34], [0.2, 0.34], [0.12, 0]), PALETTE.woodDark, 0.07);
@@ -117,6 +136,28 @@ function boatProw(): THREE.BufferGeometry {
   ]);
 }
 
+function boatSail(): THREE.BufferGeometry {
+  const mast = card(
+    poly([-0.015, 0], [0.015, 0], [0.015, 0.95], [-0.015, 0.95]),
+    PALETTE.woodDark,
+    0.04,
+  );
+  const sail = card(poly([0, 0.25], [0.5, 0.3], [0, 0.9]), PALETTE.cream, 0.025);
+  const stripe = card(
+    poly([0.02, 0.4], [0.3, 0.42], [0.2, 0.55], [0.02, 0.55]),
+    PALETTE.flame,
+    0.03,
+  );
+  const flag = card(poly([0, 0.95], [0.18, 0.9], [0, 0.85]), PALETTE.lava, 0.02);
+  return merge([
+    boat(),
+    place(mast, 0.05, 0.1, 0),
+    place(sail, 0.07, 0.1, 0.0),
+    place(stripe, 0.07, 0.1, 0.02),
+    place(flag, 0.05, 0.1, 0),
+  ]);
+}
+
 // ───── 海豚 ─────
 function dolphinLayered(): THREE.BufferGeometry {
   const dorsal2 = card(
@@ -142,6 +183,25 @@ function dolphinChubby(): THREE.BufferGeometry {
 }
 
 // ───── 火山 ─────
+function volcanoSmoke(): THREE.BufferGeometry {
+  const puffs = [0, 1, 2].map((i) =>
+    smokePuff(i % 2 ? PALETTE.smokeLight : PALETTE.smoke)
+      .scale(0.5 + i * 0.25, 0.5 + i * 0.25, 0.5 + i * 0.25)
+      .translate(i * 0.12, 2.3 + i * 0.55, -i * 0.05),
+  );
+  const rim = Array.from({ length: 7 }, (_, i) => {
+    const a = (i / 7) * Math.PI * 2;
+    return place(
+      card(poly([-0.09, 0], [0.09, 0], [0.04, 0.17], [-0.04, 0.17]), PALETTE.volcanoRock, 0.08),
+      Math.cos(a) * 0.5,
+      2.05,
+      Math.sin(a) * 0.46,
+      -a + Math.PI / 2,
+    );
+  });
+  return merge([volcano(), ...rim, ...puffs]);
+}
+
 function volcanoSteep(): THREE.BufferGeometry {
   const cone = volcano();
   scaled(cone, 0.82, 1.3, 0.82);
@@ -170,13 +230,13 @@ export const FIGURES: Record<string, readonly Variant[]> = {
   ],
   tree: [
     { name: 'A 現況', build: () => tree(1.0, rng()) },
-    { name: 'B 三層杉樹', build: () => pine(1) },
-    { name: 'C 圓冠・果子', build: () => fruitTree(1, rng()) },
+    { name: 'B 三層杉樹', build: pine },
+    { name: 'C 圓冠・果子', build: fruitTree },
   ],
   boat: [
     { name: 'A 現況', build: () => boat() },
     { name: 'B 船首尾翹起・奶油滾邊・雙槳', build: boatProw },
-    { name: 'C 桅杆與帆', build: boatWithSail },
+    { name: 'C 桅杆與帆', build: boatSail },
   ],
   dolphin: [
     { name: 'A 現況', build: () => dolphin() },
@@ -185,7 +245,7 @@ export const FIGURES: Record<string, readonly Variant[]> = {
   ],
   volcano: [
     { name: 'A 現況', build: () => volcano() },
-    { name: 'B 火山口鋸齒（已採用，煙在噴發演出裡）', build: volcano },
+    { name: 'B 火山口鋸齒・煙', build: volcanoSmoke },
     { name: 'C 更陡・岩漿河', build: volcanoSteep },
   ],
 };

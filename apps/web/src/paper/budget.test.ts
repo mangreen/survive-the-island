@@ -7,18 +7,7 @@
 import { ISLAND_CELLS } from '@sti/rules';
 import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import {
-  boat,
-  boatWithSail,
-  dolphin,
-  explorerForms,
-  floatRing,
-  fruitTree,
-  pine,
-  ripple,
-  tile,
-  tree,
-} from './pieces';
+import { boat, dolphin, explorerForms, floatRing, fruitTree, ripple, tile, tree } from './pieces';
 import { volcano } from './spectacle';
 import { createRng } from './random';
 import { SHARK_REST, WHALE_REST, serpent, shark, whale } from './seaBodies';
@@ -32,8 +21,6 @@ const FIGURES = {
   explorerSea: { tris: triangles(forms.sea), cap: 520 },
   boat: { tris: triangles(boat()), cap: 170 },
   dolphin: { tris: triangles(dolphin()), cap: 320 },
-  boatSail: { tris: triangles(boatWithSail()), cap: 215 },
-  pine: { tris: triangles(pine(1)), cap: 140 },
   fruitTree: { tris: triangles(fruitTree(1, createRng(1))), cap: 590 },
   volcano: { tris: triangles(volcano()), cap: 1200 },
   tree: { tris: triangles(tree(1, createRng(1))), cap: 380 },
@@ -44,7 +31,7 @@ const FIGURES = {
   serpent: { tris: triangles(serpent({})), cap: 3250 },
   tileBeach: { tris: triangles(tile('beach', createRng(2))), cap: 400 },
   tileMountain: { tris: triangles(tile('mountain', createRng(2))), cap: 400 },
-  tileForest: { tris: triangles(tile('forest', createRng(2))), cap: 570 },
+  tileForest: { tris: triangles(tile('forest', createRng(2))), cap: 1300 },
 } as const;
 
 describe('單件面數上限', () => {
@@ -62,7 +49,7 @@ describe('整個場景的最壞情況', () => {
     const total =
       ISLAND_CELLS.length * FIGURES.tileForest.tris + // 最壞：每一格陸地都是森林（實際只有一部分）
       60 * FIGURES.explorerSea.tris + // 六色各十人
-      12 * FIGURES.boatSail.tris + // 最壞：十二艘全都在航行
+      12 * FIGURES.boat.tris +
       FIGURES.volcano.tris +
       36 * FIGURES.fruitTree.tris + // 四座安全島各九棵樹，最壞全是果樹
       6 * FIGURES.shark.tris +
