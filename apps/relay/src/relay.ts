@@ -33,7 +33,12 @@ export interface RelayOptions {
    */
   readonly games?: Readonly<Record<string, GameLimits>>;
   /** 每個 IP 的限制（防止一個來源佔滿中繼）；之後的來源 IP 看 `trustProxy` */
-  readonly perIp?: { readonly maxConnections: number; readonly roomsPerMinute: number };
+  readonly perIp?: {
+    readonly maxConnections: number;
+    readonly roomsPerMinute: number;
+    /** 每個 IP 每分鐘加入房間的嘗試次數（含失敗的，防止拿房號亂試）；預設 30 */
+    readonly joinsPerMinute?: number;
+  };
   /**
    * 前面有幾層你信任的反向代理（Render、Railway 都是 1）。0 = 直接用連線的 IP。
    * 設錯會出事：設太小，所有人看起來都是代理的 IP，一個人被限制全部人都被限制；
@@ -43,10 +48,25 @@ export interface RelayOptions {
   /** 每條連線的位元組流量上限（客人；房主乘以客人數上限）。要大於單則訊息上限 */
   readonly bytes?: { readonly burst: number; readonly perSecond: number };
   /**
-   * 全域流量預算：最近一小時內轉發的位元組總量上限。用完就不收新房間與新客人，
-   * 還在送訊息的房間會被關閉（原因 `busy`）。目的是不要把免費主機的流量額度燒光而被整個停掉
+   * 全域流量預算：最近一小時內轉發的位元組總量上限（以未壓縮計；連回覆與通知也算）。
+   * 用到 80% 就不收新房間與新客人（`busy`）；用到 90% 先關用量最大的房間；到頂時關碰到上限的房間（原因 `busy`）。
+   * 目的是不要把免費主機的流量額度燒光而被整個停掉
    */
   readonly budgetBytesPerHour?: number;
+  /**
+   * 全域每日預算：最近 24 小時轉發的位元組總量（以未壓縮計；實際送出的流量因壓縮會小很多，
+   * 所以這是偏保守的估計）。預設 512 MiB。規則與每小時預算相同
+   */
+  readonly budgetBytesPerDay?: number;
+  /** 單一房間每小時的位元組上限（預設 48 MiB）；超過的房間被關閉（`busy`），不影響別的房間 */
+  readonly budgetBytesPerRoomHour?: number;
+  /** 單一 IP 每小時送出的位元組上限（預設 96 MiB）；超過就斷開那個 IP 的連線，不影響別人 */
+  readonly budgetBytesPerIpHour?: number;
+  /**
+   * WebSocket 壓縮（permessage-deflate）：超過 1 KiB 的訊息壓縮後再送，遊戲的 JSON 約可縮到兩成。
+   * 預設開啟；預算仍以未壓縮的大小計算。設 `false` 關閉（例如代理出問題時）
+   */
+  readonly compress?: boolean;
   /**
    * 只給測試環境：允許非本機的 `http://` 來源（例如用區網的手機連開發機）。預設關閉，
    * 正式環境不要開——http 上的連線內容（房號、憑證）沒有加密。萬用字元等其他檢查不變。
@@ -110,6 +130,8 @@ export interface Relay {
     readonly connections: number;
     /** 最近一小時已轉發的位元組 */
     readonly bytesLastHour: number;
+    /** 最近 24 小時已轉發的位元組 */
+    readonly bytesLastDay: number;
   };
   close(): Promise<void>;
 }
@@ -121,9 +143,13 @@ const DEFAULTS = {
   rate: { burst: 60, perSecond: 30 },
   // 暫訂：單則上限 256 KB，burst 要比它大；每秒 128 KB 對 JSON 的遊戲訊息很寬鬆
   bytes: { burst: 512 * 1024, perSecond: 128 * 1024 },
-  perIp: { maxConnections: 20, roomsPerMinute: 10 },
-  // 暫訂：每小時 200 MB（約每月 144 GB 的上限）。依主機的流量額度調整
+  perIp: { maxConnections: 20, roomsPerMinute: 10, joinsPerMinute: 30 },
+  // 暫訂：每小時 200 MB、每日 512 MB（以未壓縮計；開壓縮後實際流量約兩成）。依主機的流量額度調整
   budgetBytesPerHour: 200 * 1024 * 1024,
+  budgetBytesPerDay: 512 * 1024 * 1024,
+  // 暫訂：實測六人一整局約 8 MB（未壓縮），所以一間房一小時 48 MB、一個 IP 96 MB 有很大餘裕
+  budgetBytesPerRoomHour: 48 * 1024 * 1024,
+  budgetBytesPerIpHour: 96 * 1024 * 1024,
   roomCodeLength: 5,
   idleRoomMs: 30 * 60 * 1000,
   // 暫訂：重整頁面或瀏覽器重開通常幾十秒內回得來
@@ -180,45 +206,72 @@ class TokenBucket {
   }
 }
 
-/** 最近一小時的流量：每分鐘一格，共 60 格 */
-class HourlyBudget {
+/** 一個時間窗內的流量：分成固定長度的格子（預設每分鐘一格、共 60 格＝一小時） */
+class RollingBudget {
   private readonly limit: number;
   private readonly now: () => number;
-  private readonly minutes = new Map<number, number>();
-  constructor(limit: number, now: () => number) {
+  private readonly bucketMs: number;
+  private readonly buckets: number;
+  private readonly slots = new Map<number, number>();
+  constructor(limit: number, now: () => number, bucketMs = 60_000, buckets = 60) {
     this.limit = limit;
     this.now = now;
+    this.bucketMs = bucketMs;
+    this.buckets = buckets;
   }
-  private minute(): number {
-    return Math.floor(this.now() / 60_000);
+  private slot(): number {
+    return Math.floor(this.now() / this.bucketMs);
   }
   used(): number {
-    const current = this.minute();
+    const current = this.slot();
     let total = 0;
-    for (const [minute, bytes] of this.minutes) {
-      if (minute <= current - 60) this.minutes.delete(minute);
+    for (const [slot, bytes] of this.slots) {
+      if (slot <= current - this.buckets) this.slots.delete(slot);
       else total += bytes;
     }
     return total;
   }
-  /** 有訊息被擋下來過：用量掉到一半以下才恢復收新房間，避免一直在額度邊緣進進出出 */
-  private blocked = false;
-  /** 還有額度就記帳並回傳 true；沒有就回傳 false（不記帳）並進入「用完」狀態 */
+  /** 再用 `bytes` 還在上限內嗎（不記帳） */
+  fits(bytes: number): boolean {
+    return this.used() + bytes <= this.limit;
+  }
+  /** 用量佔上限的比例（0～1 以上） */
+  fraction(): number {
+    return this.used() / this.limit;
+  }
+  /** 一定記帳（不能拒絕的回覆與通知也要算進流量） */
+  charge(bytes: number): void {
+    const slot = this.slot();
+    this.slots.set(slot, (this.slots.get(slot) ?? 0) + bytes);
+  }
+  /** 還在上限內就記帳並回傳 true；沒有就回傳 false（不記帳） */
   spend(bytes: number): boolean {
-    if (this.used() + bytes > this.limit) {
-      this.blocked = true;
-      return false;
-    }
-    const minute = this.minute();
-    this.minutes.set(minute, (this.minutes.get(minute) ?? 0) + bytes);
+    if (!this.fits(bytes)) return false;
+    this.charge(bytes);
     return true;
   }
+  /** 用量已經到頂：連已在進行的房主接回都先擋 */
   exhausted(): boolean {
+    return this.used() >= this.limit;
+  }
+  private crowdedNow = false;
+  /**
+   * 用到八成以上就不收新房間與新客人；掉到六成以下才恢復，避免一直在邊緣進進出出。
+   * 這樣在額度真的用完（要關房）之前，已經先停止接新的流量
+   */
+  crowded(): boolean {
     const used = this.used();
-    if (this.blocked && used < this.limit / 2) this.blocked = false;
-    return this.blocked || used >= this.limit;
+    if (used >= this.limit * 0.8) this.crowdedNow = true;
+    else if (used < this.limit * 0.6) this.crowdedNow = false;
+    return this.crowdedNow;
   }
 }
+
+/** 每一則轉發或回覆除了內容以外的框架大小（socket.io 與 WebSocket 的標頭，粗估） */
+const FRAME_BYTES = 48;
+/** 一則回覆（ack）的大小：JSON 長度加框架 */
+const replySize = (reply: unknown): number =>
+  Buffer.byteLength(JSON.stringify(reply) ?? '') + FRAME_BYTES;
 
 /** 一個 IP 一分鐘內能開幾間房：保留最近一分鐘的時間點 */
 class RecentEvents {
@@ -277,6 +330,8 @@ interface Room {
   nextPeer: number;
   /** 最後一次有訊息的時間（用 now()） */
   lastActive: number;
+  /** 這間房最近一小時轉發的位元組（超過每房上限就關房；全域吃緊時用來挑最大的關） */
+  readonly spent: RollingBudget;
 }
 
 type Ack = (reply: unknown) => void;
@@ -317,7 +372,35 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const globalEscrowKeepMs = options.escrowKeepMs ?? DEFAULTS.escrowKeepMs;
   const idleSweepMs =
     options.idleSweepMs ?? Math.min(60_000, Math.max(10, idleRoomMs / 2), hostResumeMs / 2);
-  const budget = new HourlyBudget(options.budgetBytesPerHour ?? DEFAULTS.budgetBytesPerHour, now);
+  const budget = new RollingBudget(options.budgetBytesPerHour ?? DEFAULTS.budgetBytesPerHour, now);
+  const dailyBudget = new RollingBudget(
+    options.budgetBytesPerDay ?? DEFAULTS.budgetBytesPerDay,
+    now,
+    10 * 60_000,
+    144,
+  );
+  const roomHourLimit = options.budgetBytesPerRoomHour ?? DEFAULTS.budgetBytesPerRoomHour;
+  const ipHourLimit = options.budgetBytesPerIpHour ?? DEFAULTS.budgetBytesPerIpHour;
+  const joinsPerMinute = perIp.joinsPerMinute ?? DEFAULTS.perIp.joinsPerMinute;
+  const compress = options.compress ?? true;
+  const ipBudgets = new Map<string, RollingBudget>();
+  const ipBudget = (ip: string): RollingBudget => {
+    let entry = ipBudgets.get(ip);
+    if (!entry) {
+      entry = new RollingBudget(ipHourLimit, now);
+      ipBudgets.set(ip, entry);
+    }
+    return entry;
+  };
+  /** 全域（小時與每日）都還容得下 `bytes` */
+  const globalFits = (bytes: number) => budget.fits(bytes) && dailyBudget.fits(bytes);
+  /** 全域吃緊：用到八成以上就不收新房間與新客人 */
+  const globalCrowded = () => budget.crowded() || dailyBudget.crowded();
+  const globalExhausted = () => budget.exhausted() || dailyBudget.exhausted();
+  const chargeGlobal = (bytes: number) => {
+    budget.charge(bytes);
+    dailyBudget.charge(bytes);
+  };
 
   const resolve = (limits: GameLimits | undefined, origins: readonly string[]): Game => ({
     origins: new Set(origins),
@@ -349,6 +432,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
   const connectionsByIp = new Map<string, number>();
   const createdByIp = new RecentEvents();
   const resumedByIp = new RecentEvents();
+  const joinedByIp = new RecentEvents();
   let connections = 0;
 
   const http = createServer((req, res) => {
@@ -356,7 +440,17 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       res.writeHead(200, { 'content-type': 'application/json' });
       // escrow：有沒有任何遊戲開了房主換人（部署後用來確認 ESCROW=1 真的生效；不含任何秘密）
       const escrow = strict ? [...games.values()].some((g) => g.escrow) : open.escrow;
-      res.end(JSON.stringify({ ok: true, rooms: rooms.size, escrow }));
+      // 最近一小時與一天的流量（以未壓縮計）：部署後用來看實際用量，不含任何秘密
+      res.end(
+        JSON.stringify({
+          ok: true,
+          rooms: rooms.size,
+          escrow,
+          bytesLastHour: budget.used(),
+          bytesLastDay: dailyBudget.used(),
+          compress,
+        }),
+      );
     } else {
       res.writeHead(404).end();
     }
@@ -365,6 +459,16 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     // 引擎層的硬上限用最大的那個；每款遊戲自己的上限在收到訊息時再檢查
     maxHttpBufferSize: Math.max(globalBytes, ...[...games.values()].map((g) => g.maxMessageBytes)),
     serveClient: false,
+    // 明確指定壓縮（引擎預設是關的）：超過 1 KiB 才壓；兩邊都不保留壓縮的上下文，
+    // 每條連線的記憶體小（免費主機只有 512 MB），遊戲訊息很大時單則壓縮的效果仍然很好
+    perMessageDeflate: compress
+      ? {
+          threshold: 1024,
+          serverNoContextTakeover: true,
+          clientNoContextTakeover: true,
+          zlibDeflateOptions: { level: 3 },
+        }
+      : false,
     cors: { origin: [...allOrigins] },
     // 瀏覽器的 WebSocket 不受 CORS 限制：有帶 Origin 但不在清單內的一律拒絕
     allowRequest: (req, callback) => {
@@ -411,6 +515,24 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     return count;
   };
 
+  /** 全域用到這個比例時，先關用量最大的房間（每次爬升一次）；掉到 `SHED_RESET` 以下才再度啟動 */
+  const SHED_AT = 0.9;
+  const SHED_RESET = 0.6;
+  let shedArmed = true;
+  /** 最近一小時轉發最多的房間 */
+  const heaviestRoom = (): Room | undefined => {
+    let top: Room | undefined;
+    let topBytes = -1;
+    for (const room of rooms.values()) {
+      const used = room.spent.used();
+      if (used > topBytes) {
+        top = room;
+        topBytes = used;
+      }
+    }
+    return top;
+  };
+
   io.on('connection', (socket) => {
     const ip = clientIp(
       socket.handshake.headers['x-forwarded-for'],
@@ -424,6 +546,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     connections++;
     const refused = connectionsNow > perIp.maxConnections;
 
+    const mine = ipBudget(ip);
     let bucket = new TokenBucket(globalRate.burst, globalRate.perSecond, now);
     let bytes = new TokenBucket(byteRate.burst, byteRate.perSecond, now);
     let violations = 0;
@@ -438,32 +561,70 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       const entry = roomOf.get(socket);
       return entry?.role === role ? entry : null;
     };
-    /** 這一則的大小與流量：太大、超過這條連線的位元組額度、或全域預算用完都不轉發 */
+    /**
+     * 這一則的大小與流量：太大、超過這條連線的位元組額度，都不轉發。
+     * 預算由小到大檢查：這個 IP → 這間房 → 全域（小時與每日）。
+     * 全域用到九成時，先關用量最大的那間房（每次爬升只關一間），讓其他房間有餘裕玩完；
+     * 真的到頂時才關碰到上限的那間。
+     */
     const forward = (entry: Role, body: unknown): boolean => {
       const size = Buffer.byteLength(JSON.stringify(body) ?? '');
       const game = gameFor(entry.room.game);
       if (game && size > game.maxMessageBytes) return violated();
       if (!bytes.take(size)) return violated();
-      if (!budget.spend(size)) {
+      const cost = size + FRAME_BYTES;
+      if (!mine.spend(cost)) {
+        socket.disconnect(true);
+        return false;
+      }
+      if (!entry.room.spent.spend(cost)) {
         closeRoom(entry.room, 'busy');
         return false;
       }
+      const load = Math.max(budget.fraction(), dailyBudget.fraction());
+      if (load < SHED_RESET) shedArmed = true;
+      else if (load >= SHED_AT && shedArmed) {
+        shedArmed = false;
+        const top = heaviestRoom();
+        if (top) closeRoom(top, 'busy');
+        if (top === entry.room) return false;
+      }
+      if (!globalFits(cost)) {
+        closeRoom(entry.room, 'busy');
+        return false;
+      }
+      chargeGlobal(cost);
       entry.room.lastActive = now();
       return true;
+    };
+    /** 回覆（ack）也算流量：被拒絕的請求不能是免費的 */
+    const ackOf = (value: unknown): Ack => {
+      const send = asAck(value);
+      return (reply) => {
+        const cost = replySize(reply);
+        chargeGlobal(cost);
+        mine.charge(cost);
+        send(reply);
+      };
+    };
+    /** 通知（peer-open、peer-close）也算流量 */
+    const notified = () => {
+      chargeGlobal(FRAME_BYTES + 16);
+      mine.charge(FRAME_BYTES + 16);
     };
     /** 這個來源能不能用這款遊戲（沒帶 Origin 的非瀏覽器程式不檢查，見 `origins` 的說明） */
     const originOk = (game: Game) => origin === undefined || game.origins.has(origin);
 
     socket.on('host:create', (raw: unknown, ack: unknown) => {
       if (!allowed()) return;
-      const reply = asAck(ack);
+      const reply = ackOf(ack);
       const input = hostCreate.safeParse(raw);
       if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
       const id = input.data.game;
       const game = gameFor(id);
       if (!game) return reply({ ok: false, reason: 'unknown-game' });
       if (!originOk(game)) return reply({ ok: false, reason: 'forbidden' });
-      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      if (globalCrowded()) return reply({ ok: false, reason: 'busy' });
       if (rooms.size >= maxRooms || roomsOfGame(id) >= game.maxRooms)
         return reply({ ok: false, reason: 'too-many-rooms' });
       if (!createdByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute))
@@ -481,6 +642,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
         guests: new Map(),
         nextPeer: 1,
         lastActive: now(),
+        spent: new RollingBudget(roomHourLimit, now),
       };
       rooms.set(code, room);
       becomeHost(room, game);
@@ -509,14 +671,14 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     // 客人一律斷線重連（房主端的客人身分是新的連線，接回座位靠遊戲層的座位憑證，不靠中繼的編號）
     socket.on('host:resume', (raw: unknown, ack: unknown) => {
       if (!allowed()) return;
-      const reply = asAck(ack);
+      const reply = ackOf(ack);
       const input = hostResume.safeParse(raw);
       if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
       const room = rooms.get(input.data.code.toUpperCase());
       if (!room?.hostKeyHash) return reply({ ok: false, reason: 'no-room' });
       const game = gameFor(room.game);
       if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
-      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      if (globalExhausted()) return reply({ ok: false, reason: 'busy' });
       // 猜金鑰沒有意義（128 位元），這裡限的是濫用：同一個 IP 一分鐘內的嘗試次數
       if (!resumedByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute * 3))
         return reply({ ok: false, reason: 'rate-limited' });
@@ -536,7 +698,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     // 房主把備份鑰匙託管在中繼的記憶體（ADR-0005）。只有開了 escrow 的遊戲、帶了房主金鑰的房間可以
     socket.on('host:escrow', (raw: unknown, ack: unknown) => {
       if (!allowed()) return;
-      const reply = asAck(ack);
+      const reply = ackOf(ack);
       const host = as('host');
       const input = hostEscrow.safeParse(raw);
       if (!host || !input.success || !host.room.hostKeyHash)
@@ -553,7 +715,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     // 房主不見夠久之後，持有接手憑證的客人領走鑰匙、接手這間房；先到先得（單執行緒，第一個成功後房主就不是 null）
     socket.on('host:claim', (raw: unknown, ack: unknown) => {
       if (!allowed()) return;
-      const reply = asAck(ack);
+      const reply = ackOf(ack);
       const input = hostClaim.safeParse(raw);
       if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
       const room = rooms.get(input.data.code.toUpperCase());
@@ -561,7 +723,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       const game = gameFor(room.game);
       if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
       if (!game.escrow) return reply({ ok: false, reason: 'unsupported' });
-      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      if (globalExhausted()) return reply({ ok: false, reason: 'busy' });
       if (!resumedByIp.tryRecord(ip, now(), 60_000, perIp.roomsPerMinute * 3))
         return reply({ ok: false, reason: 'rate-limited' });
       if (room.host !== null)
@@ -593,14 +755,17 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
 
     socket.on('guest:join', (raw: unknown, ack: unknown) => {
       if (!allowed()) return;
-      const reply = asAck(ack);
+      const reply = ackOf(ack);
       const input = guestJoin.safeParse(raw);
       if (!input.success || roomOf.has(socket)) return reply({ ok: false, reason: 'bad-request' });
+      // 失敗的嘗試也算（拿房號亂試）：先限流再查房間
+      if (!joinedByIp.tryRecord(ip, now(), 60_000, joinsPerMinute))
+        return reply({ ok: false, reason: 'rate-limited' });
       const room = rooms.get(input.data.code.toUpperCase());
       if (!room) return reply({ ok: false, reason: 'no-room' });
       const game = gameFor(room.game);
       if (!game || !originOk(game)) return reply({ ok: false, reason: 'forbidden' });
-      if (budget.exhausted()) return reply({ ok: false, reason: 'busy' });
+      if (globalCrowded()) return reply({ ok: false, reason: 'busy' });
       if (room.guests.size >= game.maxGuests) return reply({ ok: false, reason: 'room-full' });
       // 房主重整中（保留期間）：客人先等，稍後再試
       if (!room.host) return reply({ ok: false, reason: 'host-away' });
@@ -611,6 +776,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       bucket = new TokenBucket(game.rate.burst, game.rate.perSecond, now);
       // 先讓房主知道有人來了，再回覆客人：客人的第一則訊息一定排在後面
       room.host.emit('peer-open', { peer });
+      notified();
       reply({ ok: true, peer });
     });
 
@@ -654,7 +820,10 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       if (!entry) return;
       const { room } = entry;
       if (entry.role === 'guest') {
-        if (room.guests.delete(entry.peer)) room.host?.emit('peer-close', { peer: entry.peer });
+        if (room.guests.delete(entry.peer)) {
+          room.host?.emit('peer-close', { peer: entry.peer });
+          notified();
+        }
         return;
       }
       // 房主離開：通知並斷開所有客人；有房主金鑰的房間保留一小段時間等他接回，沒有的就關房
@@ -692,6 +861,10 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
     }
     createdByIp.sweep(t, 60_000);
     resumedByIp.sweep(t, 60_000);
+    joinedByIp.sweep(t, 60_000);
+    // 沒有連線、最近一小時也沒用量的 IP 不留記帳
+    for (const [ip, entry] of ipBudgets)
+      if (!connectionsByIp.has(ip) && entry.used() === 0) ipBudgets.delete(ip);
   }, idleSweepMs);
   sweeper.unref();
 
@@ -702,6 +875,7 @@ export async function startRelay(options: RelayOptions): Promise<Relay> {
       guests: [...rooms.values()].reduce((sum, room) => sum + room.guests.size, 0),
       connections,
       bytesLastHour: budget.used(),
+      bytesLastDay: dailyBudget.used(),
     }),
     close: () =>
       new Promise<void>((resolveClose) => {

@@ -49,10 +49,19 @@ export interface CheckedFields {
   readonly origins?: readonly string[] | undefined;
   /** 嚴格模式：只認列出的遊戲代號 */
   readonly games?: Readonly<Record<string, CheckedGame>> | undefined;
-  readonly perIp?: { readonly maxConnections: number; readonly roomsPerMinute: number } | undefined;
+  readonly perIp?:
+    | {
+        readonly maxConnections: number;
+        readonly roomsPerMinute: number;
+        readonly joinsPerMinute?: number | undefined;
+      }
+    | undefined;
   readonly trustProxy?: number | undefined;
   readonly bytes?: { readonly burst: number; readonly perSecond: number } | undefined;
   readonly budgetBytesPerHour?: number | undefined;
+  readonly budgetBytesPerDay?: number | undefined;
+  readonly budgetBytesPerRoomHour?: number | undefined;
+  readonly budgetBytesPerIpHour?: number | undefined;
   /** 只給測試環境：允許非本機的 http 來源。預設關閉 */
   readonly allowInsecureOrigins?: boolean | undefined;
   readonly host?: string | undefined;
@@ -130,9 +139,13 @@ export function checkRelayConfig(config: CheckedFields): string[] {
   if (config.perIp) {
     range('perIp.maxConnections', config.perIp.maxConnections, 1, 100_000);
     range('perIp.roomsPerMinute', config.perIp.roomsPerMinute, 1, 100_000);
+    range('perIp.joinsPerMinute', config.perIp.joinsPerMinute, 1, 100_000);
   }
   range('trustProxy', config.trustProxy, 0, 5);
   range('budgetBytesPerHour', config.budgetBytesPerHour, 1024 * 1024, 1024 ** 4);
+  range('budgetBytesPerDay', config.budgetBytesPerDay, 1024 * 1024, 1024 ** 4);
+  range('budgetBytesPerRoomHour', config.budgetBytesPerRoomHour, 1024 * 1024, 1024 ** 4);
+  range('budgetBytesPerIpHour', config.budgetBytesPerIpHour, 1024 * 1024, 1024 ** 4);
   if (config.host !== undefined && config.host.trim() === '') problems.push('host 不能是空字串');
   return problems;
 }
