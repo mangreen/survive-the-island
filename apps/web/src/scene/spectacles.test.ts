@@ -133,30 +133,72 @@ describe('鯨魚游動', () => {
 });
 
 describe('板塊單純沉下去', () => {
-  it('板塊和掉進海裡的人一起沉，演完收乾淨', () => {
+  const TIMES = { sink: 400, after: 200 };
+  const meshOf = (group: THREE.Group, index: number) => {
+    const meshes: THREE.Mesh[] = [];
+    group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) meshes.push(child as THREE.Mesh);
+    });
+    return meshes[index]!;
+  };
+
+  it('板塊和掉進海裡的人一起沉，演完收乾淨並通知結束', () => {
     const paper = new THREE.MeshBasicMaterial();
     const spectacles = createSpectacles(paper, paper);
     const tile: Ghost = { ...ghost('tile:0,0', 0), isTile: true };
-    spectacles.sink({ x: 0, z: 0 }, [tile, ghost('explorer:1', 0)], { sink: 400, after: 200 });
+    let ended = 0;
+    spectacles.sink({ x: 0, z: 0 }, [tile, ghost('explorer:1', 0)], [], TIMES, () => ended++);
     const at = (ms: number) => spectacles.update(100 + ms / 1000, true);
     spectacles.update(100, true);
     at(200);
     expect(spectacles.group.children.length).toBe(1);
-    const sunk = spectacles.group.children[0]!;
-    expect(sunk.children.length).toBeGreaterThan(0);
+    expect(ended).toBe(0);
     at(700);
     expect(spectacles.group.children.length).toBe(0);
+    expect(ended).toBe(1);
+  });
+
+  it('有游泳替身時：站在板塊上的人很早就收掉，游泳的人先浮出水面（板塊還沒沉完）', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    const tile: Ghost = { ...ghost('tile:0,0', 0), isTile: true };
+    spectacles.sink(
+      { x: 0, z: 0 },
+      [tile, ghost('explorer:1', 0)],
+      [ghost('explorer:1', 0)],
+      TIMES,
+      () => undefined,
+    );
+    spectacles.update(100, true);
+    const group = () => spectacles.group.children[0] as THREE.Group;
+    // 一開始游泳的人還沒出現（縮成 0），站著的人在
+    spectacles.update(100.01, true);
+    const scaleOf = (index: number) => meshOf(group(), index).matrix.elements[0]!;
+    const standing = (index: number) => Math.abs(scaleOf(index));
+    const before = [standing(1), standing(2)];
+    // 過了五成：站著的收了、游泳的在
+    spectacles.update(100.25, true);
+    const after = [standing(1), standing(2)];
+    expect(before[0]).toBeGreaterThan(0.5);
+    expect(before[1]).toBeLessThan(0.5);
+    expect(after[0]).toBeLessThan(0.01);
+    expect(after[1]).toBeGreaterThan(0.5);
   });
 
   it('動態關掉時直接跳到最後、不留殘影', () => {
     const paper = new THREE.MeshBasicMaterial();
     const spectacles = createSpectacles(paper, paper);
-    spectacles.sink({ x: 0, z: 0 }, [{ ...ghost('tile:0,0', 0), isTile: true }], {
-      sink: 400,
-      after: 200,
-    });
+    let ended = 0;
+    spectacles.sink(
+      { x: 0, z: 0 },
+      [{ ...ghost('tile:0,0', 0), isTile: true }],
+      [],
+      TIMES,
+      () => ended++,
+    );
     spectacles.update(100, false);
     spectacles.update(100.01, false);
     expect(spectacles.group.children.length).toBe(0);
+    expect(ended).toBe(1);
   });
 });

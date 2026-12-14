@@ -188,6 +188,29 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     moveGhost(ghost, { x, y: y - progress * TILE_DEPTH, z }, 0, wobble, progress >= 1 ? 0 : 1);
   }
 
+  /**
+   * 掉進海裡的人：板塊還在往下沉的時候，站在上面的人（陸地外形）就先收掉，
+   * 換成游泳的樣子從水下浮到水面，比生物先浮出來；沒有游泳替身時照舊跟著板塊沉
+   */
+  function surfaceSwimmers(
+    people: readonly ReturnType<typeof stand>[number][],
+    swimmers: readonly ReturnType<typeof stand>[number][],
+    elapsed: number,
+    sinkMs: number,
+  ) {
+    const bob = swimmers.length > 0;
+    for (const ghost of people) {
+      if (bob && elapsed >= sinkMs * 0.25) moveGhost(ghost, ghost.start, 0, 0, 0);
+      else sinkTile(ghost, easeInOut(elapsed / sinkMs), elapsed);
+    }
+    swimmers.forEach((ghost, i) => {
+      const up = easeInOut(span(elapsed, sinkMs * 0.2, sinkMs * 0.6));
+      const { x, y, z } = ghost.start;
+      const sway = Math.sin(elapsed / 260 + i) * 0.1 * up;
+      moveGhost(ghost, { x, y: y - 0.55 * (1 - up), z }, 0, sway, up > 0 ? 1 : 0);
+    });
+  }
+
   function whirlpoolAct(center: Center, ghosts: readonly Ghost[], times: WhirlpoolTimes): Act {
     const own = new THREE.Group();
     const sea = new THREE.Group();
@@ -708,10 +731,12 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
   function sinkAct(
     center: Center,
     ghosts: readonly Ghost[],
+    swimmerGhosts: readonly Ghost[],
     times: { sink: number; after: number },
   ): Act {
     const own = new THREE.Group();
     const { tiles, people } = cast(ghosts, own);
+    const swimmers = stand(swimmerGhosts, own);
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
@@ -722,7 +747,8 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       group: own,
       update(elapsed) {
         const down = easeInOut(elapsed / times.sink);
-        for (const ghost of [...tiles, ...people]) sinkTile(ghost, down, elapsed);
+        for (const ghost of tiles) sinkTile(ghost, down, elapsed);
+        surfaceSwimmers(people, swimmers, elapsed, times.sink);
         rippleAt(waves, span(elapsed, times.sink * 0.5, length), [0, 0.25], 0.4);
         return elapsed < length;
       },
@@ -734,10 +760,12 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     kind: 'shark' | 'whale',
     center: Center,
     ghosts: readonly Ghost[],
+    swimmerGhosts: readonly Ghost[],
     times: { sink: number; rise: number; after: number },
   ): Act {
     const own = new THREE.Group();
     const { hunter, tiles, people } = cast(ghosts, own);
+    const swimmers = stand(swimmerGhosts, own);
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
@@ -751,7 +779,8 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       group: own,
       update(elapsed) {
         const down = easeInOut(elapsed / times.sink);
-        for (const ghost of [...tiles, ...people]) sinkTile(ghost, down, elapsed);
+        for (const ghost of tiles) sinkTile(ghost, down, elapsed);
+        surfaceSwimmers(people, swimmers, elapsed, times.sink);
         const u = span(elapsed, times.sink * 0.6, times.sink + times.rise);
         if (hunter) {
           const { start } = hunter;
@@ -1075,17 +1104,28 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     ) {
       start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
     },
-    sink(center: Center, ghosts: readonly Ghost[], times: { sink: number; after: number }) {
-      start(sinkAct(center, ghosts, times), times.sink + times.after);
+    sink(
+      center: Center,
+      ghosts: readonly Ghost[],
+      swimmers: readonly Ghost[],
+      times: { sink: number; after: number },
+      onEnd: () => void,
+    ) {
+      start(sinkAct(center, ghosts, swimmers, times), times.sink + times.after, onEnd);
     },
     surface(
       kind: 'shark' | 'whale',
       center: Center,
       ghosts: readonly Ghost[],
+      swimmers: readonly Ghost[],
       times: { sink: number; rise: number; after: number },
       onEnd: () => void,
     ) {
-      start(surfaceAct(kind, center, ghosts, times), times.sink + times.rise + times.after, onEnd);
+      start(
+        surfaceAct(kind, center, ghosts, swimmers, times),
+        times.sink + times.rise + times.after,
+        onEnd,
+      );
     },
     travel(
       plans: readonly TravelPlan[],

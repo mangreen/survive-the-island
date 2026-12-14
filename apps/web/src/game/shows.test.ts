@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
 import {
   attackTimes,
@@ -405,5 +406,19 @@ describe('演出節奏', () => {
     );
     expect(whirl?.kind).toBe('whirlpool');
     expect(showFor([{ type: 'turnStarted', cause: 'turn', player: 0 }], view)).toBeNull();
+  });
+
+  it('電腦下一步一定等演出演完：沉板塊的步驟至少等下沉演出的全長（快慢都一樣）', () => {
+    const events: GameEvent[] = [
+      { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+      { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+      { type: 'tileKept', cause: 'sink', player: 1 },
+    ];
+    const playing = { ...view, phase: { kind: 'turn' } } as unknown as PlayerView;
+    for (const fast of [false, true]) {
+      const show = showFor(events, playing);
+      expect(show?.kind).toBe('sink');
+      expect(botDelay(events, playing, fast)).toBeGreaterThanOrEqual(showMillis(show, fast));
+    }
   });
 });
