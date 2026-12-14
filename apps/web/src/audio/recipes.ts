@@ -22,7 +22,9 @@ export type CueName =
   | 'whaleCall'
   | 'hiss'
   | 'ping'
-  | 'chime';
+  | 'chime'
+  | 'fanfare'
+  | 'lose';
 
 /** 振盪器：頻率從 from 滑到 to */
 export interface Tone {
@@ -123,4 +125,17 @@ export const RECIPES: Readonly<Record<CueName, readonly Voice[]>> = {
     tone('triangle', 784, 784, 300, 520, 0.3),
     tone('triangle', 1046, 1046, 460, 900, 0.28),
   ],
+  // 獲勝：往上的琶音，最後疊成一個和弦
+  fanfare: [
+    tone('triangle', 392, 392, 0, 320, 0.26),
+    tone('triangle', 523, 523, 170, 320, 0.26),
+    tone('triangle', 659, 659, 340, 320, 0.26),
+    tone('triangle', 784, 784, 510, 360, 0.26),
+    tone('triangle', 523, 523, 720, 1100, 0.2),
+    tone('triangle', 659, 659, 720, 1100, 0.2),
+    tone('triangle', 784, 784, 720, 1100, 0.2),
+    tone('sine', 1046, 1046, 720, 1100, 0.12),
+  ],
+  // 沒贏：兩個往下的低音，不刺耳
+  lose: [tone('triangle', 330, 294, 0, 520, 0.26), tone('triangle', 247, 196, 360, 900, 0.26)],
 };

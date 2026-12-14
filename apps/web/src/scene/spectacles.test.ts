@@ -131,3 +131,32 @@ describe('鯨魚游動', () => {
     expect(Math.min(...pitches)).toBeLessThan(-0.03);
   });
 });
+
+describe('板塊單純沉下去', () => {
+  it('板塊和掉進海裡的人一起沉，演完收乾淨', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    const tile: Ghost = { ...ghost('tile:0,0', 0), isTile: true };
+    spectacles.sink({ x: 0, z: 0 }, [tile, ghost('explorer:1', 0)], { sink: 400, after: 200 });
+    const at = (ms: number) => spectacles.update(100 + ms / 1000, true);
+    spectacles.update(100, true);
+    at(200);
+    expect(spectacles.group.children.length).toBe(1);
+    const sunk = spectacles.group.children[0]!;
+    expect(sunk.children.length).toBeGreaterThan(0);
+    at(700);
+    expect(spectacles.group.children.length).toBe(0);
+  });
+
+  it('動態關掉時直接跳到最後、不留殘影', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    spectacles.sink({ x: 0, z: 0 }, [{ ...ghost('tile:0,0', 0), isTile: true }], {
+      sink: 400,
+      after: 200,
+    });
+    spectacles.update(100, false);
+    spectacles.update(100.01, false);
+    expect(spectacles.group.children.length).toBe(0);
+  });
+});

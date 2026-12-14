@@ -3,6 +3,7 @@ import {
   attackTimes,
   dieTimes,
   repelTimes,
+  sinkTimes,
   surfaceTimes,
   tripTimes,
   volcanoTimes,
@@ -97,6 +98,13 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
       return [
         { cue: 'ping', at: strike * 0.35 },
         { cue: 'splash', at: strike * 0.7 },
+      ];
+    }
+    case 'sink': {
+      const { sink } = sinkTimes(fast);
+      return [
+        { cue: 'sink', at: 0 },
+        { cue: 'splash', at: sink * 0.8 },
       ];
     }
     case 'surface': {

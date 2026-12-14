@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, PlayerView } from '@sti/rules';
-import { attackTimes, holdMillis, showFor, showMillis, surfaceTimes, tripTimes } from './shows';
+import {
+  attackTimes,
+  holdMillis,
+  showFor,
+  showMillis,
+  sinkTimes,
+  surfaceTimes,
+  tripTimes,
+} from './shows';
 
 const view = {
   explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'sea', cell: '2,0' } }],
@@ -227,8 +235,8 @@ describe('翻開板塊的大場面', () => {
     expect(holdMillis(show, false)).toBe(showMillis(show, false));
   });
 
-  it('其他板塊沒有大場面；骰子停下就能操作', () => {
-    expect(showFor([sunk, reveal('whale')], view)).toBeNull();
+  it('其他板塊只有單純下沉；骰子停下就能操作', () => {
+    expect(showFor([sunk, reveal('whale')], view)?.kind).toBe('sink');
     const die = showFor([rolled('shark')], view);
     expect(holdMillis(die, false)).toBe(1200);
     expect(showMillis(die, false)).toBeGreaterThan(1200);
@@ -371,5 +379,31 @@ describe('演出節奏', () => {
     ).leg;
     expect(shark / cruise('serpent').leg).toBeCloseTo(0.94, 5);
     expect(cruise('serpent').leg / cruise('whale').leg).toBeCloseTo(0.94, 5);
+  });
+
+  it('板塊單純沉下去（收進手裡）：有下沉演出，掉進海裡的人一起記下', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+        { type: 'tileKept', cause: 'sink', player: 1 },
+      ],
+      view,
+    );
+    expect(show).toEqual({ kind: 'sink', player: 1, cell: '2,2', caught: ['explorer:3'] });
+    expect(showMillis(show, false)).toBe(sinkTimes(false).sink + sinkTimes(false).after);
+    expect(sinkTimes(true).sink).toBeLessThan(sinkTimes(false).sink);
+  });
+
+  it('沉下去又有大場面時，大場面優先；沒有板塊下沉就沒有下沉演出', () => {
+    const whirl = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'whirlpool' },
+      ],
+      view,
+    );
+    expect(whirl?.kind).toBe('whirlpool');
+    expect(showFor([{ type: 'turnStarted', cause: 'turn', player: 0 }], view)).toBeNull();
   });
 });

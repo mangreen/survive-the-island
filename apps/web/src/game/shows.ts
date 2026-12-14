@@ -31,6 +31,13 @@ export interface Trip {
 
 export type Show =
   | {
+      /** 板塊沉了、沒有翻出大場面（例如收進手裡）：沉下去，上面的人掉進海裡 */
+      readonly kind: 'sink';
+      readonly player: PlayerId;
+      readonly cell: CellKey;
+      readonly caught: readonly string[];
+    }
+  | {
       /** 平常的移動：人走、船航行、生物潛行（沒有攻擊、沒有特殊板塊） */
       readonly kind: 'travel';
       readonly trips: readonly Trip[];
@@ -118,6 +125,16 @@ function revealShow(events: readonly GameEvent[]): Show | null {
     return e.type === 'creatureRemoved' ? [`creature:${e.creature}:${e.id}`] : [];
   });
   return { kind: 'whirlpool', player, cell, swallowed };
+}
+
+/** 板塊單純沉下去（沒有漩渦、火山、生物）：沉下去，上面的人掉進海裡 */
+function sinkShow(events: readonly GameEvent[]): Show | null {
+  const sunk = events.find((e) => e.type === 'tileSunk');
+  if (!sunk) return null;
+  const caught = events.flatMap((e) =>
+    e.type === 'explorerFellIn' && e.cause === 'sink' ? [`explorer:${e.explorerId}`] : [],
+  );
+  return { kind: 'sink', player: sunk.player, cell: sunk.cell, caught };
 }
 
 /** 翻出鯊魚或鯨魚：板塊沉下去，生物從原地冒出來 */
@@ -251,6 +268,8 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   if (reveal) return reveal;
   const clash = clashShow(events, view);
   if (clash) return clash;
+  const sink = sinkShow(events);
+  if (sink) return sink;
   for (const event of events) {
     if (event.type === 'dieRolled') {
       const { player, die } = event;
@@ -287,6 +306,8 @@ export const SHOW_TIMES = {
   attack: { approach: 900, strike: 1800, after: 600 },
   repel: { strike: 1500, after: 400 },
   surface: { sink: 700, rise: 1500, after: 500 },
+  /** 單純沉下去：短一點，每回合都會有 */
+  sink: { sink: 700, after: 500 },
   /** 生物：lead 潛下去、leg 每一格、tail 浮上來；船：每格 leg、tail 停穩；人：每一步跳或游 */
   travel: {
     creature: { lead: 550, leg: 380, tail: 650 },
@@ -336,6 +357,12 @@ export function repelTimes(fast: boolean) {
   const { strike, after } = SHOW_TIMES.repel;
   const rate = fast ? FAST_RATE : 1;
   return { strike: strike * rate, after: after * rate };
+}
+
+export function sinkTimes(fast: boolean) {
+  const { sink, after } = SHOW_TIMES.sink;
+  const rate = fast ? FAST_RATE : 1;
+  return { sink: sink * rate, after: after * rate };
 }
 
 export function surfaceTimes(fast: boolean, creature?: Creature) {
@@ -404,6 +431,8 @@ export function showMillis(show: Show | null, fast: boolean): number {
       return sum(repelTimes(fast));
     case 'surface':
       return sum(surfaceTimes(fast, show.creature));
+    case 'sink':
+      return sum(sinkTimes(fast));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }
