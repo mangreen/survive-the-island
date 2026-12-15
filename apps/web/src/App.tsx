@@ -208,6 +208,7 @@ function OnlineGameScreen({
         roster={roster}
         roomCode={game.code}
         link={link}
+        clock={<TurnClock guest={game.guest} roster={roster} />}
       />
       <PresenceNotice
         guest={game.guest}
@@ -216,7 +217,6 @@ function OnlineGameScreen({
         cause={cause}
         relayDown={relayDown}
       />
-      <TurnClock guest={game.guest} roster={roster} />
       <SuccessionNotice
         guest={game.guest}
         promoted={game.promoted === true}

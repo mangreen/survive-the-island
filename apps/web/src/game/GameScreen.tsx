@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import type { RenderStats } from '../scene/boardScene';
 import { colorsOf } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
@@ -159,6 +166,8 @@ interface Props {
   readonly roomCode?: string;
   /** 連線狀況（客人：路徑與來回時間；房主：各客人走直連或中繼） */
   readonly link?: LinkInfo | undefined;
+  /** 每步限時的倒數（連線房間）：放進操作面板最上面的狀態列，不浮在場景上蓋住提示 */
+  readonly clock?: ReactNode;
 }
 
 export function GameScreen({
@@ -169,6 +178,7 @@ export function GameScreen({
   roster = [],
   roomCode,
   link,
+  clock,
 }: Props) {
   const text = t.game;
   const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
@@ -457,7 +467,10 @@ export function GameScreen({
       <h1 role="status">
         {rolling ? text.status.roll(name(show.player)) : (banner ?? statusText(view, name))}
       </h1>
-      <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
+      <div className="status-sub">
+        <p>{text.tilesLeft(left('beach'), left('forest'), left('mountain'))}</p>
+        {clock}
+      </div>
       <PanelTabs tab={tab} waiting={tab !== 'act' && open} onChange={setTab} />
     </header>
   );
