@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { RenderStats } from '../scene/boardScene';
 import { colorsOf } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
@@ -53,6 +54,8 @@ import { sound } from '../audio';
 import { SettingsPanel } from './SettingsPanel';
 import { marks as shapeMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
+import { PerfReadout } from '../scene/PerfReadout';
+import { perf } from '../scene/perfReadout';
 
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
 const DOCK_HEIGHT = 60;
@@ -247,6 +250,10 @@ export function GameScreen({
     };
   }, [scene]);
   const qualityView = useQuality();
+  const reportStats = useCallback((stats: RenderStats) => {
+    quality.report(stats);
+    perf.report(stats);
+  }, []);
   useEffect(() => {
     scene?.onCellTap((cell) => tap.current(cell));
     return () => scene?.onCellTap(null);
@@ -466,7 +473,8 @@ export function GameScreen({
             </button>
           </p>
         )}
-        <Stage onScene={setScene} onStats={quality.report} onError={onError} />
+        <Stage onScene={setScene} onStats={reportStats} onError={onError} />
+        <PerfReadout />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
         {show?.kind === 'die' && (
           <DiceRoll
