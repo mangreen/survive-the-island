@@ -285,11 +285,14 @@ try {
     await guest.setViewportSize({ width: 844, height: 390 });
     await guest.waitForTimeout(500);
     await shot(guest, '4a3-direct-landscape');
-    const clockBox = await guest.locator('.turn-clock p').first().boundingBox();
+    const clockBox = await guest.locator('.turn-clock').first().boundingBox();
     const panelBox = await guest.locator('.game .actions').boundingBox();
     check(
-      clockBox !== null && panelBox !== null && clockBox.x + clockBox.width <= panelBox.x + 1,
-      '橫向時倒數不蓋住右側操作面板',
+      clockBox !== null &&
+        panelBox !== null &&
+        clockBox.x >= panelBox.x - 1 &&
+        clockBox.x + clockBox.width <= panelBox.x + panelBox.width + 1,
+      '橫向時倒數在操作面板的狀態列裡（不浮在場景上）',
     );
     await guest.setViewportSize({ width: 390, height: 844 });
     await guest.waitForTimeout(500);

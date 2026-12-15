@@ -1,0 +1,74 @@
+name: Deploy Pages
+
+# 只有「網頁會用到的檔案」在 main 有變更時才部署；中繼程式、文件、測試檔的變更不會觸發。
+# 手動觸發（workflow_dispatch）用在需要強制重新部署的時候。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - '.github/workflows/pages.yml'
+      - '!**/*.md'
+      - '!**/*.test.ts'
+      - '!**/*.test.tsx'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同時只跑一個；後面的等前面的做完，不取消正在推送的那個
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: build and push gh-pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 只有這個工作需要寫入權限（推 gh-pages 分支）
+    permissions:
+      contents: write
+    env:
+      # 正式中繼。網址不是機密；改中繼時改這裡並重新部署網頁
+      VITE_RELAY_URL: https://peerhost-relay.onrender.com
+      PAGES_BASE: /${{ github.event.repository.name }}/
+    steps:
+      # action 以 commit SHA 固定版本（與 ci.yml 相同）
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm --filter @sti/web exec vite build --outDir "$RUNNER_TEMP/dist" --emptyOutDir
+      - name: Push to gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          git clone --quiet --depth 1 --branch gh-pages "$remote" "$RUNNER_TEMP/ghp"
+          cd "$RUNNER_TEMP/ghp"
+          git rm -rq --ignore-unmatch .
+          cp -R "$RUNNER_TEMP/dist/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then
+            echo "沒有變更，不推送"
+            exit 0
+          fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit --quiet -m "deploy: ${SOURCE_SHA}"
+          git push --quiet origin HEAD:gh-pages
