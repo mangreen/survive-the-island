@@ -41,7 +41,7 @@ import { subjectTint } from './tint';
 import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from './labels';
 import type { Session } from './session';
 import {
-  SHOW_TIMES,
+  dolphinTimes,
   attackTimes,
   dieTimes,
   repelTimes,
@@ -281,7 +281,7 @@ export function GameScreen({
     sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
       const { explorer, color, path } = show;
-      scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
+      scene.rideDolphin({ explorer, color, path, times: dolphinTimes(showFast) });
     } else if (show.kind === 'whirlpool') {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
