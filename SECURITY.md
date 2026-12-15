@@ -5,8 +5,8 @@
 ## 回報漏洞
 
 請**不要**把可被利用的細節貼在公開 Issue。
-- 優先使用 GitHub 的 **Security → Report a vulnerability**（私下通報；需要擁有者在 repo 設定開啟 Private vulnerability reporting）。
-- 如果沒看到這個選項：開一個 Issue，只寫「有安全問題想私下回報」，不要附細節，擁有者會另外聯絡。
+- 使用 GitHub 的 **Security → Report a vulnerability**（私下通報；Private vulnerability reporting 已開啟）。
+- 如果看不到這個選項：開一個 Issue，只寫「有安全問題想私下回報」，不要附細節，擁有者會另外聯絡。
 
 專案沒有任何機密要保管（見下），所以最嚴重的後果是：中繼被打爆而暫時不能連線、或遊戲狀態被房間內的人看到／改動。
 

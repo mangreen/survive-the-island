@@ -2,13 +2,15 @@
 
 驗收條件（計畫表）：**朋友從不同網路完成一局。** 通過後，才把 `m7-release` 併入 `main`。
 
+> **結果（2026-12-15）**：Pages 的 Console 無 CSP 紅字；單人離線與多人連線通過；Wi‑Fi＋手機 5G 跨網路一局正常；倒數位置 OK；`m7-release` 已併入 `main`（PR #129）。第 4 節冷啟動體驗沒有做（可選）。
+
 M7 範圍：部署（HTTPS）、安全檢查、說明文件、runbook。設計與決定：[ADR-0010](../adr/0010-m7-release-plan.md)。
 
 ## 1. 部署前準備（你做）
 
 1. 確認 `main` 已包含 M6，Render 部署的是最新的 `main`。M7 沒有改中繼程式，**不需要重新部署 Render**；若你想確認，開 `https://peerhost-relay.onrender.com/healthz` 要看到 `"ok":true`、`"escrow":true`、`bytesLastHour`。
 2. 確認 GitHub Pages 網頁是最新版：Actions 頁 `Deploy Pages` 最近一次成功，或我已手動推 `gh-pages`。
-3. （建議）repo Settings → Code security → 開 **Private vulnerability reporting**，SECURITY.md 的回報方式才有效。
+3. repo 的 **Private vulnerability reporting** 要開著（SECURITY.md 的回報方式靠它；2026-12-15 已開）。
 
 ## 2. 單人先看（手機或電腦）
 
