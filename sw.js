@@ -1,4 +1,4 @@
-const VERSION = "f0f450e62db3cc7b";
+const VERSION = "d4ee86748910e5eb";
 const FILES = ["./apple-touch-icon.png","./assets/index-BBSfB3Eu.css","./assets/index-DqTXcWw6.js","./assets/room.worker--fr7jLWi.js","./assets/three-B6TKXXeh.js","./icon-192.png","./icon-512.png","./icon.svg","./index.html","./manifest.webmanifest"];
 /**
  * 斷網可玩：整批快取打包出來的檔案。打包時會在前面加上 VERSION 和 FILES（見 plugin.ts）。
