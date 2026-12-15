@@ -4,12 +4,14 @@ import { t } from '../i18n';
 import { CHOICES, type QualityChoice } from '../scene/qualitySettings';
 import { marks, useMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
+import { perf, usePerfOn } from '../scene/perfReadout';
 
 export function SettingsPanel() {
   const text = t.game;
   const settings = useSoundSettings();
   const view = useQuality();
   const shapes = useMarks();
+  const perfOn = usePerfOn();
   const auto = view.settings.choice === 'auto';
   return (
     <div className="settings-panel">
@@ -116,6 +118,18 @@ export function SettingsPanel() {
           <span>{text.markShapes}</span>
         </label>
         <p>{text.markHelp}</p>
+      </section>
+      <section>
+        <h2>{text.perfGroup}</h2>
+        <label className="setting-row">
+          <input
+            type="checkbox"
+            checked={perfOn}
+            onChange={(event) => perf.set(event.target.checked)}
+          />
+          <span>{text.perfShow}</span>
+        </label>
+        <p>{text.perfHelp}</p>
       </section>
     </div>
   );

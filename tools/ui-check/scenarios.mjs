@@ -31,6 +31,23 @@ async function playUntil(page, press, more) {
   }
 }
 
+async function perfRun({ page, press, shot, note }) {
+  await page.locator('.stage canvas').waitFor({ state: 'attached' });
+  await press(page.getByRole('group', { name: '面板分頁' }).getByRole('button', { name: '設定' }));
+  const panel = page.locator('.settings-panel');
+  await press(panel.getByRole('checkbox', { name: '顯示 FPS 與三角形' }));
+  const stats = page.locator('.live-stats');
+  await stats.waitFor();
+  // 三角形是含陰影那一趟的總數：高畫質有陰影，低畫質沒有（手動選定就不會被自動降級）
+  for (const name of ['高', '低']) {
+    await press(panel.getByRole('radio', { name, exact: true }));
+    await page.waitForTimeout(2500);
+    const text = (await stats.innerText()).replace(/\s+/g, ' ');
+    note(`畫質${name}：${text}`);
+  }
+  await shot('stats');
+}
+
 export const SCENARIOS = {
   /** 開局畫面：整頁和房間設定展開後 */
   home: {
@@ -139,6 +156,16 @@ export const SCENARIOS = {
       await press(page.getByRole('button', { name: '確認放這裡' }));
       for (let i = 0; i < 4; i++) await shot(`drop${i}`);
     },
+  },
+  /** 打開 ⚙ 設定的「顯示 FPS 與三角形」：左上角出現數字；記下實場景的三角形與 draw calls（軟體繪圖，FPS 不代表實機） */
+  perf: {
+    position: 'move',
+    run: perfRun,
+  },
+  /** 同上，6 人打完的局面（棋盤上人最多） */
+  'perf-end': {
+    position: 'end',
+    run: perfRun,
   },
   /** 6 人打完且最高分同分、上岸人數也同：結算要說明怎麼分出勝負 */
   tie: {
