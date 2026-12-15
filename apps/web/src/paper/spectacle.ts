@@ -1,6 +1,6 @@
 /** 翻出大漩渦和火山爆發時演出用的紙藝模型。 */
 import type * as THREE from 'three';
-import { card, cross, ellipse, jitter, merge, slab, textured, type Point } from './cut';
+import { card, cross, ellipse, jitter, merge, place, slab, textured, type Point } from './cut';
 import { PALETTE } from './palette';
 import { ribbon } from './pieces';
 import { createRng } from './random';
@@ -59,6 +59,28 @@ export function volcano(): THREE.BufferGeometry {
     slab(ellipse(0, 0, TOP_RADIUS * 0.6, TOP_RADIUS * 0.56, 10), PALETTE.flame, top, 0.09),
     slab(ellipse(0, 0, TOP_RADIUS * 0.3, TOP_RADIUS * 0.28, 8), PALETTE.flameCore, top, 0.12),
   );
+  // 火山口一圈鋸齒狀的岩片
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    parts.push(
+      place(
+        card(
+          [
+            [-0.09, 0],
+            [0.09, 0],
+            [0.04, 0.17],
+            [-0.04, 0.17],
+          ],
+          PALETTE.volcanoRock,
+          0.08,
+        ),
+        Math.cos(a) * TOP_RADIUS * 0.9,
+        top,
+        Math.sin(a) * TOP_RADIUS * 0.86,
+        -a + Math.PI / 2,
+      ),
+    );
+  }
   return merge(parts);
 }
 

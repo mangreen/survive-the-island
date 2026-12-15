@@ -13,6 +13,7 @@ import {
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
+import { setMarksEnabled } from '../paper/playerShapes';
 import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
@@ -71,6 +72,8 @@ export interface ScreenPoint {
 
 export interface BoardScene {
   setQuality(quality: Quality): void;
+  /** 人物頭頂的玩家形狀（色弱輔助）開或關：重建人物外形並重新擺放 */
+  setShapeMarks(on: boolean): void;
   /** 效能原型的示範擺法 */
   setLoad(load: Load): void;
   showLayout(layout: BoardLayout): void;
@@ -90,6 +93,25 @@ export interface BoardScene {
   playWhirlpool(show: { cell: string; swallowed: readonly string[]; times: WhirlpoolTimes }): void;
   /** 火山從沉掉的板塊位置隆起噴發，之後留在盤面上。一樣要在重排盤面之前呼叫 */
   playVolcano(show: { cell: string; caught: readonly string[]; times: VolcanoTimes }): void;
+  playSink(show: {
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; after: number };
+  }): void;
+  /** 開局放人物或船：新放的那一個從上方落下。要在重排盤面之後呼叫 */
+  playPlace(show: {
+    key: string;
+    cell: string;
+    onWater: boolean;
+    times: { drop: number; after: number };
+  }): void;
+  /** 沉掉的板塊翻出船，船從水裡浮出來。一樣要在重排盤面之前呼叫 */
+  playBoatRise(show: {
+    boatId: number;
+    cell: string;
+    caught: readonly string[];
+    times: { sink: number; rise: number; after: number };
+  }): void;
   /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
   playAttack(show: {
     creature: SeaCreature;
@@ -238,7 +260,7 @@ export function createBoardScene(
   const tileVariants = new Map(
     TERRAINS.map((terrain) => [terrain, Array.from({ length: 4 }, () => tile(terrain, rng))]),
   );
-  const explorerShapes = PLAYER_COLORS.map((color) => explorerForms(color));
+  const explorerShapes = PLAYER_COLORS.map((color, index) => explorerForms(color, index));
   const seaShapes = {
     boat: boat(),
     serpent: serpent(),
@@ -319,7 +341,9 @@ export function createBoardScene(
     pendingSurface = { run, release };
   };
 
+  let lastLayout: BoardLayout | null = null;
   function showLayout(layout: BoardLayout) {
+    lastLayout = layout;
     tileHeights.clear();
     for (const { hex, terrain } of layout.tiles) {
       tileHeights.set(hexKey(hex), TILE_TOP[terrain] + MARK_HEIGHT.aboveTile);
@@ -531,6 +555,16 @@ export function createBoardScene(
       }
       applySize();
     },
+    setShapeMarks(on) {
+      setMarksEnabled(on);
+      PLAYER_COLORS.forEach((color, index) => {
+        const old = explorerShapes[index]!;
+        explorerShapes[index] = explorerForms(color, index);
+        for (const geometry of [old.land, old.sea, old.camp]) geometry.dispose();
+      });
+      performers.rebuildFrames();
+      if (lastLayout) showLayout(lastLayout);
+    },
     setLoad: (load) => showLayout(demoLayout(load, 2026)),
     showLayout,
     showMarks: markLayer.show,
@@ -568,7 +602,14 @@ export function createBoardScene(
       const release = performers.veil([key, ...caught]);
       defer(() => {
         const ghosts = [...old, ...ghostsOf([key])];
-        spectacles.surface(creature, toWorld(toHex(cell)), ghosts, times, release);
+        spectacles.surface(
+          creature,
+          toWorld(toHex(cell)),
+          ghosts,
+          ghostsOf(caught),
+          times,
+          release,
+        );
       }, release);
     },
     playTravel({ trips }) {
@@ -598,6 +639,34 @@ export function createBoardScene(
       const ghosts = motion ? ghostsOf([`tile:${cell}`, ...caught]) : [];
       performers.conceal(caught);
       spectacles.volcano(toWorld(toHex(cell)), ghosts, times);
+    },
+    playSink({ cell, caught, times }) {
+      if (!motion) return;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      // 掉進海裡的人：真的先藏起來，演完才露面；演出裡用游泳的替身比生物先浮出來
+      const release = performers.veil(caught);
+      defer(
+        () => spectacles.sink(toWorld(toHex(cell)), old, ghostsOf(caught), times, release),
+        release,
+      );
+    },
+    playPlace({ key, cell, onWater, times }) {
+      if (!motion) return;
+      const release = performers.veil([key]);
+      defer(
+        () => spectacles.place(toWorld(toHex(cell)), ghostsOf([key]), onWater, times, release),
+        release,
+      );
+    },
+    playBoatRise({ boatId, cell, caught, times }) {
+      if (!motion) return;
+      const key = `boat:${boatId}`;
+      const old = ghostsOf([`tile:${cell}`, ...caught]);
+      const release = performers.veil([key, ...caught]);
+      defer(() => {
+        const ghosts = [...old, ...ghostsOf([key])];
+        spectacles.surface('boat', toWorld(toHex(cell)), ghosts, ghostsOf(caught), times, release);
+      }, release);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;

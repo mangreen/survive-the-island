@@ -22,6 +22,7 @@
 | 沙盒工具（省時間和 token） | 用途 |
 |---|---|
 | `node tools/quiet-check.mjs` | 和 `pnpm check` 同樣的步驟，每步只印一行，失敗才印細節 |
+| `node tools/art-sheet/run.mjs [shark/whale/serpent…]` | 生物紙偶樣張：多個版本並排（棋盤的光與鏡頭），輸出 png；`trace.py` 可把參考圖描成色塊（輸出不進 repo） |
 | `node tools/ui-check/run.mjs [情境…]` | 固定局面在五個驗收尺寸走一段操作，每個尺寸一行，截圖拼成一張總覽圖 |
 | `node --experimental-strip-types --no-warnings tools/online-check/run.mjs` | 連線端對端：真中繼＋打包好的網頁＋兩個瀏覽器分頁（建房、分享連結加入、開局、離開、房號不存在） |
 | `node --experimental-strip-types --no-warnings tools/online-check/migrate.mjs` | 房主換人端對端：真中繼（開換人、接手等待 3 秒）＋三個瀏覽器分頁（關房主分頁→客人接手→舊房主回來降級→第二次換人） |

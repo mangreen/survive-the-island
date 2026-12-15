@@ -87,6 +87,9 @@ const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** 讓 t 在 from 到 to 之間從 0 走到 1 */
 const span = (t: number, from: number, to: number) => clamp01((t - from) / (to - from));
 
+/** 開局放棋子時，從多高的地方落下 */
+const PLACE_HEIGHT = 1.4;
+
 /** 鯊魚躍出後落水，整隻往下沉多深才完全看不見（鯊魚紙偶高約 1.9） */
 const SHARK_DEPTH = 2.6;
 /** 鯨魚游動時尾鰭上下拍的幅度（描圖座標單位；頻率在 travelAct，慢慢拍） */
@@ -186,6 +189,29 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     const wobble = Math.sin(elapsed / 45) * 0.05 * (1 - progress);
     const { x, y, z } = ghost.start;
     moveGhost(ghost, { x, y: y - progress * TILE_DEPTH, z }, 0, wobble, progress >= 1 ? 0 : 1);
+  }
+
+  /**
+   * 掉進海裡的人：板塊還在往下沉的時候，站在上面的人（陸地外形）就先收掉，
+   * 換成游泳的樣子從水下浮到水面，比生物先浮出來；沒有游泳替身時照舊跟著板塊沉
+   */
+  function surfaceSwimmers(
+    people: readonly ReturnType<typeof stand>[number][],
+    swimmers: readonly ReturnType<typeof stand>[number][],
+    elapsed: number,
+    sinkMs: number,
+  ) {
+    const bob = swimmers.length > 0;
+    for (const ghost of people) {
+      if (bob && elapsed >= sinkMs * 0.25) moveGhost(ghost, ghost.start, 0, 0, 0);
+      else sinkTile(ghost, easeInOut(elapsed / sinkMs), elapsed);
+    }
+    swimmers.forEach((ghost, i) => {
+      const up = easeInOut(span(elapsed, sinkMs * 0.2, sinkMs * 0.75));
+      const { x, y, z } = ghost.start;
+      const sway = Math.sin(elapsed / 260 + i) * 0.1 * up;
+      moveGhost(ghost, { x, y: y - 0.55 * (1 - up), z }, 0, sway, up > 0 ? 1 : 0);
+    });
   }
 
   function whirlpoolAct(center: Center, ghosts: readonly Ghost[], times: WhirlpoolTimes): Act {
@@ -704,15 +730,80 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     };
   }
 
-  /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
-  function surfaceAct(
-    kind: 'shark' | 'whale',
+  /** 板塊單純沉下去：板塊和上面的人一起沉進海裡，水面散開幾圈水紋 */
+  function sinkAct(
     center: Center,
     ghosts: readonly Ghost[],
+    swimmerGhosts: readonly Ghost[],
+    times: { sink: number; after: number },
+  ): Act {
+    const own = new THREE.Group();
+    const { tiles, people } = cast(ghosts, own);
+    const swimmers = stand(swimmerGhosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const waves = [0, 1].map(() => liquid(ripple, sea));
+    for (const wave of waves) wave.visible = false;
+    const length = times.sink + times.after;
+    return {
+      group: own,
+      update(elapsed) {
+        const down = easeInOut(elapsed / times.sink);
+        for (const ghost of tiles) sinkTile(ghost, down, elapsed);
+        surfaceSwimmers(people, swimmers, elapsed, times.sink);
+        rippleAt(waves, span(elapsed, times.sink * 0.5, length), [0, 0.25], 0.4);
+        return elapsed < length;
+      },
+    };
+  }
+
+  /** 開局放棋子：從上方落下，輕輕彈一下；船落在水面會有水紋 */
+  function placeAct(
+    center: Center,
+    ghosts: readonly Ghost[],
+    onWater: boolean,
+    times: { drop: number; after: number },
+  ): Act {
+    const own = new THREE.Group();
+    const pieces = stand(ghosts, own);
+    const sea = new THREE.Group();
+    sea.position.set(center.x, 0.01, center.z);
+    own.add(sea);
+    const waves = [0, 1].map(() => liquid(ripple, sea));
+    for (const wave of waves) wave.visible = false;
+    const length = times.drop + times.after;
+    return {
+      group: own,
+      update(elapsed) {
+        const fall = span(elapsed, 0, times.drop);
+        const settle = span(elapsed, times.drop, length);
+        // 越落越快，落地後彈一小下
+        const lift =
+          PLACE_HEIGHT * (1 - fall * fall) + Math.sin(settle * Math.PI) * 0.1 * (1 - settle);
+        for (const piece of pieces) {
+          const { x, y, z } = piece.start;
+          moveGhost(piece, { x, y: y + lift, z }, 0, 0, 1);
+        }
+        if (onWater) rippleAt(waves, span(elapsed, times.drop, length), [0, 0.3], 0.6);
+        return elapsed < length;
+      },
+    };
+  }
+
+  /** 板塊沉下去，鯊魚或鯨魚從水裡冒出來 */
+  function surfaceAct(
+    kind: 'shark' | 'whale' | 'boat',
+    center: Center,
+    ghosts: readonly Ghost[],
+    swimmerGhosts: readonly Ghost[],
     times: { sink: number; rise: number; after: number },
   ): Act {
     const own = new THREE.Group();
-    const { hunter, tiles, people } = cast(ghosts, own);
+    const found = cast(ghosts, own);
+    const { tiles, people } = found;
+    const hunter = kind === 'boat' ? found.boats[0] : found.hunter;
+    const swimmers = stand(swimmerGhosts, own);
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
@@ -720,17 +811,31 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     for (const wave of waves) wave.visible = false;
     const length = times.sink + times.rise + times.after;
     // 鯊魚躍出後從這個時刻起落水
-    const fallFrom = times.sink * 0.6 + 0.8 * (times.sink + times.rise - times.sink * 0.6);
+    // 有人掉進海裡時，生物等人浮上來之後才出現
+    const go = swimmers.length > 0 ? 0.8 : 0.6;
+    const fallFrom = times.sink * go + 0.8 * (times.sink + times.rise - times.sink * go);
 
     return {
       group: own,
       update(elapsed) {
         const down = easeInOut(elapsed / times.sink);
-        for (const ghost of [...tiles, ...people]) sinkTile(ghost, down, elapsed);
-        const u = span(elapsed, times.sink * 0.6, times.sink + times.rise);
+        for (const ghost of tiles) sinkTile(ghost, down, elapsed);
+        surfaceSwimmers(people, swimmers, elapsed, times.sink);
+        const u = span(elapsed, times.sink * go, times.sink + times.rise);
         if (hunter) {
           const { start } = hunter;
-          if (kind === 'whale') {
+          if (kind === 'boat') {
+            // 船從水下浮上來，在水面上輕輕搖晃
+            const up = easeInOut(span(u, 0, 0.7));
+            const sway = Math.sin(elapsed / 300) * 0.07 * up;
+            moveGhost(
+              hunter,
+              { x: start.x, y: start.y - 0.9 * (1 - up), z: start.z },
+              0,
+              sway,
+              u > 0 ? 1 : 0,
+            );
+          } else if (kind === 'whale') {
             // 鯨魚頂出水面：身體在水面上拱成一道弧，頭先上來再沉回去
             const rise = easeInOut(span(u, 0, 0.6));
             hunter.mesh.geometry = frame('whale', u > 0.3 ? (u * 16) % SPRAYS.length : 0, {
@@ -772,7 +877,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             );
           }
         }
-        if (kind === 'whale') {
+        if (kind === 'whale' || kind === 'boat') {
           rippleAt(waves, u, [0.45, 0.6, 0.75], 0.4);
         } else if (hunter) {
           // 躍出的整段沒有水紋圈；落進海裡的那一下才濺出水紋，和被打飛落水一樣
@@ -1050,14 +1155,37 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     ) {
       start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
     },
-    surface(
-      kind: 'shark' | 'whale',
+    place(
       center: Center,
       ghosts: readonly Ghost[],
+      onWater: boolean,
+      times: { drop: number; after: number },
+      onEnd: () => void,
+    ) {
+      start(placeAct(center, ghosts, onWater, times), times.drop + times.after, onEnd);
+    },
+    sink(
+      center: Center,
+      ghosts: readonly Ghost[],
+      swimmers: readonly Ghost[],
+      times: { sink: number; after: number },
+      onEnd: () => void,
+    ) {
+      start(sinkAct(center, ghosts, swimmers, times), times.sink + times.after, onEnd);
+    },
+    surface(
+      kind: 'shark' | 'whale' | 'boat',
+      center: Center,
+      ghosts: readonly Ghost[],
+      swimmers: readonly Ghost[],
       times: { sink: number; rise: number; after: number },
       onEnd: () => void,
     ) {
-      start(surfaceAct(kind, center, ghosts, times), times.sink + times.rise + times.after, onEnd);
+      start(
+        surfaceAct(kind, center, ghosts, swimmers, times),
+        times.sink + times.rise + times.after,
+        onEnd,
+      );
     },
     travel(
       plans: readonly TravelPlan[],

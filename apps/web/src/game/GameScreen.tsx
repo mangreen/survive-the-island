@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { RenderStats } from '../scene/boardScene';
 import { colorsOf } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
@@ -38,15 +39,24 @@ import {
   dieTimes,
   repelTimes,
   showFor,
+  boatTimes,
+  placeTimes,
+  sinkTimes,
   surfaceTimes,
   tripTimes,
   volcanoTimes,
   whirlpoolTimes,
   type Show,
 } from './shows';
+import { ColorGlyph } from './ColorGlyph';
 import { useShow } from './useShow';
+import { sound } from '../audio';
+import { SettingsPanel } from './SettingsPanel';
+import { marks as shapeMarks } from '../scene/shapeMarks';
+import { quality, useQuality } from '../scene/quality';
+import { PerfReadout } from '../scene/PerfReadout';
+import { perf } from '../scene/perfReadout';
 
-const ignoreStats = () => {};
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
 const DOCK_HEIGHT = 60;
 
@@ -111,7 +121,12 @@ function PlayerList({
             style={edgeStyle(colors)}
             aria-current={acting === player ? 'true' : undefined}
           >
-            <strong>{name(player)}</strong>
+            <strong>
+              {colors.map((color) => (
+                <ColorGlyph key={color} color={color} />
+              ))}
+              {name(player)}
+            </strong>
             <span>
               {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
               {waiting > 0
@@ -206,6 +221,7 @@ export function GameScreen({
   };
   const submit = (...steps: readonly Action[]) => {
     setAsked(null);
+    sound.play('tick');
     session.submit(...steps);
   };
 
@@ -226,6 +242,19 @@ export function GameScreen({
   });
   useEffect(() => scene?.reserveBottom(DOCK_HEIGHT), [scene]);
   useEffect(() => {
+    quality.attach(scene);
+    shapeMarks.attach(scene);
+    return () => {
+      quality.attach(null);
+      shapeMarks.attach(null);
+    };
+  }, [scene]);
+  const qualityView = useQuality();
+  const reportStats = useCallback((stats: RenderStats) => {
+    quality.report(stats);
+    perf.report(stats);
+  }, []);
+  useEffect(() => {
     scene?.onCellTap((cell) => tap.current(cell));
     return () => scene?.onCellTap(null);
   }, [scene]);
@@ -239,6 +268,7 @@ export function GameScreen({
   useEffect(() => {
     if (!scene || !show || played.current === step) return;
     played.current = step;
+    sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
       const { explorer, color, path } = show;
       scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
@@ -251,8 +281,17 @@ export function GameScreen({
       scene.playAttack({ ...show, times });
     } else if (show.kind === 'repel') {
       scene.playRepel({ ...show, times: repelTimes(showFast) });
+    } else if (show.kind === 'sink') {
+      scene.playSink({ ...show, times: sinkTimes(showFast, show.caught.length) });
     } else if (show.kind === 'surface') {
-      scene.playSurface({ ...show, times: surfaceTimes(showFast, show.creature) });
+      scene.playSurface({
+        ...show,
+        times: surfaceTimes(showFast, show.creature, show.caught.length),
+      });
+    } else if (show.kind === 'place') {
+      scene.playPlace({ ...show, times: placeTimes(showFast) });
+    } else if (show.kind === 'boat') {
+      scene.playBoatRise({ ...show, times: boatTimes(showFast, show.caught.length) });
     } else if (show.kind === 'travel') {
       scene.playTravel({
         trips: show.trips.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) })),
@@ -337,6 +376,23 @@ export function GameScreen({
   const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
 
   // 重玩要再確認一次；確認期間電腦先停下
+  // 背景音樂：進到牌桌才開始、離開就停；分頁在背景時暫停，回來再接上
+  useEffect(() => {
+    const sync = () => (document.hidden ? sound.stopMusic() : sound.startMusic());
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      sound.stopMusic();
+    };
+  }, []);
+  // 陸地被淹得越多越緊張：以這一局看過最多的板塊數為基準
+  const mostTiles = useRef(0);
+  useEffect(() => {
+    mostTiles.current = Math.max(mostTiles.current, view.tiles.length);
+    const sunk = 1 - view.tiles.length / Math.max(1, mostTiles.current);
+    sound.setTension(Math.min(1, sunk * 2));
+  }, [view.tiles.length]);
   const [confirming, setConfirming] = useState<{ wasPaused: boolean } | null>(null);
   const askRestart = () => {
     if (view.phase.kind === 'over') return onRestart();
@@ -359,12 +415,15 @@ export function GameScreen({
       case 'travel':
         return null;
       case 'attack': {
-        const { creature, wrecked, eaten } = shown;
+        const { creature, wrecked, eaten, spared } = shown;
         if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
+        if (spared) return shows.attackSpared;
         return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
       }
       case 'repel':
         return shows.repel(text.creatures[shown.creature]);
+      case 'place':
+        return null;
       case 'surface':
         return shows.surface(inline(shown.player), text.creatures[shown.creature]);
       default:
@@ -374,6 +433,22 @@ export function GameScreen({
 
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
+
+  // 輪到你（演出看完、可以操作了）響一聲；同一個回合的後續步驟不重複
+  const turnForYou = events.some((e) => e.type === 'turnStarted' && e.player === view.you);
+  const pinged = useRef(step);
+  useEffect(() => {
+    if (busy || pinged.current === step || !turnForYou || actions.length === 0) return;
+    pinged.current = step;
+    sound.play('ping');
+  }, [step, busy, turnForYou, actions.length]);
+  // 結果揭曉：贏了響勝利，沒贏響低音；重新載入已經結束的局不補播
+  const announced = useRef(over !== null);
+  useEffect(() => {
+    if (!over || announced.current) return;
+    announced.current = true;
+    sound.play(over.winners.includes(view.you) ? 'fanfare' : 'lose');
+  }, [over, view.you]);
   const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
   const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';
@@ -390,7 +465,16 @@ export function GameScreen({
   return (
     <main className="game">
       <section className="stage">
-        <Stage onScene={setScene} onStats={ignoreStats} onError={onError} />
+        {qualityView.downgradedFrom !== null && (
+          <p className="quality-note" role="status">
+            {text.qualityNote(text.qualityNames[qualityView.effective])}
+            <button type="button" onClick={() => quality.dismissNote()}>
+              {text.noteOk}
+            </button>
+          </p>
+        )}
+        <Stage onScene={setScene} onStats={reportStats} onError={onError} />
+        <PerfReadout />
         {failed && <p className="stage-error">{t.prototype.webglError}</p>}
         {show?.kind === 'die' && (
           <DiceRoll
@@ -413,7 +497,7 @@ export function GameScreen({
             news={news}
             // 演出中不先講結果；玩家正在點棋盤時也收起來
             // 紀錄頁開著時不重複寫一次
-            quiet={busy || tab === 'log' || selection.subject !== null || chooser !== null}
+            quiet={busy || tab !== 'act' || selection.subject !== null || chooser !== null}
           />
         )}
         {open && scene && chooser && (
@@ -553,62 +637,77 @@ export function GameScreen({
         )}
       </section>
 
-      {tab === 'log' ? (
-        <section className="actions" aria-label={text.actions}>
-          {header}
-          <LogList items={items} name={name} />
-        </section>
-      ) : open ? (
-        <ActionPanel
-          header={header}
-          showPrompt={cardMessage === null}
-          view={view}
-          actions={actions}
-          board={board}
-          selection={selection}
-          onSelect={select}
-        />
-      ) : (
-        <section className="actions" aria-label={text.actions}>
-          {header}
-          <p className="prompt">
-            {rolling
-              ? text.show.watchingDie
-              : busy
-                ? text.show.watching
-                : over
-                  ? online
-                    ? text.overHintOnline
-                    : text.overHint
-                  : text.waitingFor(inline(playerToAct(view)!))}
-          </p>
-          <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
-        </section>
-      )}
+      <div className="side">
+        <div className="side-pane act" data-active={tab === 'act'} inert={tab !== 'act'}>
+          {open ? (
+            <ActionPanel
+              header={header}
+              showPrompt={cardMessage === null}
+              view={view}
+              actions={actions}
+              board={board}
+              selection={selection}
+              onSelect={select}
+            />
+          ) : (
+            <section className="actions" aria-label={text.actions}>
+              {header}
+              <p className="prompt">
+                {rolling
+                  ? text.show.watchingDie
+                  : busy
+                    ? text.show.watching
+                    : over
+                      ? online
+                        ? text.overHintOnline
+                        : text.overHint
+                      : text.waitingFor(inline(playerToAct(view)!))}
+              </p>
+              <HandRow view={view} usable={[]} chosen={null} onChoose={() => {}} />
+            </section>
+          )}
 
-      <PlayerList view={view} name={name} roomCode={roomCode} link={link} />
+          <PlayerList view={view} name={name} roomCode={roomCode} link={link} />
 
-      <nav className="controls">
-        {!online && (
-          <button type="button" aria-pressed={paused} onClick={() => session.setPaused(!paused)}>
-            {paused ? text.resume : text.pause}
-          </button>
+          <nav className="controls">
+            {!online && (
+              <button
+                type="button"
+                aria-pressed={paused}
+                onClick={() => session.setPaused(!paused)}
+              >
+                {paused ? text.resume : text.pause}
+              </button>
+            )}
+            <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
+              {text.fast}
+            </button>
+            <button type="button" onClick={() => scene?.resetView()}>
+              {text.resetView}
+            </button>
+            {!online && (
+              <button type="button" onClick={askRestart}>
+                {text.restart}
+              </button>
+            )}
+            <button type="button" onClick={onLeave}>
+              {text.leave}
+            </button>
+          </nav>
+        </div>
+        {tab === 'log' && (
+          <section className="side-pane actions" aria-label={text.actions}>
+            {header}
+            <LogList items={items} name={name} />
+          </section>
         )}
-        <button type="button" aria-pressed={fast} onClick={() => session.setFast(!fast)}>
-          {text.fast}
-        </button>
-        <button type="button" onClick={() => scene?.resetView()}>
-          {text.resetView}
-        </button>
-        {!online && (
-          <button type="button" onClick={askRestart}>
-            {text.restart}
-          </button>
+        {tab === 'set' && (
+          <section className="side-pane actions" aria-label={text.tabs.set}>
+            {header}
+            <SettingsPanel />
+          </section>
         )}
-        <button type="button" onClick={onLeave}>
-          {text.leave}
-        </button>
-      </nav>
+      </div>
     </main>
   );
 }

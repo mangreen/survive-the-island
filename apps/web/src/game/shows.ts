@@ -31,6 +31,13 @@ export interface Trip {
 
 export type Show =
   | {
+      /** 板塊沉了、沒有翻出大場面（例如收進手裡）：沉下去，上面的人掉進海裡 */
+      readonly kind: 'sink';
+      readonly player: PlayerId;
+      readonly cell: CellKey;
+      readonly caught: readonly string[];
+    }
+  | {
       /** 平常的移動：人走、船航行、生物潛行（沒有攻擊、沒有特殊板塊） */
       readonly kind: 'travel';
       readonly trips: readonly Trip[];
@@ -80,6 +87,8 @@ export type Show =
       readonly eaten: readonly string[];
       /** 船毀了落水、但還活著的人物 */
       readonly fallen: readonly string[];
+      /** 海蛇吃了泳者，同一格的空船留著沒事（空船不受影響） */
+      readonly spared: boolean;
     }
   | {
       /** 防禦成功，生物被擊退離場 */
@@ -96,6 +105,23 @@ export type Show =
       readonly id: number;
       readonly cell: CellKey;
       /** 原本站在這塊板塊上、現在掉進海裡的人物 */
+      readonly caught: readonly string[];
+    }
+  | {
+      /** 開局把人物或船放上棋盤：從上方落下 */
+      readonly kind: 'place';
+      /** explorer:3 或 boat:2 */
+      readonly key: string;
+      readonly cell: CellKey;
+      /** 船落在水面（激起水紋）；人物落在陸地 */
+      readonly onWater: boolean;
+    }
+  | {
+      /** 沉掉的板塊翻出船，船從水裡浮出來（落海的人在旁邊） */
+      readonly kind: 'boat';
+      readonly player: PlayerId;
+      readonly boatId: number;
+      readonly cell: CellKey;
       readonly caught: readonly string[];
     };
 
@@ -120,6 +146,16 @@ function revealShow(events: readonly GameEvent[]): Show | null {
   return { kind: 'whirlpool', player, cell, swallowed };
 }
 
+/** 板塊單純沉下去（沒有漩渦、火山、生物）：沉下去，上面的人掉進海裡 */
+function sinkShow(events: readonly GameEvent[]): Show | null {
+  const sunk = events.find((e) => e.type === 'tileSunk');
+  if (!sunk) return null;
+  const caught = events.flatMap((e) =>
+    e.type === 'explorerFellIn' && e.cause === 'sink' ? [`explorer:${e.explorerId}`] : [],
+  );
+  return { kind: 'sink', player: sunk.player, cell: sunk.cell, caught };
+}
+
 /** 翻出鯊魚或鯨魚：板塊沉下去，生物從原地冒出來 */
 function surfaceShow(events: readonly GameEvent[]): Show | null {
   const sunk = events.find((e) => e.type === 'tileSunk');
@@ -130,6 +166,30 @@ function surfaceShow(events: readonly GameEvent[]): Show | null {
   );
   const { creature, id, cell } = placed;
   return { kind: 'surface', player: sunk.player, creature, id, cell, caught };
+}
+
+/** 開局放人物或船：一步放一個 */
+function placeShow(events: readonly GameEvent[]): Show | null {
+  for (const e of events) {
+    if (e.type === 'explorerPlaced') {
+      return { kind: 'place', key: `explorer:${e.explorerId}`, cell: e.cell, onWater: false };
+    }
+    if (e.type === 'boatPlaced' && e.cause === 'setup') {
+      return { kind: 'place', key: `boat:${e.boatId}`, cell: e.cell, onWater: true };
+    }
+  }
+  return null;
+}
+
+/** 翻出船：板塊沉下去，船從原地浮出來 */
+function boatShow(events: readonly GameEvent[]): Show | null {
+  const sunk = events.find((e) => e.type === 'tileSunk');
+  const placed = events.find((e) => e.type === 'boatPlaced' && e.cause === 'sink');
+  if (!sunk || placed?.type !== 'boatPlaced') return null;
+  const caught = events.flatMap((e) =>
+    e.type === 'explorerFellIn' && e.cause === 'sink' ? [`explorer:${e.explorerId}`] : [],
+  );
+  return { kind: 'boat', player: sunk.player, boatId: placed.boatId, cell: placed.cell, caught };
 }
 
 /** 生物破壞船、吃人，或被防禦擊退 */
@@ -167,7 +227,12 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   const first = moves[0];
   const id = first?.id ?? view[`${creature}s`].find((piece) => piece.cell === cell)?.id ?? null;
   const path = first ? [first.from, ...moves.map((move) => move.to)] : [];
-  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen };
+  const spared =
+    creature === 'serpent' &&
+    wrecked.length === 0 &&
+    eaten.length > 0 &&
+    view.boats.some((boat) => boat.cell === cell);
+  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen, spared };
 }
 
 const footing = (at: ExplorerAt | Destination): Footing =>
@@ -247,10 +312,14 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
 }
 
 export function showFor(events: readonly GameEvent[], view: PlayerView): Show | null {
-  const reveal = revealShow(events) ?? surfaceShow(events);
+  const reveal = revealShow(events) ?? surfaceShow(events) ?? boatShow(events);
   if (reveal) return reveal;
   const clash = clashShow(events, view);
   if (clash) return clash;
+  const sink = sinkShow(events);
+  if (sink) return sink;
+  const place = placeShow(events);
+  if (place) return place;
   for (const event of events) {
     if (event.type === 'dieRolled') {
       const { player, die } = event;
@@ -287,6 +356,11 @@ export const SHOW_TIMES = {
   attack: { approach: 900, strike: 1800, after: 600 },
   repel: { strike: 1500, after: 400 },
   surface: { sink: 700, rise: 1500, after: 500 },
+  boat: { sink: 700, rise: 1300, after: 500 },
+  /** 開局放棋子：落下、輕輕彈一下 */
+  place: { drop: 280, after: 240 },
+  /** 單純沉下去：短一點，每回合都會有 */
+  sink: { sink: 700, after: 500 },
   /** 生物：lead 潛下去、leg 每一格、tail 浮上來；船：每格 leg、tail 停穩；人：每一步跳或游 */
   travel: {
     creature: { lead: 550, leg: 380, tail: 650 },
@@ -338,10 +412,34 @@ export function repelTimes(fast: boolean) {
   return { strike: strike * rate, after: after * rate };
 }
 
-export function surfaceTimes(fast: boolean, creature?: Creature) {
+export function placeTimes(fast: boolean) {
+  const { drop, after } = SHOW_TIMES.place;
+  const rate = fast ? FAST_RATE : 1;
+  return { drop: drop * rate, after: after * rate };
+}
+
+/** 船浮出水面；落海的人在旁邊，速度和有人落海的沉板塊演出一樣 */
+export function boatTimes(fast: boolean, people = 0) {
+  const { sink, rise, after } = SHOW_TIMES.boat;
+  const rate = fast ? FAST_RATE : 1;
+  const slow = people > 0 ? PEOPLE_SINK : 1;
+  return { sink: sink * rate * slow, rise: rise * rate, after: after * rate };
+}
+
+/** 有人掉進海裡時，板塊沉得慢一點，讓人有時間浮上來 */
+const PEOPLE_SINK = 1.8;
+
+export function sinkTimes(fast: boolean, people = 0) {
+  const { sink, after } = SHOW_TIMES.sink;
+  const rate = (fast ? FAST_RATE : 1) * (people > 0 ? PEOPLE_SINK : 1);
+  return { sink: sink * rate, after: after * rate };
+}
+
+export function surfaceTimes(fast: boolean, creature?: Creature, people = 0) {
   const { sink, rise, after } = SHOW_TIMES.surface;
   const rate = (fast ? FAST_RATE : 1) * (creature === 'shark' ? PACE.sharkLeap : 1);
-  return { sink: sink * rate, rise: rise * rate, after: after * rate };
+  const slow = people > 0 ? PEOPLE_SINK : 1;
+  return { sink: sink * rate * slow, rise: rise * rate, after: after * rate };
 }
 
 export interface TripTimes {
@@ -403,7 +501,13 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'repel':
       return sum(repelTimes(fast));
     case 'surface':
-      return sum(surfaceTimes(fast, show.creature));
+      return sum(surfaceTimes(fast, show.creature, show.caught.length));
+    case 'sink':
+      return sum(sinkTimes(fast, show.caught.length));
+    case 'boat':
+      return sum(boatTimes(fast, show.caught.length));
+    case 'place':
+      return sum(placeTimes(fast));
     case 'travel':
       return Math.max(...show.trips.map((trip) => tripMillis(trip, fast)));
   }

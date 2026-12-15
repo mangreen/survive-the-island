@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
-import { attackTimes, holdMillis, showFor, showMillis, surfaceTimes, tripTimes } from './shows';
+import {
+  attackTimes,
+  holdMillis,
+  showFor,
+  showMillis,
+  sinkTimes,
+  boatTimes,
+  placeTimes,
+  surfaceTimes,
+  tripTimes,
+} from './shows';
 
 const view = {
   explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'sea', cell: '2,0' } }],
@@ -227,8 +238,8 @@ describe('翻開板塊的大場面', () => {
     expect(holdMillis(show, false)).toBe(showMillis(show, false));
   });
 
-  it('其他板塊沒有大場面；骰子停下就能操作', () => {
-    expect(showFor([sunk, reveal('whale')], view)).toBeNull();
+  it('其他板塊只有單純下沉；骰子停下就能操作', () => {
+    expect(showFor([sunk, reveal('whale')], view)?.kind).toBe('sink');
     const die = showFor([rolled('shark')], view);
     expect(holdMillis(die, false)).toBe(1200);
     expect(showMillis(die, false)).toBeGreaterThan(1200);
@@ -263,11 +274,26 @@ describe('生物的場面', () => {
       wrecked: [],
       eaten: ['explorer:3'],
       fallen: [],
+      spared: false,
     });
     // 有游過去才多一段時間
     expect(showMillis(show, false)).toBeGreaterThan(
       showMillis({ ...show!, path: [] } as typeof show, false),
     );
+  });
+
+  it('海蛇吃泳者、同格空船留下：標記 spared（橫幅說明空船不受影響）', () => {
+    const events = [
+      { type: 'explorerLost', cause: 'serpent', explorerId: 3, cell: '5,5' },
+    ] as const;
+    const withBoat = {
+      ...view,
+      serpents: [{ id: 2, cell: '5,5' }],
+      boats: [{ id: 1, cell: '5,5' }],
+    } as unknown as PlayerView;
+    expect(showFor(events, withBoat)).toMatchObject({ kind: 'attack', spared: true });
+    const noBoat = { ...withBoat, boats: [] } as unknown as PlayerView;
+    expect(showFor(events, noBoat)).toMatchObject({ kind: 'attack', spared: false });
   });
 
   it('鯨魚撞船：船毀、船上的人落水還活著；這步沒有移動就直接攻擊', () => {
@@ -371,5 +397,88 @@ describe('演出節奏', () => {
     ).leg;
     expect(shark / cruise('serpent').leg).toBeCloseTo(0.94, 5);
     expect(cruise('serpent').leg / cruise('whale').leg).toBeCloseTo(0.94, 5);
+  });
+
+  it('板塊單純沉下去（收進手裡）：有下沉演出，掉進海裡的人一起記下', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+        { type: 'tileKept', cause: 'sink', player: 1 },
+      ],
+      view,
+    );
+    expect(show).toEqual({ kind: 'sink', player: 1, cell: '2,2', caught: ['explorer:3'] });
+    expect(showMillis(show, false)).toBe(sinkTimes(false, 1).sink + sinkTimes(false, 1).after);
+    expect(sinkTimes(true, 1).sink).toBeLessThan(sinkTimes(false, 1).sink);
+    // 有人掉進海裡就演慢一點，讓人有時間浮上來
+    expect(sinkTimes(false, 1).sink).toBeGreaterThan(sinkTimes(false).sink);
+    expect(surfaceTimes(false, 'whale', 2).sink).toBeGreaterThan(surfaceTimes(false, 'whale').sink);
+  });
+
+  it('開局放人物或船：從上方落下，電腦會等演完', () => {
+    const person = showFor(
+      [{ type: 'explorerPlaced', cause: 'setup', player: 0, color: 0, explorerId: 4, cell: '1,1' }],
+      view,
+    );
+    expect(person).toEqual({ kind: 'place', key: 'explorer:4', cell: '1,1', onWater: false });
+    const boatShown = showFor(
+      [{ type: 'boatPlaced', cause: 'setup', player: 0, boatId: 2, cell: '3,3' }],
+      view,
+    );
+    expect(boatShown).toEqual({ kind: 'place', key: 'boat:2', cell: '3,3', onWater: true });
+    const { drop, after } = placeTimes(false);
+    expect(showMillis(person, false)).toBe(drop + after);
+    expect(placeTimes(true).drop).toBeLessThan(drop);
+  });
+
+  it('翻出船：板塊沉下去、船浮出來，落海的人記下；有人時演得比較慢', () => {
+    const show = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'boat' },
+        { type: 'boatPlaced', cause: 'sink', player: 1, boatId: 5, cell: '2,2' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'boat',
+      player: 1,
+      boatId: 5,
+      cell: '2,2',
+      caught: ['explorer:3'],
+    });
+    expect(boatTimes(false, 1).sink).toBe(sinkTimes(false, 1).sink);
+    expect(boatTimes(false, 1).sink).toBeGreaterThan(boatTimes(false).sink);
+    expect(boatTimes(true, 1).rise).toBeLessThan(boatTimes(false, 1).rise);
+    const { sink, rise, after } = boatTimes(false, 1);
+    expect(showMillis(show, false)).toBe(sink + rise + after);
+  });
+
+  it('沉下去又有大場面時，大場面優先；沒有板塊下沉就沒有下沉演出', () => {
+    const whirl = showFor(
+      [
+        { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+        { type: 'tileRevealed', cause: 'sink', cell: '2,2', back: 'whirlpool' },
+      ],
+      view,
+    );
+    expect(whirl?.kind).toBe('whirlpool');
+    expect(showFor([{ type: 'turnStarted', cause: 'turn', player: 0 }], view)).toBeNull();
+  });
+
+  it('電腦下一步一定等演出演完：沉板塊的步驟至少等下沉演出的全長（快慢都一樣）', () => {
+    const events: GameEvent[] = [
+      { type: 'tileSunk', cause: 'sink', player: 1, cell: '2,2', terrain: 'beach' },
+      { type: 'explorerFellIn', cause: 'sink', explorerId: 3, cell: '2,2' },
+      { type: 'tileKept', cause: 'sink', player: 1 },
+    ];
+    const playing = { ...view, phase: { kind: 'turn' } } as unknown as PlayerView;
+    for (const fast of [false, true]) {
+      const show = showFor(events, playing);
+      expect(show?.kind).toBe('sink');
+      expect(botDelay(events, playing, fast)).toBeGreaterThanOrEqual(showMillis(show, fast));
+    }
   });
 });

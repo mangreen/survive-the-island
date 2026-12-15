@@ -3,7 +3,7 @@
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
  */
-/* global document, navigator, caches */
+/* global document, navigator, caches, localStorage */
 const target = (page, direction) => page.getByRole('button', { name: `${direction}一個目標` });
 
 /** 紀錄到了 count 件為止：輪到自己就照畫面上的按鈕隨便走，電腦的回合就等 */
@@ -29,6 +29,23 @@ async function playUntil(page, press, more) {
     await page.waitForTimeout(600);
     latest = Math.max(latest, Number(await entries()));
   }
+}
+
+async function perfRun({ page, press, shot, note }) {
+  await page.locator('.stage canvas').waitFor({ state: 'attached' });
+  await press(page.getByRole('group', { name: '面板分頁' }).getByRole('button', { name: '設定' }));
+  const panel = page.locator('.settings-panel');
+  await press(panel.getByRole('checkbox', { name: '顯示 FPS 與三角形' }));
+  const stats = page.locator('.live-stats');
+  await stats.waitFor();
+  // 三角形是含陰影那一趟的總數：高畫質有陰影，低畫質沒有（手動選定就不會被自動降級）
+  for (const name of ['高', '低']) {
+    await press(panel.getByRole('radio', { name, exact: true }));
+    await page.waitForTimeout(2500);
+    const text = (await stats.innerText()).replace(/\s+/g, ' ');
+    note(`畫質${name}：${text}`);
+  }
+  await shot('stats');
 }
 
 export const SCENARIOS = {
@@ -128,6 +145,28 @@ export const SCENARIOS = {
       await shot('confirm');
     },
   },
+  /** 開局放人物：確認後棋子從上方落下，連拍幾張看落下的過程 */
+  'place-drop': {
+    position: 'place',
+    async run({ page, press, shot }) {
+      const values = page.locator('.actions .chips.values button');
+      await target(page, '下').or(values).first().waitFor();
+      if ((await values.count()) > 0) await press(values);
+      await press(target(page, '下'));
+      await press(page.getByRole('button', { name: '確認放這裡' }));
+      for (let i = 0; i < 4; i++) await shot(`drop${i}`);
+    },
+  },
+  /** 打開 ⚙ 設定的「顯示 FPS 與三角形」：左上角出現數字；記下實場景的三角形與 draw calls（軟體繪圖，FPS 不代表實機） */
+  perf: {
+    position: 'move',
+    run: perfRun,
+  },
+  /** 同上，6 人打完的局面（棋盤上人最多） */
+  'perf-end': {
+    position: 'end',
+    run: perfRun,
+  },
   /** 6 人打完且最高分同分、上岸人數也同：結算要說明怎麼分出勝負 */
   tie: {
     position: 'tie',
@@ -150,6 +189,47 @@ export const SCENARIOS = {
       await shot('result');
       await press(peek);
       await shot('board');
+    },
+  },
+  /** 設定分頁：切過去、關掉音效（音量滑桿跟著停用、設定存進這台裝置）、改畫質、切回行動 */
+  settings: {
+    position: 'move',
+    async run({ page, press, shot, note }) {
+      await page.locator('.actions .piece-list button').first().waitFor({ state: 'attached' });
+      await press(
+        page.getByRole('group', { name: '面板分頁' }).getByRole('button', { name: '設定' }),
+      );
+      const panel = page.locator('.settings-panel');
+      await panel.waitFor();
+      await shot('open');
+      const volume = panel.getByRole('slider', { name: '音量', exact: true });
+      if (await volume.isDisabled()) throw new Error('音效預設應該是開的');
+      await press(panel.getByRole('checkbox').first());
+      if (!(await volume.isDisabled())) throw new Error('關掉音效後音量滑桿應該停用');
+      const saved = await page.evaluate(() => localStorage.getItem('sti.sound'));
+      if (JSON.parse(saved ?? '{}').enabled !== false) throw new Error(`設定沒有存下來：${saved}`);
+      note(`已存：${saved}`);
+      // 頭頂形狀：名單旁的符號跟著開關
+      const glyphs = () => page.locator('.players .glyph').count();
+      if ((await glyphs()) === 0) throw new Error('形狀符號預設應該顯示');
+      await press(panel.getByRole('checkbox', { name: '玩家形狀' }));
+      if ((await glyphs()) !== 0) throw new Error('關掉玩家形狀後名單旁不該還有符號');
+      const marks = await page.evaluate(() => localStorage.getItem('sti.marks'));
+      if (JSON.parse(marks ?? '{}').shapes !== false)
+        throw new Error(`形狀設定沒有存下來：${marks}`);
+      note(`形狀：${marks}`);
+      await press(panel.getByRole('radio', { name: '低' }));
+      const quality = await page.evaluate(() => localStorage.getItem('sti.quality'));
+      if (JSON.parse(quality ?? '{}').choice !== 'low')
+        throw new Error(`畫質沒有存下來：${quality}`);
+      note(`畫質：${quality}`);
+      await shot('off');
+      await press(
+        page
+          .getByRole('group', { name: '面板分頁' })
+          .getByRole('button', { name: /^(行動|輪到你)$/ }),
+      );
+      await page.locator('.settings-panel').waitFor({ state: 'detached' });
     },
   },
   /** 移動：選步數牌最多的棋子，走到最遠的一格 */
@@ -241,6 +321,9 @@ for (const name of [
   'repel-shark',
   'surface-whale',
   'surface-shark',
+  'sink-people',
+  'surface-boat',
+  'travel-boat-sail',
 ]) {
   const fixture = name.startsWith('travel-') ? name : `clash-${name}`;
   SCENARIOS[fixture] = {

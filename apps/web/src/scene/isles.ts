@@ -4,7 +4,7 @@ import { CAMPS, CAMP_RADIUS, HEX_RADIUS, PIERS, SAFE_ISLES, toWorld } from '../b
 import { carveBay } from './bay';
 import { ellipse, hexagon, jitter, merge, place, slab, textured, type Point } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
-import { tree } from '../paper/pieces';
+import { fruitTree, tree } from '../paper/pieces';
 import { between, createRng, type Rng } from '../paper/random';
 
 /** 沙灘表面的高度；營地直接在沙灘上，人物和火堆都放在這個高度 */
@@ -104,7 +104,7 @@ export function safeIsles(): THREE.BufferGeometry {
     for (let i = 0; i < 9; i++) {
       parts.push(
         place(
-          tree(between(rng, 0.9, 1.5), rng),
+          (i % 2 === 0 ? tree : fruitTree)(between(rng, 0.9, 1.5), rng),
           sx * between(rng, 13.6, 15.4),
           0.13,
           sz * between(rng, 10.8, 12.6),
