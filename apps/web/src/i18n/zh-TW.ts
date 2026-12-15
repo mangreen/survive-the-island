@@ -240,7 +240,7 @@ export const zhTW = {
       auto: (name: string) => `${name} 斷線中，由電腦暫時代打；他回來就接回座位。`,
       takeOver: '電腦暫時代打',
       keepWaiting: '繼續等',
-      clockYou: (seconds: number) => `輪到你，還有 ${seconds} 秒`,
+      clockYou: (seconds: number) => `你還有 ${seconds} 秒`,
       clockOther: (name: string, seconds: number) => `${name} 還有 ${seconds} 秒`,
       timedOut: (name: string) => `${name} 時間到，電腦替他走了這一步。`,
       takeOverNow: '改由電腦代打',
