@@ -3,6 +3,7 @@ import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
 import {
   attackTimes,
+  dolphinTimes,
   holdMillis,
   showFor,
   showMillis,
@@ -480,5 +481,25 @@ describe('演出節奏', () => {
       expect(show?.kind).toBe('sink');
       expect(botDelay(events, playing, fast)).toBeGreaterThanOrEqual(showMillis(show, fast));
     }
+  });
+});
+
+describe('海豚載人的演出長度', () => {
+  const show = {
+    kind: 'dolphin',
+    player: 0,
+    explorer: 1,
+    color: 0,
+    path: ['0,0', '1,0', '2,0'],
+  } as const;
+
+  it('按「加速」會縮短：每一段都乘上加速比例，總長變短', () => {
+    const normal = dolphinTimes(false);
+    const fast = dolphinTimes(true);
+    expect(fast.surface).toBeLessThan(normal.surface);
+    expect(fast.step).toBeLessThan(normal.step);
+    expect(fast.dive).toBeLessThan(normal.dive);
+    expect(showMillis(show, true)).toBeLessThan(showMillis(show, false));
+    expect(showMillis(show, true)).toBeCloseTo(showMillis(show, false) * 0.6, 5);
   });
 });

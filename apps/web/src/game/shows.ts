@@ -412,6 +412,13 @@ export function repelTimes(fast: boolean) {
   return { strike: strike * rate, after: after * rate };
 }
 
+/** 海豚載人：浮出、每格、潛下；按「加速」要一起縮短（演出、音效、等待時間都用這個） */
+export function dolphinTimes(fast: boolean) {
+  const { surface, step, dive } = SHOW_TIMES.dolphin;
+  const rate = fast ? FAST_RATE : 1;
+  return { surface: surface * rate, step: step * rate, dive: dive * rate };
+}
+
 export function placeTimes(fast: boolean) {
   const { drop, after } = SHOW_TIMES.place;
   const rate = fast ? FAST_RATE : 1;
@@ -489,7 +496,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'die':
       return sum(dieTimes(fast));
     case 'dolphin': {
-      const { surface, step, dive } = SHOW_TIMES.dolphin;
+      const { surface, step, dive } = dolphinTimes(fast);
       return surface + step * (show.path.length - 1) + dive;
     }
     case 'whirlpool':

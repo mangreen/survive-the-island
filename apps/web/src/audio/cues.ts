@@ -10,7 +10,7 @@ import {
   tripTimes,
   volcanoTimes,
   whirlpoolTimes,
-  SHOW_TIMES,
+  dolphinTimes,
   type Show,
   type Trip,
 } from '../game/shows';
@@ -59,7 +59,7 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
     case 'travel':
       return show.trips.flatMap((trip) => tripCues(trip, fast));
     case 'dolphin': {
-      const { surface, step } = SHOW_TIMES.dolphin;
+      const { surface, step } = dolphinTimes(fast);
       return [
         { cue: 'splash', at: 0 },
         { cue: 'dolphin', at: surface * 0.5 },
