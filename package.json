@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "可與朋友連線遊玩的純網頁 3D 紙藝風回合制桌遊",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -30,6 +31,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "ws": ">=8.23.0"
+    }
   }
 }
