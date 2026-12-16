@@ -15,7 +15,18 @@ import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
 import { boarderActions, chooseBoarders, sinkActions, sinkRandom, sinkTile } from './sinking';
-import type { Action, ActionResult, GameSettings, GameState, TurnPhase } from './types';
+import { ruleOptions } from './rules';
+import { finalResult } from './scoring';
+import type {
+  Action,
+  ActionResult,
+  Explorer,
+  GameEvent,
+  GameSettings,
+  GameState,
+  Phase,
+  TurnPhase,
+} from './types';
 
 export { createGame };
 
@@ -23,6 +34,36 @@ const wrongPhase: ActionResult = { ok: false, reason: 'wrong-phase' };
 
 /** 不合法的動作回傳原因，原本的狀態不變 */
 export function applyAction(state: GameState, action: Action): ActionResult {
+  return settle(applyRaw(state, action));
+}
+
+const onBoard = ({ at }: Explorer): boolean =>
+  at.kind === 'tile' || at.kind === 'sea' || at.kind === 'boat';
+
+/**
+ * 每個動作做完之後統一檢查（M8 挑戰規則）：
+ * - 挑戰 #2：場上最後一個人物離場（獲救、被生物或漩渦帶走）遊戲就結束
+ * - 板塊全沉光了（只有 #2 沒開 #4 時才會發生）就略過沉板塊這一步（ADR-0011 C2）
+ */
+function settle(result: ActionResult): ActionResult {
+  if (!result.ok) return result;
+  const { state } = result;
+  const { phase } = state;
+  if (phase.kind !== 'turn') return result;
+  if (ruleOptions(state.settings).lastStand && !state.explorers.some(onBoard)) {
+    const events: GameEvent[] = [...result.events, { type: 'gameEnded', cause: 'lastExplorer' }];
+    const over: Phase = { kind: 'over', cause: 'lastExplorer', result: finalResult(state) };
+    return { ok: true, state: { ...state, phase: over }, events };
+  }
+  if (phase.step === 'sink' && Object.keys(state.tiles).length === 0) {
+    const { player, movesLeft, spent } = phase;
+    const skipped: Phase = { kind: 'turn', player, step: 'roll', movesLeft, spent };
+    return { ...result, state: { ...state, phase: skipped } };
+  }
+  return result;
+}
+
+function applyRaw(state: GameState, action: Action): ActionResult {
   const { phase } = state;
   const notYours: ActionResult = { ok: false, reason: 'not-your-turn' };
 

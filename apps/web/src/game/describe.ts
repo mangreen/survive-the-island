@@ -15,7 +15,7 @@ export const spaced =
 export function statusText(view: PlayerView, name: NameOf): string {
   const text = t.game.status;
   const { phase } = view;
-  if (phase.kind === 'over') return text.over;
+  if (phase.kind === 'over') return text.over[phase.cause];
   if (phase.kind === 'placeExplorers') return text.placeExplorers(name(phase.player));
   if (phase.kind === 'placeBoats') return text.placeBoats(name(phase.player));
   switch (phase.step) {

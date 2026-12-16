@@ -115,7 +115,9 @@ function sentences(
         );
         break;
       case 'tileRevealed':
-        say('revealed', () => text.revealed[event.back]);
+        say('revealed', () =>
+          event.asWhirlpool ? text.revealed.volcanoWhirlpool : text.revealed[event.back],
+        );
         break;
       case 'boatDestroyed':
         say(`wreck ${event.cause}`, (n) => text.wrecked[event.cause](n));

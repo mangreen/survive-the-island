@@ -131,13 +131,14 @@ function revealShow(events: readonly GameEvent[]): Show | null {
   const revealed = events.find((e) => e.type === 'tileRevealed');
   if (!sunk || !revealed) return null;
   const { player, cell } = sunk;
-  if (revealed.back === 'volcano') {
+  if (revealed.back === 'volcano' && !revealed.asWhirlpool) {
     const caught = events.flatMap((e) =>
       e.type === 'explorerFellIn' ? [`explorer:${e.explorerId}`] : [],
     );
     return { kind: 'volcano', player, cell, caught };
   }
-  if (revealed.back !== 'whirlpool') return null;
+  // 挑戰 #2、#4 開著時，火山當作大漩渦（演出一樣是漩渦）
+  if (revealed.back !== 'whirlpool' && revealed.back !== 'volcano') return null;
   const swallowed = events.flatMap((e) => {
     if (e.type === 'explorerLost') return [`explorer:${e.explorerId}`];
     if (e.type === 'boatDestroyed') return [`boat:${e.boatId}`];

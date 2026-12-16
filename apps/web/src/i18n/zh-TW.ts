@@ -475,6 +475,8 @@ export const zhTW = {
         boat: '翻開「船」：這一格出現一艘船。',
         whirlpool: '翻開「大漩渦」：這一格和相鄰海格上的東西全部捲走。',
         volcano: '翻開「火山爆發」：遊戲結束。',
+        // 挑戰 #2、#4 開著時，火山不爆發
+        volcanoWhirlpool: '翻開「火山」：這局當作大漩渦，這一格和相鄰海格上的東西全部捲走。',
       },
       wrecked: {
         serpent: (n: number) => `海蛇撞毀 ${n} 艘船。`,
@@ -538,9 +540,23 @@ export const zhTW = {
       creature: (name: string, die: string) => `${name}：擲到${die}，可以移動一隻`,
       defend: (name: string, die: string) => `${name}：決定要不要防禦${die}`,
       board: (name: string) => `${name}：決定誰上船`,
-      over: '火山爆發，遊戲結束',
+      over: {
+        volcano: '火山爆發，遊戲結束',
+        lastExplorer: '場上沒有人物了，遊戲結束',
+        islandSunk: '板塊全沉了，遊戲結束',
+      },
     },
     winners: (names: string) => `勝利：${names}`,
+    // 遊戲不是火山爆發結束時，結算畫面上先說明原因
+    overBy: {
+      lastExplorer: '最後一個人物離場，遊戲結束。',
+      islandSunk: '最後一片板塊沉沒，遊戲結束。',
+    },
+    // 挑戰 #3（人數決勝）：先列上岸人數，再列分數
+    standingHead: (name: string, score: number, rescued: number) =>
+      `${name}：上岸 ${rescued} 人（${score} 分）`,
+    standingHeadTurns: (name: string, score: number, rescued: number, turns: number) =>
+      `${name}：上岸 ${rescued} 人（${score} 分，進行 ${turns} 回合）`,
     standing: (name: string, score: number, rescued: number) =>
       `${name}：${score} 分（上岸 ${rescued} 人）`,
     standingTurns: (name: string, score: number, rescued: number, turns: number) =>
@@ -549,6 +565,10 @@ export const zhTW = {
       rescued: '最高分同分，上岸人數多的勝。',
       turns: '最高分同分、上岸人數也一樣，比自己進行過的回合數，少的勝（翻出火山的那回合也算）。',
       shared: '分數、上岸人數、進行的回合數都一樣，並列勝利。',
+      // 挑戰 #3（人數決勝）：先比上岸人數，同人數再比分數
+      score: '上岸人數一樣，總分高的勝。',
+      headTurns: '上岸人數、總分都一樣，比自己進行過的回合數，少的勝（翻出火山的那回合也算）。',
+      headShared: '上岸人數、總分、進行的回合數都一樣，並列勝利。',
     },
   },
   roomSettings: {

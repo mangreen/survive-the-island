@@ -131,6 +131,36 @@ describe('整局隨機對局', () => {
     60_000,
   );
 
+  // M8 挑戰 #2 #3 #4 的各種組合：整局都要能結束，結束原因合理，重播一致
+  it.each([2, 4, 6])(
+    '挑戰 #2 #3 #4 任意組合：%i 人整局走得完、重播一致',
+    (players) => {
+      const causes = new Set<string>();
+      for (const lastStand of [false, true]) {
+        for (const headcount of [false, true]) {
+          for (const sunkIsland of [false, true]) {
+            const mode: Partial<GameSettings> = {
+              rules: { lastStand, headcount, sunkIsland },
+            };
+            for (let seed = 0; seed < 2; seed++) {
+              const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+              if (state.phase.kind !== 'over') throw new Error('應該已經結束');
+              causes.add(state.phase.cause);
+              expect(state.phase.result.ranking).toBe(headcount ? 'headcount' : 'score');
+              if (!lastStand && !sunkIsland) expect(state.phase.cause).toBe('volcano');
+              if (seed === 0) {
+                expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+              }
+            }
+          }
+        }
+      }
+      expect(causes).toContain('volcano');
+      expect(causes).toContain('islandSunk');
+    },
+    120_000,
+  );
+
   // 擠船選人要四個人擠在同一片會翻出船的板塊，隨機走很少遇到，在 sinking.test.ts 測
   it('隨機對局有走到其他每一種動作（沉島自然模式另外測）', () => {
     seen.delete('chooseBoarders');

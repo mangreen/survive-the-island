@@ -12,7 +12,7 @@ const render = (props: Partial<Parameters<typeof RoomSettingsHelp>[0]> = {}) =>
 
 describe('RoomSettingsHelp', () => {
   it('規則還沒做完時，畫面跟 M7 一樣：沒有分組、沒有快捷按鈕', () => {
-    const html = render();
+    const html = render({ implemented: [] });
     expect(html).not.toContain('rule-group');
     expect(html).not.toContain(t.roomSettings.presets.base);
     expect(html).toContain(t.roomSettings.tileBacks.title);
@@ -36,5 +36,17 @@ describe('RoomSettingsHelp', () => {
     const title = t.roomSettings.packed.title;
     expect(render({ implemented: RULE_IDS, playerCount: 4 })).not.toContain(`>${title}<`);
     expect(render({ implemented: RULE_IDS, playerCount: 5 })).toContain(`>${title}<`);
+  });
+
+  it('目前已完成的規則（挑戰 #2 #3 #4）：大廳只出現「挑戰」，還沒有擴充', () => {
+    const html = render();
+    expect(html).toContain(t.roomSettings.groups.challenge);
+    expect(html).not.toContain(t.roomSettings.groups.expansion);
+    for (const id of ['lastStand', 'headcount', 'sunkIsland'] as const) {
+      expect(html).toContain(`name="${id}"`);
+    }
+    for (const id of ['crowded', 'packed', 'dolphins', 'squid'] as const) {
+      expect(html).not.toContain(`name="${id}"`);
+    }
   });
 });

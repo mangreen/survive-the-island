@@ -56,6 +56,16 @@ describe('遊戲紀錄', () => {
     ]);
   });
 
+  it('挑戰 #2、#4：火山當作大漩渦時，紀錄說明這局不爆發', () => {
+    const cell = '1,1';
+    expect(
+      one(
+        { type: 'tileRevealed', cause: 'sink', cell, back: 'volcano', asWhirlpool: true },
+        { type: 'gameEnded', cause: 'lastExplorer' },
+      ),
+    ).toEqual([t.game.log.revealed.volcanoWhirlpool]);
+  });
+
   it('一次走一步的移動合成一句；換了棋子就分開', () => {
     const history: LogStep[] = [
       { step: 1, events: [walk(1, 'a')] },

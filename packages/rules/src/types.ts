@@ -59,7 +59,12 @@ export type Phase =
   | { readonly kind: 'placeExplorers'; readonly player: PlayerId }
   | { readonly kind: 'placeBoats'; readonly player: PlayerId }
   | TurnPhase
-  | { readonly kind: 'over'; readonly cause: 'volcano'; readonly result: GameResult };
+  | { readonly kind: 'over'; readonly cause: GameEndCause; readonly result: GameResult };
+
+/**
+ * 遊戲怎麼結束的：翻出火山爆發；挑戰 #2 最後一個人物離場；挑戰 #4 最後一片板塊移走。
+ */
+export type GameEndCause = 'volcano' | 'lastExplorer' | 'islandSunk';
 
 export interface PlayerScore {
   readonly player: PlayerId;
@@ -71,6 +76,8 @@ export interface PlayerScore {
 }
 
 export interface GameResult {
+  /** 排名依據：`score` 先比分值總和；`headcount`（挑戰 #3）先比救出人數，同數再比分值總和 */
+  readonly ranking: 'score' | 'headcount';
   /** 依名次排列；並列時座位在前的先列 */
   readonly standings: readonly PlayerScore[];
   /** 多於一人表示共享勝利 */
@@ -326,6 +333,8 @@ export type GameEvent =
       readonly cause: 'sink';
       readonly cell: CellKey;
       readonly back: ImmediateKind;
+      /** 挑戰 #2／#4 開著時，翻出的火山不爆發，當作大漩渦（只會出現在 back 是 volcano 時） */
+      readonly asWhirlpool?: true;
     }
   | {
       readonly type: 'creaturePlaced';
@@ -347,7 +356,7 @@ export type GameEvent =
       readonly explorerId: number;
       readonly boatId: number;
     }
-  | { readonly type: 'gameEnded'; readonly cause: 'volcano' }
+  | { readonly type: 'gameEnded'; readonly cause: GameEndCause }
   | { readonly type: 'playSkipped'; readonly cause: 'player'; readonly player: PlayerId }
   /** 打出的板塊是公開的（HID-5） */
   | {

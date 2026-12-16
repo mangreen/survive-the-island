@@ -8,7 +8,7 @@ import {
 } from 'react';
 import type { RenderStats } from '../scene/boardScene';
 import { colorsOf } from '@sti/rules';
-import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
+import type { Action, CellKey, PlayerId, PlayerScore, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
 import { describeLink, type LinkInfo } from '../online/linkInfo';
 import { edgeStyle } from './edge';
@@ -33,7 +33,7 @@ import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
-import { tieBreak } from './result';
+import { tieBreak, type TieBreak } from './result';
 import { StepBadges } from './StepBadges';
 import { SubjectNumbers } from './SubjectNumbers';
 import { TargetNumbers } from './TargetNumbers';
@@ -460,6 +460,20 @@ export function GameScreen({
     sound.play(over.winners.includes(view.you) ? 'fanfare' : 'lose');
   }, [over, view.you]);
   const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
+  /** 結算的一行：挑戰 #3 先列上岸人數；同分要比回合數的人多列回合數 */
+  const standingLine = (s: PlayerScore, headcount: boolean, how: TieBreak) => {
+    const withTurns =
+      (how.kind === 'turns' || how.kind === 'headTurns') && how.compared.has(s.player);
+    const [who, score, rescued, turns] = [name(s.player), s.score, s.rescued, s.turns] as const;
+    if (headcount) {
+      return withTurns
+        ? text.standingHeadTurns(who, score, rescued, turns)
+        : text.standingHead(who, score, rescued);
+    }
+    return withTurns
+      ? text.standingTurns(who, score, rescued, turns)
+      : text.standing(who, score, rescued);
+  };
   const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
@@ -632,15 +646,14 @@ export function GameScreen({
         {over && !confirming && !peeking && (
           <div className="result">
             {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
+            {view.phase.kind === 'over' && view.phase.cause !== 'volcano' && (
+              <p>{text.overBy[view.phase.cause]}</p>
+            )}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             {tie.kind !== 'none' && <p>{text.tie[tie.kind]}</p>}
             <ol>
               {over.standings.map((s) => (
-                <li key={s.player}>
-                  {tie.kind === 'turns' && tie.compared.has(s.player)
-                    ? text.standingTurns(name(s.player), s.score, s.rescued, s.turns)
-                    : text.standing(name(s.player), s.score, s.rescued)}
-                </li>
+                <li key={s.player}>{standingLine(s, over.ranking === 'headcount', tie)}</li>
               ))}
             </ol>
             <button type="button" onClick={() => setPeeking(true)}>
