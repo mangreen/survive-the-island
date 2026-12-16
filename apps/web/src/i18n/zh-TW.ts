@@ -16,6 +16,69 @@ type RoomSettingText = {
 const creatureNames = { serpent: '海蛇', shark: '鯊魚', whale: '鯨魚' } as const;
 
 const roomSettings: RoomSettingText = {
+  version: {
+    title: '規則版本',
+    options: {
+      atlantis: { label: 'Atlantis', effect: '逃離亞特蘭提斯，可加擴充。' },
+    },
+  },
+  dolphins: {
+    title: '潛水骰與海豚',
+    options: {
+      off: { label: '關閉', effect: '用原本的生物骰。' },
+      on: { label: '開啟', effect: '改擲潛水骰，海豚護泳者。' },
+    },
+  },
+  squid: {
+    title: '巨型烏賊',
+    options: {
+      off: { label: '關閉', effect: '沒有巨型烏賊。' },
+      add: { label: '加入遊戲', effect: '烏賊與鯨魚並存。' },
+      replace: { label: '取代鯨魚', effect: '烏賊接手鯨魚的位置。' },
+    },
+  },
+  squidStrength: {
+    title: '烏賊強度',
+    options: {
+      standard: { label: '標準', effect: '放上場時移除一人。' },
+      mild: { label: '溫和', effect: '放上場時不移除人。' },
+    },
+  },
+  crowded: {
+    title: '擁擠',
+    options: {
+      off: { label: '關閉', effect: '開局每格 1 人。' },
+      on: { label: '開啟', effect: '內陸板塊可放 2 人。' },
+    },
+  },
+  lastStand: {
+    title: '撐到最後',
+    options: {
+      off: { label: '關閉', effect: '火山翻出就結束。' },
+      on: { label: '開啟', effect: '人物都處理完才結束。' },
+    },
+  },
+  headcount: {
+    title: '人數決勝',
+    options: {
+      off: { label: '關閉', effect: '比人物分值總和。' },
+      on: { label: '開啟', effect: '比救出幾人，忽略分值。' },
+    },
+  },
+  sunkIsland: {
+    title: '全島沉沒',
+    options: {
+      off: { label: '關閉', effect: '火山翻出就結束。' },
+      on: { label: '開啟', effect: '板塊全沉光才結束。' },
+    },
+  },
+  packed: {
+    title: '大擁擠',
+    options: {
+      off: { label: '關閉', effect: '人物數依人數減少。' },
+      on: { label: '開啟', effect: '10 人全上場，可共站。' },
+    },
+  },
   tileBacks: {
     title: '板塊背面內容',
     options: {
@@ -492,6 +555,8 @@ export const zhTW = {
     heading: '房間設定',
     intro: '房主開局前設定；不確定就用預設。',
     defaultTag: '預設',
+    groups: { version: '規則版本', expansion: '擴充', challenge: '挑戰' },
+    presets: { expansions: '全部擴充', base: '全部關閉' },
     ...roomSettings,
   },
 } as const;

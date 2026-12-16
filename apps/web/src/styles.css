@@ -1714,3 +1714,25 @@ button:disabled {
   margin-right: 0.25em;
   vertical-align: -0.2em;
 }
+
+/* 規則版本、擴充、挑戰：分組收合，快捷按鈕要有足夠的觸控面積 */
+.room-settings .rule-group {
+  margin: 0.5rem 0;
+}
+.room-settings .rule-group > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.room-settings .presets {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0 0.5rem;
+}
+.room-settings .presets button {
+  min-height: 44px;
+  padding: 0 1rem;
+}

@@ -12,6 +12,7 @@ import {
   type Terrain,
 } from './board';
 import { createRandom, type Seed } from './random';
+import { RULES_PROBLEM_TEXT, rulesProblem } from './rules';
 import { TILE_KINDS, allocateBacks, type TileKind } from './tiles';
 import { turnStart } from './turn';
 import type {
@@ -61,6 +62,8 @@ export function colorsOf(settings: GameSettings, player: PlayerId): ColorId[] {
 
 function checkSettings(settings: GameSettings): void {
   const { colorOrder, placement } = settings;
+  const problem = rulesProblem(settings.playerCount, settings.rules);
+  if (problem) throw new Error(RULES_PROBLEM_TEXT[problem]);
   if (placement !== undefined && placement !== 'linear' && placement !== 'snake') {
     throw new Error(`不支援的置放順序：${String(placement)}`);
   }

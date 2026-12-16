@@ -27,4 +27,31 @@ describe('gameSettings', () => {
     expect(settings.placement).toBe('snake');
     expect(() => createGame(settings, [1, 2, 3, 4])).not.toThrow();
   });
+
+  it('規則開關帶進引擎設定；全關時完全不帶 rules（跟 M8 之前的格式一樣）', () => {
+    expect('rules' in gameSettings(DEFAULT_SELECTION, 4)).toBe(false);
+    const settings = gameSettings(
+      {
+        ...DEFAULT_SELECTION,
+        dolphins: 'on',
+        squid: 'replace',
+        squidStrength: 'mild',
+        packed: 'on',
+      },
+      6,
+    );
+    expect(settings.rules).toEqual({
+      dolphins: true,
+      squid: 'replace',
+      squidStrength: 'mild',
+      packed: true,
+    });
+    expect(() => createGame(settings, [1, 2, 3, 4])).not.toThrow();
+  });
+
+  it('改成 4 人後，之前選的大擁擠不會帶進去（只有 5–6 人能用）', () => {
+    const selection = { ...DEFAULT_SELECTION, packed: 'on' } as typeof DEFAULT_SELECTION;
+    expect(gameSettings(selection, 4).rules).toBeUndefined();
+    expect(() => createGame(gameSettings(selection, 4), [1, 2, 3, 4])).not.toThrow();
+  });
 });
