@@ -101,12 +101,11 @@ describe('規則版本與擴充、挑戰', () => {
     expect(on(crowded, { packed: 'on' })).toMatchObject({ crowded: 'off', packed: 'on' });
   });
 
-  it('快捷：全部擴充只開擴充、不動挑戰；全部關閉回到基本規則', () => {
+  it('快捷：全部擴充只開擴充、不動挑戰；恢復預設回到基本規則', () => {
     const challenge = on(DEFAULT_SELECTION, { lastStand: 'on' });
     const expanded = changeSetting(challenge, RULE_PRESETS.expansions);
     expect(rulesSetting(expanded, 4)).toEqual({ dolphins: true, squid: 'add', lastStand: true });
-    const cleared = changeSetting(expanded, RULE_PRESETS.base);
-    expect(rulesSetting(cleared, 4)).toBeUndefined();
+    expect(rulesSetting(DEFAULT_SELECTION, 4)).toBeUndefined();
   });
 
   it('不管怎麼選、幾個人，轉出來的規則設定引擎都接受', () => {

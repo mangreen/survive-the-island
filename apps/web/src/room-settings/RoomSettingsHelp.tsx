@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { t } from '../i18n';
 import {
+  DEFAULT_SELECTION,
   IMPLEMENTED_RULES,
   RULE_GROUPS,
   RULE_PRESETS,
@@ -68,43 +69,40 @@ export function RoomSettingsHelp({
     );
   };
 
-  const ruleGroups = GROUPS.filter((group) => visible.some((id) => groupOf(id) === group));
-  const others = visible.filter((id) => groupOf(id) === undefined);
+  const sections: { id: RuleGroupId | 'advanced'; ids: RoomSettingId[] }[] = [
+    ...GROUPS.map((id) => ({ id, ids: visible.filter((setting) => groupOf(setting) === id) })),
+    { id: 'advanced' as const, ids: visible.filter((id) => groupOf(id) === undefined) },
+  ].filter((section) => section.ids.length > 0);
+  // 版本與進階設定（本來就有的那些）一直展開；擴充與挑戰預設收合，小螢幕才不用捲很久
+  const openByDefault = (id: string) => id === 'version' || id === 'advanced';
 
   return (
     <section className="room-settings">
       <h2>{text.heading}</h2>
       <p className="intro">{text.intro}</p>
-      {ruleGroups.map((group) => (
-        // 版本一直展開；擴充與挑戰預設收合，小螢幕才不用捲很久
-        <details key={group} className="rule-group" open={group === 'version' || undefined}>
-          <summary>{text.groups[group]}</summary>
-          {group !== 'version' && (
+      <div className="presets">
+        <button type="button" onClick={() => onChange(DEFAULT_SELECTION)}>
+          {text.presets.reset}
+        </button>
+      </div>
+      {sections.map(({ id, ids }) => (
+        <details key={id} className="rule-group" open={openByDefault(id) || undefined}>
+          <summary>{text.groups[id]}</summary>
+          {id === 'expansion' && (
             <div className="presets">
-              {group === 'expansion' && (
-                <button
-                  type="button"
-                  onClick={() => onChange(changeSetting(selected, RULE_PRESETS.expansions))}
-                >
-                  {text.presets.expansions}
-                </button>
-              )}
               <button
                 type="button"
-                onClick={() => onChange(changeSetting(selected, RULE_PRESETS.base))}
+                onClick={() => onChange(changeSetting(selected, RULE_PRESETS.expansions))}
               >
-                {text.presets.base}
+                {text.presets.expansions}
               </button>
             </div>
           )}
-          {visible
-            .filter((id) => groupOf(id) === group)
-            .map((id) => (
-              <Fragment key={id}>{field(id)}</Fragment>
-            ))}
+          {ids.map((setting) => (
+            <Fragment key={setting}>{field(setting)}</Fragment>
+          ))}
         </details>
       ))}
-      {others.map(field)}
     </section>
   );
 }

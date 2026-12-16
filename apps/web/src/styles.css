@@ -1723,8 +1723,28 @@ button:disabled {
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
   font-weight: 700;
   cursor: pointer;
+  list-style: none;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.room-settings .rule-group > summary::-webkit-details-marker {
+  display: none;
+}
+/* 右側的箭頭表示可以點：收起向下、展開向上 */
+.room-settings .rule-group > summary::after {
+  content: '▾';
+  margin-left: auto;
+}
+.room-settings .rule-group[open] > summary::after {
+  content: '▴';
+}
+.room-settings .rule-group[open] > summary {
+  margin-bottom: 0.5rem;
 }
 .room-settings .presets {
   display: flex;
