@@ -575,8 +575,8 @@ export const zhTW = {
     heading: '房間設定',
     intro: '房主開局前設定；不確定就用預設。',
     defaultTag: '預設',
-    groups: { version: '規則版本', expansion: '擴充', challenge: '挑戰' },
-    presets: { expansions: '全部擴充', base: '全部關閉' },
+    groups: { version: '規則版本', expansion: '擴充', challenge: '挑戰', advanced: '進階設定' },
+    presets: { expansions: '全部擴充', reset: '恢復預設' },
     ...roomSettings,
   },
 } as const;

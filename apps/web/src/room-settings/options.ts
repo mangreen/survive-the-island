@@ -63,21 +63,10 @@ export type RuleGroupId = keyof typeof RULE_GROUPS;
  */
 export const IMPLEMENTED_RULES: readonly RoomSettingId[] = ['lastStand', 'headcount', 'sunkIsland'];
 
-/** 一次開關多個選項的快捷：只動已實作的 */
+/** 一次開多個選項的快捷（全部恢復預設用 `DEFAULT_SELECTION`） */
 export const RULE_PRESETS = {
   /** 擴充全開（烏賊用「加入」模式），挑戰不動 */
   expansions: { dolphins: 'on', squid: 'add' },
-  /** 擴充與挑戰全關＝Atlantis 基本規則 */
-  base: {
-    dolphins: 'off',
-    squid: 'off',
-    squidStrength: 'standard',
-    crowded: 'off',
-    lastStand: 'off',
-    headcount: 'off',
-    sunkIsland: 'off',
-    packed: 'off',
-  },
 } as const satisfies Record<string, Partial<Record<RoomSettingId, string>>>;
 
 /** 目前人數與模式下，大廳要顯示哪些設定（依 `ROOM_SETTINGS` 的順序） */

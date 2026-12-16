@@ -11,25 +11,38 @@ const render = (props: Partial<Parameters<typeof RoomSettingsHelp>[0]> = {}) =>
   );
 
 describe('RoomSettingsHelp', () => {
-  it('規則還沒做完時，畫面跟 M7 一樣：沒有分組、沒有快捷按鈕', () => {
+  it('規則還沒做完時：只有「進階設定」（本來就有的設定），沒有擴充、挑戰', () => {
     const html = render({ implemented: [] });
-    expect(html).not.toContain('rule-group');
-    expect(html).not.toContain(t.roomSettings.presets.base);
+    expect(html.split('<details')).toHaveLength(2);
+    expect(html).toContain(t.roomSettings.groups.advanced);
+    expect(html).not.toContain(t.roomSettings.groups.challenge);
+    expect(html).not.toContain(t.roomSettings.presets.expansions);
     expect(html).toContain(t.roomSettings.tileBacks.title);
   });
 
-  it('擴充與挑戰分組收合，各有「全部關閉」；只有擴充有「全部擴充」', () => {
+  it('擴充、挑戰、進階設定各是一個可收合的區塊；進階設定預設展開，擴充與挑戰預設收合', () => {
     const html = render({ implemented: RULE_IDS });
     const groups = html.split('<details').slice(1);
-    expect(groups).toHaveLength(2);
-    expect(groups.every((g) => !g.startsWith(' class="rule-group" open'))).toBe(true);
-    const [expansion, challenge] = groups as [string, string];
+    expect(groups).toHaveLength(3);
+    const [expansion, challenge, advanced] = groups as [string, string, string];
     expect(expansion).toContain(t.roomSettings.groups.expansion);
-    expect(expansion).toContain(t.roomSettings.presets.expansions);
-    expect(expansion).toContain(t.roomSettings.presets.base);
     expect(challenge).toContain(t.roomSettings.groups.challenge);
+    expect(advanced).toContain(t.roomSettings.groups.advanced);
+    expect(expansion).not.toContain(' open=""');
+    expect(challenge).not.toContain(' open=""');
+    expect(advanced.startsWith(' class="rule-group" open=""')).toBe(true);
+    // 進階設定裡是原本那五項
+    for (const id of ['tileBacks', 'creatures', 'sinking', 'placement', 'seating'] as const) {
+      expect(advanced).toContain(t.roomSettings[id].title);
+    }
+  });
+
+  it('只有擴充區有「全部擴充」；整個房間設定有一顆「恢復預設」', () => {
+    const html = render({ implemented: RULE_IDS });
+    const [expansion, challenge] = html.split('<details').slice(1) as [string, string];
+    expect(expansion).toContain(t.roomSettings.presets.expansions);
     expect(challenge).not.toContain(t.roomSettings.presets.expansions);
-    expect(challenge).toContain(t.roomSettings.presets.base);
+    expect(html.split(t.roomSettings.presets.reset)).toHaveLength(2);
   });
 
   it('大擁擠只有 5 人以上才出現', () => {
