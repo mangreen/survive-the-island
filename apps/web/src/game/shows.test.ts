@@ -239,6 +239,24 @@ describe('翻開板塊的大場面', () => {
     expect(holdMillis(show, false)).toBe(showMillis(show, false));
   });
 
+  it('挑戰 #2、#4：火山當作大漩渦，演出和大漩渦一樣，不演爆發', () => {
+    const show = showFor(
+      [
+        sunk,
+        fell,
+        { type: 'tileRevealed', cause: 'sink', cell: '3,3', back: 'volcano', asWhirlpool: true },
+        { type: 'explorerLost', cause: 'whirlpool', explorerId: 3, cell: '3,3' },
+      ],
+      view,
+    );
+    expect(show).toEqual({
+      kind: 'whirlpool',
+      player: 2,
+      cell: '3,3',
+      swallowed: ['explorer:3'],
+    });
+  });
+
   it('其他板塊只有單純下沉；骰子停下就能操作', () => {
     expect(showFor([sunk, reveal('whale')], view)?.kind).toBe('sink');
     const die = showFor([rolled('shark')], view);

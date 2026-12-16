@@ -61,7 +61,7 @@ export type RuleGroupId = keyof typeof RULE_GROUPS;
  * 引擎已經有作用的規則開關。**沒做完的不顯示**：選了卻沒效果會誤導玩家。
  * 每個規則的 PR 完成引擎之後才把它加進來（M8-2：#2 #3 #4；M8-3：#1 #5；M8-4：海豚；M8-6：烏賊）。
  */
-export const IMPLEMENTED_RULES: readonly RoomSettingId[] = [];
+export const IMPLEMENTED_RULES: readonly RoomSettingId[] = ['lastStand', 'headcount', 'sunkIsland'];
 
 /** 一次開關多個選項的快捷：只動已實作的 */
 export const RULE_PRESETS = {

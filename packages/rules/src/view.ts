@@ -37,10 +37,10 @@ const copyPieces = (pieces: readonly Piece[]): Piece[] =>
 /** 階段裡都是公開資訊；陣列另外複製，改畫面資料才不會改到遊戲狀態 */
 function copyPhase(phase: Phase): Phase {
   if (phase.kind === 'over') {
-    const { standings, winners } = phase.result;
+    const { ranking, standings, winners } = phase.result;
     return {
       ...phase,
-      result: { standings: standings.map((s) => ({ ...s })), winners: [...winners] },
+      result: { ranking, standings: standings.map((s) => ({ ...s })), winners: [...winners] },
     };
   }
   if (phase.kind !== 'turn') return { ...phase };

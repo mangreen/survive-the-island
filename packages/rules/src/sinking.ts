@@ -3,6 +3,7 @@ import { TERRAINS, neighbors, type CellKey } from './board';
 import { defensePhase } from './creatures';
 import { createEffects, crewOf, type Effects } from './effects';
 import { createRandom } from './random';
+import { ruleOptions } from './rules';
 import { finalResult } from './scoring';
 import { isImmediate, type ImmediateKind } from './tiles';
 import type { Action, ActionResult, GameState, Phase, RejectReason, TurnPhase } from './types';
@@ -12,6 +13,12 @@ type SinkTile = Extract<Action, { type: 'sinkTile' }>;
 type ChooseBoarders = Extract<Action, { type: 'chooseBoarders' }>;
 
 const BOAT_CAPACITY = 3;
+
+/** 挑戰 #2（撐到最後）或 #4（全島沉沒）開著時，翻出火山當作大漩渦 */
+const volcanoIsWhirlpool = (state: GameState): boolean => {
+  const { lastStand, sunkIsland } = ruleOptions(state.settings);
+  return lastStand || sunkIsland;
+};
 
 const isLand = (state: GameState, cell: CellKey): boolean => Object.hasOwn(state.tiles, cell);
 
@@ -132,10 +139,22 @@ function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: Immedi
       whirlpool(effects, cell);
       break;
     case 'volcano':
+      // 挑戰 #2、#4：火山不爆發，當作大漩渦，遊戲照常進行
+      if (volcanoIsWhirlpool(effects.state())) {
+        whirlpool(effects, cell);
+        break;
+      }
       effects.events.push({ type: 'gameEnded', cause: 'volcano' });
       return { kind: 'over', cause: 'volcano', result: finalResult(effects.state()) };
   }
   return afterSink(phase);
+}
+
+function endIsland(effects: Effects): ActionResult {
+  effects.events.push({ type: 'gameEnded', cause: 'islandSunk' });
+  const state = effects.state();
+  const phase: Phase = { kind: 'over', cause: 'islandSunk', result: finalResult(state) };
+  return { ok: true, state: { ...state, phase }, events: effects.events };
 }
 
 function sink(state: GameState, phase: TurnPhase, cell: CellKey): ActionResult {
@@ -152,10 +171,22 @@ function sink(state: GameState, phase: TurnPhase, cell: CellKey): ActionResult {
     effects.events.push({ type: 'explorerFellIn', cause: 'sink', explorerId: id, cell });
   }
 
+  // 挑戰 #4：最後一片板塊一移走遊戲就結束，不再處理板塊背面
+  const lastTile = ruleOptions(state.settings).sunkIsland && Object.keys(tiles).length === 0;
+  const asWhirlpool = back === 'volcano' && volcanoIsWhirlpool(state);
   let next: Phase;
   if (isImmediate(back)) {
-    effects.events.push({ type: 'tileRevealed', cause: 'sink', cell, back });
+    effects.events.push({
+      type: 'tileRevealed',
+      cause: 'sink',
+      cell,
+      back,
+      ...(asWhirlpool && { asWhirlpool: true as const }),
+    });
+    if (lastTile) return endIsland(effects);
     next = resolve(effects, phase, cell, back);
+  } else if (lastTile) {
+    return endIsland(effects);
   } else {
     // SINK-4
     effects.patch({
