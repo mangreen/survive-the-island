@@ -1,5 +1,6 @@
 import type { CellKey, Terrain } from './board';
 import type { RandomState } from './random';
+import type { RulesSetting } from './rules';
 import type { DiveKind, HandKind, ImmediateKind, TileBacksMode, TileKind } from './tiles';
 
 /** 座位編號，0 是起始玩家，依順時針遞增 */
@@ -24,6 +25,8 @@ export interface GameSettings {
    * 第 p × 每人色數 + i 欄）。省略就是座位順序，即玩家 p 拿顏色 p。拿來隨機分配顏色。
    */
   readonly colorOrder?: readonly ColorId[];
+  /** 規則版本與擴充、挑戰開關；省略＝Atlantis 基本規則（見 `rules.ts`） */
+  readonly rules?: RulesSetting;
 }
 
 export type TurnPhase = {
