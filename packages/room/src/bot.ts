@@ -143,6 +143,9 @@ function score(view: PlayerView, read: Reader, action: Action): number {
     }
     case 'moveBoat':
       return sailTo(action.boat, action.cell);
+    case 'driftBoat':
+      // 挑戰 #5：調走離安全島最遠、最沒用的那艘空船
+      return TO_SHORE.get(read.boats.get(action.boat)!)!;
     case 'endMove':
     case 'skipPlay':
     case 'skipCreature':

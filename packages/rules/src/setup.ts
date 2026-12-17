@@ -12,7 +12,7 @@ import {
   type Terrain,
 } from './board';
 import { createRandom, type Seed } from './random';
-import { RULES_PROBLEM_TEXT, rulesProblem } from './rules';
+import { RULES_PROBLEM_TEXT, rulesProblem, ruleOptions } from './rules';
 import { TILE_KINDS, allocateBacks, type TileKind } from './tiles';
 import { turnStart } from './turn';
 import type {
@@ -41,8 +41,11 @@ const BOATS_PER_PLAYER: Readonly<Record<number, readonly number[]>> = {
   6: [1, 1, 1, 1, 2, 2],
 };
 
-function startingValues(playerCount: number): number[] {
+function startingValues(settings: GameSettings): number[] {
+  const { playerCount } = settings;
   const values: number[] = [...FULL_VALUES];
+  // 挑戰 #5：10 個人物全上場，不拿掉
+  if (ruleOptions(settings).packed) return values;
   for (const removed of REMOVED_VALUES[playerCount] ?? []) {
     values.splice(values.indexOf(removed), 1);
   }
@@ -90,7 +93,9 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
   if (settings.twoColors && settings.playerCount !== 2) throw new Error('只有 2 人能各執兩色');
   checkSettings(settings);
   // SET-9：每色 2 艘
-  const boatsToPlace = perColor.map((count) => count * colorsPerPlayer(settings));
+  // 挑戰 #5：每人 2 艘船（6 人剛好 12 艘，沒有備用）
+  const boats = ruleOptions(settings).packed ? perColor.map(() => 2) : perColor;
+  const boatsToPlace = boats.map((count) => count * colorsPerPlayer(settings));
   const random = createRandom(seed);
 
   const terrains = random.shuffle(
@@ -121,7 +126,7 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
     explorers: [],
     supply: players
       .flatMap((player) => colorsOf(settings, player))
-      .map(() => startingValues(settings.playerCount)),
+      .map(() => startingValues(settings)),
     boatsToPlace,
     boats: [],
     serpents: SERPENT_STARTS.map((hex, id) => ({ id, cell: hexKey(hex) })),
@@ -156,13 +161,31 @@ const hasEmptyTile = (state: GameState): boolean =>
 function explorerCellProblem(
   state: GameState,
   player: PlayerId,
+  color: ColorId,
   cell: CellKey,
 ): RejectReason | null {
   if (!Object.hasOwn(state.tiles, cell)) return 'no-tile';
   const occupants = state.explorers.filter((e) => tileOf(e) === cell);
+  if (ruleOptions(state.settings).crowded) return crowdedProblem(state, cell, color, occupants);
   if (hasEmptyTile(state)) return occupants.length > 0 ? 'tile-occupied' : null;
-  // 板塊放滿之後只會剩 6 人局的最後兩人
+  // 板塊放滿之後才能疊：6 人局的最後兩人，或挑戰 #5（每格最多 2 個）
+  if (occupants.length >= 2) return 'tile-occupied';
   return occupants.some((e) => e.owner === player) ? 'own-color-on-tile' : null;
+}
+
+/**
+ * 挑戰 #1 擁擠：緊鄰海格的海岸板塊最多 1 個人物，內陸板塊最多 2 個；
+ * 同一個顏色不能放兩個在同一格；不用先放滿才能疊（ADR-0011 C4、C5）。
+ */
+function crowdedProblem(
+  state: GameState,
+  cell: CellKey,
+  color: ColorId,
+  occupants: readonly Explorer[],
+): RejectReason | null {
+  const coast = neighbors(cell).some((other) => !Object.hasOwn(state.tiles, other));
+  if (occupants.length >= (coast ? 1 : 2)) return 'tile-occupied';
+  return occupants.some((e) => e.color === color) ? 'own-color-on-tile' : null;
 }
 
 export function placeExplorer(
@@ -173,7 +196,7 @@ export function placeExplorer(
   if (!colorsOf(state.settings, player).includes(color)) {
     return { ok: false, reason: 'not-your-color' };
   }
-  const problem = explorerCellProblem(state, player, cell);
+  const problem = explorerCellProblem(state, player, color, cell);
   if (problem) return { ok: false, reason: problem };
   const remaining = [...state.supply[color]!];
   const index = remaining.indexOf(value);
@@ -258,11 +281,11 @@ export function setupActions(state: GameState): Action[] {
     const choices = colorsOf(state.settings, player).flatMap((color) =>
       [...new Set(state.supply[color])].map((value) => ({ color, value })),
     );
-    return Object.keys(state.tiles)
-      .filter((cell) => explorerCellProblem(state, player, cell) === null)
-      .flatMap((cell) =>
-        choices.map((choice): Action => ({ type: 'placeExplorer', player, cell, ...choice })),
-      );
+    return Object.keys(state.tiles).flatMap((cell) =>
+      choices
+        .filter(({ color }) => explorerCellProblem(state, player, color, cell) === null)
+        .map((choice): Action => ({ type: 'placeExplorer', player, cell, ...choice })),
+    );
   }
   if (phase.kind === 'placeBoats') {
     return CELLS.map(hexKey)

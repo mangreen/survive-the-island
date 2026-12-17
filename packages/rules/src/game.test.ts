@@ -161,6 +161,36 @@ describe('整局隨機對局', () => {
     120_000,
   );
 
+  // M8 挑戰 #1、#5：整局走得完、重播一致（#5 另外要有人用到迷你移動）
+  it.each([
+    [2, { crowded: true }],
+    [4, { crowded: true, lastStand: true }],
+    [6, { crowded: true, headcount: true }],
+    [5, { packed: true }],
+    [6, { packed: true, sunkIsland: true }],
+  ] as const)(
+    '%i 人、規則 %j：整局走得完、重播一致',
+    (players, rules) => {
+      let mini = 0;
+      for (let seed = 0; seed < 3; seed++) {
+        const mode: Partial<GameSettings> = { rules };
+        const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+        expect(state.phase.kind).toBe('over');
+        expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+        // 重播一遍數有幾次迷你移動
+        let current = createGame({ ...settings(players), ...mode }, gameSeed);
+        for (const action of actions) {
+          const result = applyAction(current, action);
+          if (!result.ok) throw new Error(result.reason);
+          if (current.phase.kind === 'turn' && current.phase.step === 'mini') mini++;
+          current = result.state;
+        }
+      }
+      if ('packed' in rules) expect(mini).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
   // 擠船選人要四個人擠在同一片會翻出船的板塊，隨機走很少遇到，在 sinking.test.ts 測
   it('隨機對局有走到其他每一種動作（沉島自然模式另外測）', () => {
     seen.delete('chooseBoarders');

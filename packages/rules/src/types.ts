@@ -53,6 +53,10 @@ export type TurnPhase = {
     }
   /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
   | { readonly step: 'board'; readonly boat: number }
+  /** 挑戰 #5：沉板塊後的迷你移動；queue[0] 現在可以用 1 點移動（可以不用） */
+  | { readonly step: 'mini'; readonly queue: readonly MiniMove[] }
+  /** 挑戰 #5：翻出船板塊但 12 艘船都用完了，翻板的人從場上選一艘空船放到 cell */
+  | { readonly step: 'drift'; readonly cell: CellKey }
 );
 
 export type Phase =
@@ -140,6 +144,14 @@ export interface GameState {
   /** 下一個新棋子的編號；離場的編號不重複使用 */
   readonly nextIds: Readonly<Record<'boat' | 'shark' | 'whale', number>>;
   readonly hands: readonly (readonly HandKind[])[];
+  /** 挑戰 #5：剛沉的板塊上有人物落水，等這一步處理完要輪流給 1 點迷你移動（見 `MiniMove`） */
+  readonly pendingMini?: readonly MiniMove[];
+}
+
+/** 挑戰 #5：這位玩家有 1 點移動，只能用在這些人物身上（剛沉的那片板塊上的人物） */
+export interface MiniMove {
+  readonly player: PlayerId;
+  readonly explorers: readonly number[];
 }
 
 export type Action =
@@ -201,6 +213,8 @@ export type Action =
   | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
   /** 沉島自然模式：由引擎挑（ROOM-6） */
   | { readonly type: 'sinkRandom'; readonly player: PlayerId }
+  /** 挑戰 #5：選哪艘空船漂到剛沉的那格 */
+  | { readonly type: 'driftBoat'; readonly player: PlayerId; readonly boat: number }
   | {
       readonly type: 'chooseBoarders';
       readonly player: PlayerId;
@@ -237,7 +251,8 @@ export type RejectReason =
   | 'not-swimmer'
   | 'bad-path'
   | 'unknown-creature'
-  | 'same-cell';
+  | 'same-cell'
+  | 'bad-drift-boat';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -282,6 +297,8 @@ export type GameEvent =
       readonly from: ExplorerAt;
       readonly to: Destination;
     }
+  /** 挑戰 #5：船板塊翻出，12 艘船都用完了，也沒有空船可以放 */
+  | { readonly type: 'boatMissing'; readonly cause: 'sink'; readonly cell: CellKey }
   | {
       readonly type: 'boatMoved';
       readonly cause: Extract<Cause, 'move' | 'tile'>;
