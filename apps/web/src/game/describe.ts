@@ -25,6 +25,8 @@ export function statusText(view: PlayerView, name: NameOf): string {
       return text.creature(name(phase.player), t.game.creatures[phase.die]);
     case 'defend':
       return text.defend(name(phase.ask[0]!), t.game.creatures[phase.die]);
+    case 'mini':
+      return text.mini(name(phase.queue[0]!.player));
     default:
       return text[phase.step](name(phase.player));
   }
@@ -34,5 +36,7 @@ export function statusText(view: PlayerView, name: NameOf): string {
 export function playerToAct(view: PlayerView): PlayerId | null {
   const { phase } = view;
   if (phase.kind === 'over') return null;
-  return phase.kind === 'turn' && phase.step === 'defend' ? phase.ask[0]! : phase.player;
+  if (phase.kind === 'turn' && phase.step === 'defend') return phase.ask[0]!;
+  if (phase.kind === 'turn' && phase.step === 'mini') return phase.queue[0]!.player;
+  return phase.player;
 }

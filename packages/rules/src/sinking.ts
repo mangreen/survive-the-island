@@ -6,13 +6,26 @@ import { createRandom } from './random';
 import { ruleOptions } from './rules';
 import { finalResult } from './scoring';
 import { isImmediate, type ImmediateKind } from './tiles';
-import type { Action, ActionResult, GameState, Phase, RejectReason, TurnPhase } from './types';
+import type {
+  Action,
+  ActionResult,
+  GameState,
+  MiniMove,
+  Phase,
+  PlayerId,
+  RejectReason,
+  TurnPhase,
+} from './types';
 
 type BoardPhase = Extract<TurnPhase, { step: 'board' }>;
 type SinkTile = Extract<Action, { type: 'sinkTile' }>;
+type DriftPhase = Extract<TurnPhase, { step: 'drift' }>;
 type ChooseBoarders = Extract<Action, { type: 'chooseBoarders' }>;
+type DriftBoat = Extract<Action, { type: 'driftBoat' }>;
 
 const BOAT_CAPACITY = 3;
+/** 船的棋子總數：布置時放的加上翻出船板塊拿的，離場的不回來 */
+const BOAT_TOKENS = 12;
 
 /** 挑戰 #2（撐到最後）或 #4（全島沉沒）開著時，翻出火山當作大漩渦 */
 const volcanoIsWhirlpool = (state: GameState): boolean => {
@@ -40,13 +53,59 @@ function sinkProblem(state: GameState, cell: CellKey): RejectReason | null {
     : 'wrong-terrain';
 }
 
-const afterSink = ({ player, movesLeft, spent }: TurnPhase): Phase => ({
-  kind: 'turn',
-  player,
-  step: 'roll',
-  movesLeft,
-  spent,
-});
+function afterSink({ player, movesLeft, spent }: TurnPhase): Phase {
+  return { kind: 'turn', player, step: 'roll', movesLeft, spent };
+}
+
+/** 翻出的船放好之後：格子上的泳者自動上船；坐不下就等翻板的人選 */
+function landBoat(effects: Effects, phase: TurnPhase, cell: CellKey, id: number): Phase {
+  const swimmers = swimmersAt(effects.state(), cell);
+  if (swimmers.length > BOAT_CAPACITY) {
+    const { player, movesLeft, spent } = phase;
+    return { kind: 'turn', player, step: 'board', boat: id, movesLeft, spent };
+  }
+  board(effects, swimmers, id);
+  return afterSink(phase);
+}
+
+/** 場上沒載人的船（任何位置） */
+const emptyBoats = (state: GameState): number[] =>
+  state.boats.filter((boat) => crewOf(state, boat.id).length === 0).map((boat) => boat.id);
+
+/** 挑戰 #5：把一艘空船放到剛沉的那一格 */
+function driftTo(effects: Effects, phase: TurnPhase, cell: CellKey, id: number): Phase {
+  const from = effects.state().boats.find((boat) => boat.id === id)!.cell;
+  effects.sail(id, cell);
+  effects.events.push({
+    type: 'boatMoved',
+    cause: 'tile',
+    player: phase.player,
+    boatId: id,
+    from,
+    to: cell,
+  });
+  return landBoat(effects, phase, cell, id);
+}
+
+export function driftActions(state: GameState, { player }: DriftPhase): Action[] {
+  return emptyBoats(state).map((boat): Action => ({ type: 'driftBoat', player, boat }));
+}
+
+export function driftBoat(state: GameState, phase: DriftPhase, { boat }: DriftBoat): ActionResult {
+  if (!emptyBoats(state).includes(boat)) return { ok: false, reason: 'bad-drift-boat' };
+  const effects = createEffects(state, phase.spent);
+  const next = driftTo(effects, phase, phase.cell, boat);
+  return { ok: true, state: { ...effects.state(), phase: next }, events: effects.events };
+}
+
+/** 挑戰 #5：落水人物的主人依序（翻板的人先）各給 1 點迷你移動 */
+function miniQueue(state: GameState, first: PlayerId, fell: readonly number[]): MiniMove[] {
+  const count = state.settings.playerCount;
+  return Array.from({ length: count }, (_, i) => (first + i) % count).flatMap((player) => {
+    const explorers = fell.filter((id) => state.explorers[id]!.owner === player);
+    return explorers.length > 0 ? [{ player, explorers }] : [];
+  });
+}
 
 /** SINK-8：該格和相鄰海格上的東西全部離場 */
 function whirlpool(effects: Effects, center: CellKey) {
@@ -115,25 +174,32 @@ function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: Immedi
       break;
     case 'boat': {
       const state = effects.state();
-      const id = state.nextIds.boat;
-      effects.patch({
-        boats: [...state.boats, { id, cell }],
-        nextIds: { ...state.nextIds, boat: id + 1 },
-      });
-      effects.events.push({
-        type: 'boatPlaced',
-        cause: 'sink',
-        player: phase.player,
-        boatId: id,
-        cell,
-      });
-      const swimmers = swimmersAt(effects.state(), cell);
-      if (swimmers.length > BOAT_CAPACITY) {
-        const { player, movesLeft, spent } = phase;
-        return { kind: 'turn', player, step: 'board', boat: id, movesLeft, spent };
+      if (state.nextIds.boat < BOAT_TOKENS) {
+        const id = state.nextIds.boat;
+        effects.patch({
+          boats: [...state.boats, { id, cell }],
+          nextIds: { ...state.nextIds, boat: id + 1 },
+        });
+        effects.events.push({
+          type: 'boatPlaced',
+          cause: 'sink',
+          player: phase.player,
+          boatId: id,
+          cell,
+        });
+        return landBoat(effects, phase, cell, id);
       }
-      board(effects, swimmers, id);
-      break;
+      // 挑戰 #5：備用船用完了，翻板的人改從場上選一艘空船放過來
+      const empty = emptyBoats(state);
+      if (empty.length === 0) {
+        effects.events.push({ type: 'boatMissing', cause: 'sink', cell });
+        break;
+      }
+      if (empty.length > 1) {
+        const { player, movesLeft, spent } = phase;
+        return { kind: 'turn', player, step: 'drift', cell, movesLeft, spent };
+      }
+      return driftTo(effects, phase, cell, empty[0]!);
     }
     case 'whirlpool':
       whirlpool(effects, cell);
@@ -165,10 +231,16 @@ function sink(state: GameState, phase: TurnPhase, cell: CellKey): ActionResult {
   effects.patch({ tiles });
   effects.events.push({ type: 'tileSunk', cause: 'sink', player, cell, terrain });
   // SINK-3：板塊上原本沒有生物和船，落海不會立刻被攻擊
+  const fell: number[] = [];
   for (const { id, at } of state.explorers) {
     if (at.kind !== 'tile' || at.cell !== cell) continue;
     effects.put(id, { kind: 'sea', cell });
     effects.events.push({ type: 'explorerFellIn', cause: 'sink', explorerId: id, cell });
+    fell.push(id);
+  }
+  // 挑戰 #5：板塊背面的效果先處理完，還在場上的落水人物再各有 1 點迷你移動（在擲生物骰之前）
+  if (ruleOptions(state.settings).packed && fell.length > 0) {
+    effects.patch({ pendingMini: miniQueue(state, player, fell) });
   }
 
   // 挑戰 #4：最後一片板塊一移走遊戲就結束，不再處理板塊背面

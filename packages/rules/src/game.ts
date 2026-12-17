@@ -14,7 +14,16 @@ import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './ha
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
-import { boarderActions, chooseBoarders, sinkActions, sinkRandom, sinkTile } from './sinking';
+import { miniActions, miniMove, miniOrRoll, miniSkip } from './mini';
+import {
+  boarderActions,
+  chooseBoarders,
+  driftActions,
+  driftBoat,
+  sinkActions,
+  sinkRandom,
+  sinkTile,
+} from './sinking';
 import { ruleOptions } from './rules';
 import { finalResult } from './scoring';
 import type {
@@ -54,6 +63,11 @@ function settle(result: ActionResult): ActionResult {
     const events: GameEvent[] = [...result.events, { type: 'gameEnded', cause: 'lastExplorer' }];
     const over: Phase = { kind: 'over', cause: 'lastExplorer', result: finalResult(state) };
     return { ok: true, state: { ...state, phase: over }, events };
+  }
+  if (phase.step === 'roll' && state.pendingMini) {
+    // 挑戰 #5：板塊背面處理完了，落水人物依序用 1 點迷你移動，再擲生物骰
+    const { pendingMini, ...rest } = state;
+    return { ...result, state: { ...rest, phase: miniOrRoll(rest, phase, pendingMini) } };
   }
   if (phase.step === 'sink' && Object.keys(state.tiles).length === 0) {
     const { player, movesLeft, spent } = phase;
@@ -112,11 +126,17 @@ function applyRaw(state: GameState, action: Action): ActionResult {
     case 'playDive':
       return inStep('play', (turn) => playDive(state, turn, action));
     case 'moveExplorer':
+      if (phase.kind === 'turn' && phase.step === 'mini') return miniMove(state, phase, action);
       return inStep('move', (turn) => moveExplorer(state, turn, action));
     case 'moveBoat':
       return inStep('move', (turn) => moveBoat(state, turn, action));
     case 'endMove':
+      if (phase.kind === 'turn' && phase.step === 'mini') {
+        return phase.queue[0]!.player === action.player ? miniSkip(state, phase) : notYours;
+      }
       return inStep('move', (turn) => endMove(state, turn));
+    case 'driftBoat':
+      return inStep('drift', (turn) => driftBoat(state, turn, action));
     case 'sinkTile':
       return inStep('sink', (turn) => sinkTile(state, turn, action));
     case 'sinkRandom':
@@ -142,6 +162,10 @@ export function legalActions(state: GameState): Action[] {
       return sinkActions(state, phase);
     case 'board':
       return boarderActions(state, phase);
+    case 'drift':
+      return driftActions(state, phase);
+    case 'mini':
+      return miniActions(state, phase);
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':

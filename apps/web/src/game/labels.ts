@@ -74,6 +74,7 @@ function confirmVerb(action: Action): string {
     case 'playDolphin':
       return text.swim;
     case 'moveBoat':
+    case 'driftBoat':
     case 'playBoatMove':
       return text.sail;
     case 'sinkTile':
@@ -111,6 +112,8 @@ export function buttonLabel(
     );
     return t.game.boarders(owners.join('、'));
   }
+  if (action.type === 'endMove' && view.phase.kind === 'turn' && view.phase.step === 'mini')
+    return t.game.buttons.skipMini;
   if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
   if (action.type === 'skipPlay' && !canPlay) return t.game.buttons.carryOn;
   return t.game.buttons[action.type as keyof typeof t.game.buttons];

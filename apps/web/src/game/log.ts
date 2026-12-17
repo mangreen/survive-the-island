@@ -89,6 +89,10 @@ function sentences(
         break;
       }
       case 'boatMoved':
+        if (event.cause === 'tile') {
+          say(`drift ${event.boatId}`, () => text.drifted(name(event.player)));
+          break;
+        }
         say(`sail ${event.boatId} ${event.cause}`, (n) => text.sailed(name(event.player), n));
         break;
       case 'creatureMoved': {
@@ -118,6 +122,9 @@ function sentences(
         say('revealed', () =>
           event.asWhirlpool ? text.revealed.volcanoWhirlpool : text.revealed[event.back],
         );
+        break;
+      case 'boatMissing':
+        say('boatMissing', () => text.boatMissing);
         break;
       case 'boatDestroyed':
         say(`wreck ${event.cause}`, (n) => text.wrecked[event.cause](n));

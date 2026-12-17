@@ -119,6 +119,8 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     }
     case 'moveBoat':
       return make(boatSubject(action.boat), action.cell);
+    case 'driftBoat':
+      return make(boatSubject(action.boat), (view.phase as { cell: CellKey }).cell);
     case 'moveCreature': {
       const die = (view.phase as { die: Creature }).die;
       return make(creatureSubject(die, action.creature), action.path.at(-1)!);
