@@ -1,8 +1,18 @@
 /** 隱藏資訊的唯一出口：只挑看得到的欄位組出畫面資料，新增狀態欄位時預設不外流。 */
 import type { CellKey, Terrain } from './board';
+import { dolphinsOf, protectedOf } from './dolphins';
 import { colorsOf } from './setup';
 import type { HandKind } from './tiles';
-import type { ColorId, ExplorerAt, GameSettings, GameState, Phase, Piece, PlayerId } from './types';
+import type {
+  ColorId,
+  ExplorerAt,
+  GameSettings,
+  GameState,
+  Phase,
+  Piece,
+  PlayerId,
+  TurnPhase,
+} from './types';
 
 export interface PlayerView {
   readonly you: PlayerId;
@@ -26,6 +36,12 @@ export interface PlayerView {
   readonly serpents: readonly Piece[];
   readonly sharks: readonly Piece[];
   readonly whales: readonly Piece[];
+  /** 海豚（挑戰 #6）；`protects` 是正在保護的泳者，空閒的沒有這個欄位 */
+  readonly dolphins: readonly {
+    readonly id: number;
+    readonly cell: CellKey;
+    readonly protects?: number;
+  }[];
   /** 自己的手牌 */
   readonly hand: readonly HandKind[];
   readonly handCounts: readonly number[];
@@ -44,6 +60,10 @@ function copyPhase(phase: Phase): Phase {
     };
   }
   if (phase.kind !== 'turn') return { ...phase };
+  if (phase.step === 'protect') {
+    const resume = copyPhase(phase.resume) as TurnPhase;
+    return { ...phase, spent: [...phase.spent], candidates: [...phase.candidates], resume };
+  }
   if (phase.step !== 'defend') return { ...phase, spent: [...phase.spent] };
   return { ...phase, spent: [...phase.spent], ask: [...phase.ask] };
 }
@@ -74,6 +94,10 @@ export function viewFor(state: GameState, player: PlayerId): PlayerView {
     serpents: copyPieces(state.serpents),
     sharks: copyPieces(state.sharks),
     whales: copyPieces(state.whales),
+    dolphins: dolphinsOf(state).map((dolphin) => {
+      const protects = protectedOf(state, dolphin);
+      return { id: dolphin.id, cell: dolphin.cell, ...(protects !== undefined && { protects }) };
+    }),
     hand: [...hand],
     handCounts: state.hands.map((cards) => cards.length),
   };

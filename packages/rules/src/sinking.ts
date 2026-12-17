@@ -1,11 +1,12 @@
 /** 拆地形和翻開的板塊效果（SINK-1～9、ROOM-6）。 */
 import { TERRAINS, neighbors, type CellKey } from './board';
 import { defensePhase } from './creatures';
+import { DOLPHIN_TOKENS, dolphinsOf } from './dolphins';
 import { createEffects, crewOf, type Effects } from './effects';
 import { createRandom } from './random';
 import { ruleOptions } from './rules';
 import { finalResult } from './scoring';
-import { isImmediate, type ImmediateKind } from './tiles';
+import { revealsNow, type RevealedKind } from './tiles';
 import type {
   Action,
   ActionResult,
@@ -133,6 +134,12 @@ function whirlpool(effects: Effects, center: CellKey) {
     }
     effects.patch({ [key]: state[key].filter((piece) => !area.has(piece.cell)) });
   }
+  for (const { id, cell } of dolphinsOf(state).filter((dolphin) => area.has(dolphin.cell))) {
+    effects.events.push({ type: 'dolphinRemoved', cause: 'whirlpool', id, cell });
+  }
+  if (state.dolphins) {
+    effects.patch({ dolphins: state.dolphins.filter((dolphin) => !area.has(dolphin.cell)) });
+  }
 }
 
 function placeCreature(effects: Effects, creature: 'shark' | 'whale', cell: CellKey) {
@@ -159,8 +166,18 @@ function board(effects: Effects, explorers: readonly number[], boatId: number) {
 }
 
 /** 立即類板塊的效果，回傳接下來的階段 */
-function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: ImmediateKind): Phase {
+function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: RevealedKind): Phase {
   switch (back) {
+    case 'dolphin': {
+      // 挑戰 #6：海豚放在這一格，原本在板塊上落水的人立刻受保護（D6）
+      const state = effects.state();
+      const id = state.dolphinsPlaced ?? 0;
+      if (id >= DOLPHIN_TOKENS) break;
+      effects.patch({ dolphins: [...dolphinsOf(state), { id, cell }], dolphinsPlaced: id + 1 });
+      effects.events.push({ type: 'dolphinPlaced', cause: 'sink', id, cell });
+      effects.landSwimmers(swimmersAt(effects.state(), cell), cell, 'sink', true);
+      break;
+    }
     case 'shark': {
       const id = effects.state().nextIds.shark;
       placeCreature(effects, 'shark', cell);
@@ -247,7 +264,7 @@ function sink(state: GameState, phase: TurnPhase, cell: CellKey): ActionResult {
   const lastTile = ruleOptions(state.settings).sunkIsland && Object.keys(tiles).length === 0;
   const asWhirlpool = back === 'volcano' && volcanoIsWhirlpool(state);
   let next: Phase;
-  if (isImmediate(back)) {
+  if (revealsNow(back, ruleOptions(state.settings).dolphins)) {
     effects.events.push({
       type: 'tileRevealed',
       cause: 'sink',

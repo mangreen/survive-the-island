@@ -1,5 +1,6 @@
 /** 回合中的移動：人物、船，以及移動途中遇到的生物。 */
 import { isCell, isleOf, neighbors, type CellKey } from './board';
+import { guardianOf } from './dolphins';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import type {
   Action,
@@ -73,7 +74,7 @@ function destinationProblem(
 function explorerProblem(
   state: GameState,
   phase: TurnPhase,
-  { player, explorer, to }: MoveExplorer,
+  { player, explorer, to, dolphin }: MoveExplorer,
 ): RejectReason | null {
   const mover = state.explorers[explorer];
   if (!mover) return 'unknown-explorer';
@@ -81,6 +82,10 @@ function explorerProblem(
   const here = cellOf(state, mover.at);
   if (here === undefined) return 'explorer-gone';
   if (phase.spent.includes(explorer)) return 'already-moved';
+  // 海豚：只有受保護的泳者游到相鄰海格時才能帶著海豚走
+  if (dolphin && (mover.at.kind !== 'sea' || to.kind !== 'sea' || !guardianOf(state, explorer))) {
+    return 'no-dolphin';
+  }
   return destinationProblem(state, mover.at, here, to);
 }
 
@@ -132,7 +137,17 @@ export function moveExplorer(
   if (from.kind === 'sea' || to.kind === 'sea') effects.spent.add(id);
 
   if (to.kind === 'sea') {
-    effects.swim(id, to.cell);
+    const carried = action.dolphin ? guardianOf(state, id) : undefined;
+    if (carried) {
+      effects.events.push({
+        type: 'dolphinMoved',
+        cause: 'move',
+        id: carried.id,
+        from: carried.cell,
+        to: to.cell,
+      });
+    }
+    effects.swim(id, to.cell, false, carried?.id);
   } else if (to.kind === 'safe') {
     const isle = isleOf(cellOf(state, from)!)!;
     effects.put(id, { kind: 'safe', isle });
@@ -199,7 +214,7 @@ export function explorerMoves(state: GameState, phase: TurnPhase, id: number): M
     ...state.boats.map((boat): Destination => ({ kind: 'boat', boat: boat.id })),
     { kind: 'safe' },
   ];
-  return destinations
+  const moves = destinations
     .map((to): MoveExplorer => ({
       type: 'moveExplorer',
       player: phase.player,
@@ -207,6 +222,12 @@ export function explorerMoves(state: GameState, phase: TurnPhase, id: number): M
       to,
     }))
     .filter((action) => explorerProblem(state, phase, action) === null);
+  // 受海豚保護的泳者游到相鄰海格：帶著海豚走，或把海豚留下
+  const withDolphin = moves
+    .filter(({ to }) => to.kind === 'sea')
+    .map((action): MoveExplorer => ({ ...action, dolphin: true }))
+    .filter((action) => explorerProblem(state, phase, action) === null);
+  return [...moves, ...withDolphin];
 }
 
 /** 一艘船現在合法的單步移動 */

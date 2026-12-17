@@ -1,5 +1,6 @@
 /** 生物骰、生物移動、防禦和回合交接（CREA-1～7、DEF-1～3）。 */
 import type { CellKey } from './board';
+import { exposedSwimmersAt } from './dolphins';
 import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
 import { leaders } from './nature';
@@ -28,8 +29,9 @@ const MAX_STEPS: Readonly<Record<Creature, number>> = { serpent: 1, shark: 2, wh
 /** 海蛇不能防禦 */
 const DEFENSE = { shark: 'sharkDefense', whale: 'whaleDefense' } as const;
 
+/** 這格上會被海蛇和鯊魚攻擊的泳者（受海豚保護的不算） */
 const swimmersAt = (state: GameState, cell: CellKey) =>
-  state.explorers.filter(({ at }) => at.kind === 'sea' && at.cell === cell);
+  exposedSwimmersAt(state, cell).map((id) => state.explorers[id]!);
 
 /** 這格上載人的船裡的乘客 */
 const passengersAt = (state: GameState, cell: CellKey) =>
@@ -99,13 +101,14 @@ function attack(effects: Effects, creature: Creature, cell: CellKey) {
   if (boat && crewOf(state, boat.id).length > 0) {
     effects.wreck(boat, creature, creature === 'whale');
   }
-  if (creature === 'serpent') {
+  // 海豚：撞毀的船落水的人比海豚多時，要等選完誰受保護才咬
+  if (creature === 'serpent' && !effects.state().pendingProtect) {
     for (const { id } of swimmersAt(effects.state(), cell)) effects.lose(id, 'serpent', cell);
   }
 }
 
 /** DEF-3：能防禦的人（含當回合玩家，Q13），從當回合玩家起依回合順序排（Q14） */
-function defenders(
+export function defenders(
   state: GameState,
   current: PlayerId,
   creature: Creature,
@@ -150,7 +153,7 @@ export function defensePhase(
  * 一次攻擊生效或被擋下之後：同格還有鯊魚威脅泳者（撞船落水、或鯊魚不只一隻）
  * 就再問一輪，否則回到原本的流程。
  */
-function settle(
+export function afterAttack(
   effects: Effects,
   turn: TurnInfo,
   cell: CellKey,
@@ -230,7 +233,7 @@ function advance(
     return { ok: true, state: { ...effects.state(), phase: asking }, events: effects.events };
   }
   if (stopsAt(effects.state(), die)(cell)) attack(effects, die, cell);
-  return settle(effects, phase, cell, 'nextTurn');
+  return afterAttack(effects, phase, cell, 'nextTurn');
 }
 
 const wrongMode: ActionResult = { ok: false, reason: 'wrong-creature-mode' };
@@ -286,7 +289,7 @@ export function defend(state: GameState, phase: DefendPhase): ActionResult {
     { type: 'tilePlayed', cause: 'tile', player: responder, tile },
     { type: 'creatureRemoved', cause: 'defense', creature: die, id, cell },
   );
-  return settle(effects, phase, cell, phase.resume);
+  return afterAttack(effects, phase, cell, phase.resume);
 }
 
 export function declineDefense(state: GameState, phase: DefendPhase): ActionResult {
@@ -301,7 +304,7 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
     };
   }
   attack(effects, phase.die, phase.cell);
-  return settle(effects, phase, phase.cell, phase.resume);
+  return afterAttack(effects, phase, phase.cell, phase.resume);
 }
 
 /** 擲到的生物所有合法的走法 */

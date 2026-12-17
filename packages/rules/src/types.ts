@@ -1,7 +1,7 @@
 import type { CellKey, Terrain } from './board';
 import type { RandomState } from './random';
 import type { RulesSetting } from './rules';
-import type { DiveKind, HandKind, ImmediateKind, TileBacksMode, TileKind } from './tiles';
+import type { DiveKind, HandKind, RevealedKind, TileBacksMode, TileKind } from './tiles';
 
 /** 座位編號，0 是起始玩家，依順時針遞增 */
 export type PlayerId = number;
@@ -57,6 +57,19 @@ export type TurnPhase = {
   | { readonly step: 'mini'; readonly queue: readonly MiniMove[] }
   /** 挑戰 #5：翻出船板塊但 12 艘船都用完了，翻板的人從場上選一艘空船放到 cell */
   | { readonly step: 'drift'; readonly cell: CellKey }
+  /**
+   * 海豚（挑戰 #6）：同一格同時落水的泳者比空閒海豚多，由當前回合玩家選 `slots` 位受保護；
+   * 選完才處理這格的海蛇與鯊魚，再回到 `resume`（原本接下來的階段）
+   */
+  | {
+      readonly step: 'protect';
+      readonly cell: CellKey;
+      readonly slots: number;
+      readonly candidates: readonly number[];
+      /** 選完之後這格的鯊魚要不要咬（見 `PendingProtect.shark`） */
+      readonly shark: boolean;
+      readonly resume: TurnPhase;
+    }
 );
 
 export type Phase =
@@ -146,6 +159,25 @@ export interface GameState {
   readonly hands: readonly (readonly HandKind[])[];
   /** 挑戰 #5：剛沉的板塊上有人物落水，等這一步處理完要輪流給 1 點迷你移動（見 `MiniMove`） */
   readonly pendingMini?: readonly MiniMove[];
+  /** 海豚（挑戰 #6）：場上的海豚；沒開海豚的局沒有這個欄位 */
+  readonly dolphins?: readonly Dolphin[];
+  /** 海豚已經放上場的隻數（離場的不回來，標記一共 4 個） */
+  readonly dolphinsPlaced?: number;
+  /** 海豚：這一步有一格的落水泳者比空閒海豚多，動作結束時改成 `protect` 步驟，由當前回合玩家選 */
+  readonly pendingProtect?: PendingProtect;
+}
+
+/** 海豚：id 不重複使用；protects 是正在保護的泳者（泳者離開那一格後這個記號就失效，不用清） */
+export interface Dolphin {
+  readonly id: number;
+  readonly cell: CellKey;
+  readonly protects?: number;
+}
+
+/** shark 表示這一格的鯊魚也要等選完才咬（鯨魚撞毀船落水時鯊魚先等防禦詢問，所以是 false） */
+export interface PendingProtect {
+  readonly cell: CellKey;
+  readonly shark: boolean;
 }
 
 /** 挑戰 #5：這位玩家有 1 點移動，只能用在這些人物身上（剛沉的那片板塊上的人物） */
@@ -168,6 +200,8 @@ export type Action =
       readonly player: PlayerId;
       readonly explorer: number;
       readonly to: Destination;
+      /** 受海豚保護的泳者游到相鄰海格時，帶著海豚一起走（只有這一步；上船、上岸時海豚留下） */
+      readonly dolphin?: true;
     }
   | {
       readonly type: 'moveBoat';
@@ -213,6 +247,12 @@ export type Action =
   | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
   /** 沉島自然模式：由引擎挑（ROOM-6） */
   | { readonly type: 'sinkRandom'; readonly player: PlayerId }
+  /** 海豚：選哪幾位泳者受保護（人數剛好是 slots） */
+  | {
+      readonly type: 'protectSwimmers';
+      readonly player: PlayerId;
+      readonly explorers: readonly number[];
+    }
   /** 挑戰 #5：選哪艘空船漂到剛沉的那格 */
   | { readonly type: 'driftBoat'; readonly player: PlayerId; readonly boat: number }
   | {
@@ -252,7 +292,9 @@ export type RejectReason =
   | 'bad-path'
   | 'unknown-creature'
   | 'same-cell'
-  | 'bad-drift-boat';
+  | 'bad-drift-boat'
+  | 'no-dolphin'
+  | 'bad-protection';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -349,9 +391,38 @@ export type GameEvent =
       readonly type: 'tileRevealed';
       readonly cause: 'sink';
       readonly cell: CellKey;
-      readonly back: ImmediateKind;
+      readonly back: RevealedKind;
       /** 挑戰 #2／#4 開著時，翻出的火山不爆發，當作大漩渦（只會出現在 back 是 volcano 時） */
       readonly asWhirlpool?: true;
+    }
+  /** 海豚（挑戰 #6）：翻出海豚板塊，海豚放在那一格 */
+  | {
+      readonly type: 'dolphinPlaced';
+      readonly cause: 'sink';
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  /** 泳者受到海豚保護；cause：move 自己游進去、sink 板塊沉沒落水、船被撞毀落水、choice 選的 */
+  | {
+      readonly type: 'dolphinProtects';
+      readonly cause: Extract<Cause, 'move' | 'sink' | 'serpent' | 'whale' | 'player'>;
+      readonly id: number;
+      readonly explorerId: number;
+      readonly cell: CellKey;
+    }
+  /** 受保護的泳者帶著海豚一起走 */
+  | {
+      readonly type: 'dolphinMoved';
+      readonly cause: 'move';
+      readonly id: number;
+      readonly from: CellKey;
+      readonly to: CellKey;
+    }
+  | {
+      readonly type: 'dolphinRemoved';
+      readonly cause: 'whirlpool';
+      readonly id: number;
+      readonly cell: CellKey;
     }
   | {
       readonly type: 'creaturePlaced';

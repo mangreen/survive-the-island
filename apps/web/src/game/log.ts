@@ -129,6 +129,18 @@ function sentences(
       case 'boatDestroyed':
         say(`wreck ${event.cause}`, (n) => text.wrecked[event.cause](n));
         break;
+      case 'dolphinPlaced':
+        say('dolphinPlaced', () => text.dolphinPlaced);
+        break;
+      case 'dolphinProtects':
+        say(`protect ${event.explorerId}`, () => text.dolphinProtects(whose(event.explorerId)));
+        break;
+      case 'dolphinMoved':
+        say(`dolphin ${event.id}`, () => text.dolphinMoved);
+        break;
+      case 'dolphinRemoved':
+        say(`dolphinGone ${event.id}`, () => text.dolphinRemoved);
+        break;
       case 'explorerFellIn':
         say(`fell ${event.cause} ${whose(event.explorerId)}`, (n) =>
           text.fell[event.cause](whose(event.explorerId), n),

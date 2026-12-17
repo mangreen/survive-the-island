@@ -1,5 +1,6 @@
 /** 一個動作造成的連鎖結果。移動和沉島共用。 */
 import type { CellKey } from './board';
+import { exposedSwimmersAt, idleDolphinsAt, isProtected, withDolphin } from './dolphins';
 import type { Explorer, ExplorerAt, GameEvent, GameState, Piece } from './types';
 
 type LossCause = Extract<GameEvent, { type: 'explorerLost' }>['cause'];
@@ -26,25 +27,66 @@ export function createEffects(start: GameState, spentAtStart: readonly number[])
     put(id, { kind: 'lost' });
     events.push({ type: 'explorerLost', cause, explorerId: id, cell });
   };
-  /** MOVE-10：人物進到海裡時，海蛇和鯊魚立刻生效；sharkWaits 表示鯊魚要先等防禦（Q15） */
-  const swim = (id: number, cell: CellKey, sharkWaits = false) => {
-    put(id, { kind: 'sea', cell });
-    if (isAt(state.serpents, cell)) lose(id, 'serpent', cell);
-    else if (!sharkWaits && isAt(state.sharks, cell)) lose(id, 'shark', cell);
+  /** 海豚：這位泳者受這一格一隻空閒海豚保護 */
+  const protect = (
+    id: number,
+    cell: CellKey,
+    cause: Extract<GameEvent, { type: 'dolphinProtects' }>['cause'],
+  ) => {
+    const dolphin = idleDolphinsAt(state, cell)[0]!;
+    state = withDolphin(state, dolphin.id, { protects: id });
+    events.push({ type: 'dolphinProtects', cause, id: dolphin.id, explorerId: id, cell });
   };
-  /** 船被撞毀：船上的人落水；海蛇同時吃掉該格所有泳者 */
+  /** 海蛇、鯊魚對這一格沒受保護的泳者生效；sharkWaits 表示鯊魚要先等防禦（Q15） */
+  const bite = (cell: CellKey, sharkWaits: boolean) => {
+    const serpent = isAt(state.serpents, cell);
+    if (!serpent && (sharkWaits || !isAt(state.sharks, cell))) return;
+    for (const id of exposedSwimmersAt(state, cell)) lose(id, serpent ? 'serpent' : 'shark', cell);
+  };
+  /**
+   * 海豚：同時落進這一格的泳者（沉板塊、船被撞毀）。空閒海豚夠就各保護一位；
+   * 不夠就留待當前回合玩家選（`pendingProtect`），海蛇和鯊魚等選完才咬。回傳是否要等選擇
+   */
+  const landSwimmers = (
+    ids: readonly number[],
+    cell: CellKey,
+    cause: Extract<GameEvent, { type: 'dolphinProtects' }>['cause'],
+    sharkWaits: boolean,
+  ): boolean => {
+    const idle = idleDolphinsAt(state, cell).length;
+    const waiting = ids.filter((id) => !isProtected(state, id));
+    if (idle > 0 && waiting.length > idle) {
+      state = { ...state, pendingProtect: { cell, shark: !sharkWaits } };
+      return true;
+    }
+    for (const id of waiting.slice(0, idle)) protect(id, cell, cause);
+    return false;
+  };
+  /**
+   * MOVE-10：人物進到海裡時，海蛇和鯊魚立刻生效；sharkWaits 表示鯊魚要先等防禦（Q15）。
+   * 海豚（D6）：同格有空閒海豚就自動受保護；carry 是帶著走的海豚（一定受保護）
+   */
+  const swim = (id: number, cell: CellKey, sharkWaits = false, carry?: number) => {
+    put(id, { kind: 'sea', cell });
+    if (carry !== undefined) {
+      state = withDolphin(state, carry, { cell, protects: id });
+    } else if (idleDolphinsAt(state, cell).length > 0) {
+      protect(id, cell, 'move');
+    }
+    if (!isProtected(state, id)) bite(cell, sharkWaits);
+  };
+  /** 船被撞毀：船上的人落水；海蛇同時吃掉該格所有沒受保護的泳者 */
   const wreck = (boat: Piece, cause: 'serpent' | 'whale', sharkWaits = false): number[] => {
     const crew = crewOf(state, boat.id).map((e) => e.id);
     state = { ...state, boats: state.boats.filter((b) => b.id !== boat.id) };
     events.push({ type: 'boatDestroyed', cause, boatId: boat.id, cell: boat.cell });
     for (const id of crew) {
       events.push({ type: 'explorerFellIn', cause, explorerId: id, cell: boat.cell });
-      swim(id, boat.cell, sharkWaits);
+      put(id, { kind: 'sea', cell: boat.cell });
     }
-    if (cause === 'serpent') {
-      for (const { id, at } of state.explorers) {
-        if (at.kind === 'sea' && at.cell === boat.cell) lose(id, 'serpent', boat.cell);
-      }
+    if (!landSwimmers(crew, boat.cell, cause, sharkWaits)) {
+      // 海蛇吃掉該格所有沒受保護的泳者；鯊魚（不用等防禦時）也一樣
+      bite(boat.cell, sharkWaits);
     }
     return crew;
   };
@@ -66,6 +108,9 @@ export function createEffects(start: GameState, spentAtStart: readonly number[])
     lose,
     swim,
     wreck,
+    protect,
+    bite,
+    landSwimmers,
     attacker,
     state: () => state,
     sail(id: number, cell: CellKey) {

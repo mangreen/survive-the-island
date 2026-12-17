@@ -134,6 +134,7 @@ export function createGame(settings: GameSettings, seed: Seed): GameState {
     whales: [],
     nextIds: { boat: 0, shark: 0, whale: 0 },
     hands: players.map(() => []),
+    ...(ruleOptions(settings).dolphins && { dolphins: [], dolphinsPlaced: 0 }),
   };
 }
 

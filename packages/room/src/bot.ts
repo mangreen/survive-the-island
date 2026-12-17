@@ -95,9 +95,13 @@ function score(view: PlayerView, read: Reader, action: Action): number {
   const mine = (e: Explorer) => e.owner === view.you;
   const weight = (e: Explorer) => (mine(e) ? 1 : -0.3);
 
-  /** 一個人走到泳者位置：踩到海蛇或鯊魚就沒了 */
-  const swimTo = (cell: CellKey): number =>
-    read.has('serpent', cell) || read.has('shark', cell) ? 0 : read.worth({ kind: 'sea', cell });
+  /** 一個人走到泳者位置：踩到海蛇或鯊魚就沒了；有海豚保護（帶著走或那格有空閒海豚）就不怕 */
+  const swimTo = (cell: CellKey, carried = false): number => {
+    const guarded =
+      carried || view.dolphins.some((d) => d.cell === cell && d.protects === undefined);
+    if (!guarded && (read.has('serpent', cell) || read.has('shark', cell))) return 0;
+    return read.worth({ kind: 'sea', cell }) + (guarded ? 4 : 0);
+  };
 
   /** 開船到某格，船上所有人的得失；撞上海蛇或鯨魚就沒有船了 */
   const sailTo = (boat: number, cell: CellKey): number => {
@@ -131,7 +135,7 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       const explorer = view.explorers.find((e) => e.id === action.explorer)!;
       const before = read.worth(explorer.at);
       const { to } = action;
-      if (to.kind === 'sea') return swimTo(to.cell) - before;
+      if (to.kind === 'sea') return swimTo(to.cell, action.dolphin === true) - before;
       if (to.kind === 'boat') {
         const cell = read.boats.get(to.boat)!;
         // MOVE-18：登上和海蛇、鯨魚同格的空船會立刻受攻擊
@@ -178,6 +182,12 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       return standing.reduce((sum, e) => sum + (mine(e) ? -3 : 2), 0);
     }
     case 'chooseBoarders':
+      return action.explorers.reduce(
+        (sum, id) => sum + (mine(view.explorers.find((e) => e.id === id)!) ? 10 : 1),
+        0,
+      );
+    case 'protectSwimmers':
+      // 海豚：保護自己人（對手的人只有在選不到自己人時才選）
       return action.explorers.reduce(
         (sum, id) => sum + (mine(view.explorers.find((e) => e.id === id)!) ? 10 : 1),
         0,
