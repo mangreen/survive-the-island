@@ -7,6 +7,7 @@ import {
   RULE_PRESETS,
   ROOM_SETTINGS,
   changeSetting,
+  visibleOptions,
   visibleSettings,
   type RoomSelection,
   type RoomSettingId,
@@ -40,10 +41,10 @@ export function RoomSettingsHelp({
 
   const field = (id: RoomSettingId) => {
     const setting = text[id];
-    const options = Object.entries(setting.options) as [
-      string,
-      { label: string; effect: string },
-    ][];
+    const shown = visibleOptions(id, playerCount);
+    const options = (
+      Object.entries(setting.options) as [string, { label: string; effect: string }][]
+    ).filter(([value]) => shown.includes(value));
     return (
       <fieldset key={id}>
         <legend>{setting.title}</legend>

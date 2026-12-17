@@ -12,12 +12,12 @@ export const ROOM_SETTINGS = {
   /** 擴充：巨型烏賊 */
   squid: { options: ['off', 'add', 'replace'], defaultValue: 'off' },
   squidStrength: { options: ['standard', 'mild'], defaultValue: 'standard' },
-  /** 挑戰 #1 擁擠、#2 撐到最後、#3 人數決勝、#4 全島沉沒、#5 大擁擠（5–6 人） */
-  crowded: { options: ['off', 'on'], defaultValue: 'off' },
+  /** 挑戰 #1 擁擠、#5 大擁擠（5–6 人）：兩者互斥，所以合成一個三選一 */
+  crowding: { options: ['off', 'crowded', 'packed'], defaultValue: 'off' },
+  /** 挑戰 #2 撐到最後、#3 人數決勝、#4 全島沉沒 */
   lastStand: { options: ['off', 'on'], defaultValue: 'off' },
   headcount: { options: ['off', 'on'], defaultValue: 'off' },
   sunkIsland: { options: ['off', 'on'], defaultValue: 'off' },
-  packed: { options: ['off', 'on'], defaultValue: 'off' },
   tileBacks: { options: ['bounded', 'classic'], defaultValue: 'bounded' },
   creatures: { options: ['player', 'nature'], defaultValue: 'player' },
   sinking: { options: ['player', 'nature'], defaultValue: 'player' },
@@ -52,7 +52,7 @@ export const ONLINE_ONLY: readonly RoomSettingId[] = ['turnLimit'];
 export const RULE_GROUPS = {
   version: ['version'],
   expansion: ['dolphins', 'squid', 'squidStrength'],
-  challenge: ['crowded', 'lastStand', 'headcount', 'sunkIsland', 'packed'],
+  challenge: ['crowding', 'lastStand', 'headcount', 'sunkIsland'],
 } as const satisfies Record<string, readonly RoomSettingId[]>;
 
 export type RuleGroupId = keyof typeof RULE_GROUPS;
@@ -65,8 +65,7 @@ export const IMPLEMENTED_RULES: readonly RoomSettingId[] = [
   'lastStand',
   'headcount',
   'sunkIsland',
-  'crowded',
-  'packed',
+  'crowding',
 ];
 
 /** 一次開多個選項的快捷（全部恢復預設用 `DEFAULT_SELECTION`） */
@@ -74,6 +73,17 @@ export const RULE_PRESETS = {
   /** 擴充全開（烏賊用「加入」模式），挑戰不動 */
   expansions: { dolphins: 'on', squid: 'add' },
 } as const satisfies Record<string, Partial<Record<RoomSettingId, string>>>;
+
+/** 大擁擠（#5）只有 5–6 人才能選 */
+export const PACKED_MIN_PLAYERS = 5;
+
+/** 某項設定現在有哪些選項能選（目前只有「擁擠」會依人數少一項） */
+export function visibleOptions(id: RoomSettingId, playerCount: number): readonly string[] {
+  const options: readonly string[] = ROOM_SETTINGS[id].options;
+  return id === 'crowding' && playerCount < PACKED_MIN_PLAYERS
+    ? options.filter((option) => option !== 'packed')
+    : options;
+}
 
 /** 目前人數與模式下，大廳要顯示哪些設定（依 `ROOM_SETTINGS` 的順序） */
 export function visibleSettings(
@@ -89,7 +99,6 @@ export function visibleSettings(
     if (id === 'version') return versions > 1;
     if (isRuleSetting(id) && !implemented.includes(id)) return false;
     if (id === 'squidStrength') return selection.squid !== 'off';
-    if (id === 'packed') return playerCount >= 5;
     return true;
   });
 }
@@ -97,15 +106,12 @@ export function visibleSettings(
 const isRuleSetting = (id: RoomSettingId): boolean =>
   Object.values(RULE_GROUPS).some((ids) => (ids as readonly RoomSettingId[]).includes(id));
 
-/** 改一項設定；有互斥的規則（#1 與 #5）開一個就把另一個關掉 */
+/** 改一項設定 */
 export function changeSetting(
   selection: RoomSelection,
   changes: Partial<Record<RoomSettingId, string>>,
 ): RoomSelection {
-  const next = { ...selection, ...changes } as Record<string, string>;
-  if (changes.crowded === 'on') next.packed = 'off';
-  if (changes.packed === 'on') next.crowded = 'off';
-  return next as unknown as RoomSelection;
+  return { ...selection, ...changes } as unknown as RoomSelection;
 }
 
 /** 目前選的規則轉成引擎設定；跟基本規則一樣的就省略（舊格式、舊版本的房間都看得懂） */
@@ -114,18 +120,17 @@ export function rulesSetting(
   playerCount: number,
 ): RulesSetting | undefined {
   const on = (id: RoomSettingId) => selection[id] === 'on';
-  const packed = on('packed') && playerCount >= 5;
   const rules: Record<string, unknown> = {};
   if (on('dolphins')) rules.dolphins = true;
   if (selection.squid !== 'off') {
     rules.squid = selection.squid;
     if (selection.squidStrength !== 'standard') rules.squidStrength = selection.squidStrength;
   }
-  if (on('crowded') && !packed) rules.crowded = true;
+  if (selection.crowding === 'crowded') rules.crowded = true;
+  if (selection.crowding === 'packed' && playerCount >= PACKED_MIN_PLAYERS) rules.packed = true;
   if (on('lastStand')) rules.lastStand = true;
   if (on('headcount')) rules.headcount = true;
   if (on('sunkIsland')) rules.sunkIsland = true;
-  if (packed) rules.packed = true;
   return Object.keys(rules).length > 0 ? (rules as RulesSetting) : undefined;
 }
 

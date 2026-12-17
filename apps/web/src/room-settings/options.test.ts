@@ -11,6 +11,7 @@ import {
   changeSetting,
   rulesSetting,
   turnLimitMs,
+  visibleOptions,
   visibleSettings,
   type RoomSettingId,
 } from './options';
@@ -86,19 +87,24 @@ describe('規則版本與擴充、挑戰', () => {
   it('做完的規則才顯示；烏賊強度要先開烏賊；大擁擠只有 5–6 人', () => {
     const shown = (selection = DEFAULT_SELECTION, players = 4) =>
       visibleSettings(selection, players, false, ALL_IMPLEMENTED);
-    expect(shown()).toEqual(expect.arrayContaining(['dolphins', 'squid', 'crowded', 'lastStand']));
+    expect(shown()).toEqual(expect.arrayContaining(['dolphins', 'squid', 'crowding', 'lastStand']));
     expect(shown()).not.toContain('squidStrength');
     expect(shown(on(DEFAULT_SELECTION, { squid: 'add' }))).toContain('squidStrength');
-    expect(shown(DEFAULT_SELECTION, 4)).not.toContain('packed');
-    expect(shown(DEFAULT_SELECTION, 5)).toContain('packed');
-    expect(shown(DEFAULT_SELECTION, 6)).toContain('packed');
+    for (const players of [2, 3, 4]) {
+      expect(visibleOptions('crowding', players)).toEqual(['off', 'crowded']);
+    }
+    for (const players of [5, 6]) {
+      expect(visibleOptions('crowding', players)).toEqual(['off', 'crowded', 'packed']);
+    }
   });
 
-  it('開 #1 會關掉 #5，開 #5 會關掉 #1', () => {
-    const packed = on(DEFAULT_SELECTION, { packed: 'on' });
-    expect(on(packed, { crowded: 'on' })).toMatchObject({ crowded: 'on', packed: 'off' });
-    const crowded = on(DEFAULT_SELECTION, { crowded: 'on' });
-    expect(on(crowded, { packed: 'on' })).toMatchObject({ crowded: 'off', packed: 'on' });
+  it('擁擠三選一：#1 與 #5 本來就不會同時開，轉成引擎設定各只帶一個', () => {
+    const rules = (crowding: string, players: number) =>
+      rulesSetting(on(DEFAULT_SELECTION, { crowding }), players);
+    expect(rules('off', 6)).toBeUndefined();
+    expect(rules('crowded', 4)).toEqual({ crowded: true });
+    expect(rules('packed', 6)).toEqual({ packed: true });
+    expect(rules('packed', 4)).toBeUndefined();
   });
 
   it('快捷：全部擴充只開擴充、不動挑戰；恢復預設回到基本規則', () => {
@@ -114,28 +120,25 @@ describe('規則版本與擴充、挑戰', () => {
     for (const dolphins of flag)
       for (const squid of ROOM_SETTINGS.squid.options)
         for (const squidStrength of ROOM_SETTINGS.squidStrength.options)
-          for (const crowded of flag)
+          for (const crowding of ROOM_SETTINGS.crowding.options)
             for (const lastStand of flag)
               for (const headcount of flag)
                 for (const sunkIsland of flag)
-                  for (const packed of flag)
-                    for (const players of [2, 3, 4, 5, 6]) {
-                      // 兩個互斥的也直接塞進去：設定轉換這層要自己處理掉
-                      const selection = {
-                        ...DEFAULT_SELECTION,
-                        dolphins,
-                        squid,
-                        squidStrength,
-                        crowded,
-                        lastStand,
-                        headcount,
-                        sunkIsland,
-                        packed,
-                      } as typeof DEFAULT_SELECTION;
-                      const problem = rulesProblem(players, rulesSetting(selection, players));
-                      if (problem)
-                        bad.push(`${players} 人 ${JSON.stringify(selection)} → ${problem}`);
-                    }
+                  for (const players of [2, 3, 4, 5, 6]) {
+                    const selection = {
+                      ...DEFAULT_SELECTION,
+                      dolphins,
+                      squid,
+                      squidStrength,
+                      crowding,
+                      lastStand,
+                      headcount,
+                      sunkIsland,
+                    } as typeof DEFAULT_SELECTION;
+                    const problem = rulesProblem(players, rulesSetting(selection, players));
+                    if (problem)
+                      bad.push(`${players} 人 ${JSON.stringify(selection)} → ${problem}`);
+                  }
     expect(bad).toEqual([]);
   });
 });

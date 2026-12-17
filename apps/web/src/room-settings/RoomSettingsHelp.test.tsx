@@ -45,17 +45,24 @@ describe('RoomSettingsHelp', () => {
     expect(html.split(t.roomSettings.presets.reset)).toHaveLength(2);
   });
 
-  it('大擁擠只有 5 人以上才出現', () => {
-    const title = t.roomSettings.packed.title;
-    expect(render({ implemented: RULE_IDS, playerCount: 4 })).not.toContain(`>${title}<`);
-    expect(render({ implemented: RULE_IDS, playerCount: 5 })).toContain(`>${title}<`);
+  it('擁擠是一個三選一；大擁擠這一項只有 5 人以上才出現', () => {
+    const { crowding } = t.roomSettings;
+    const four = render({ implemented: RULE_IDS, playerCount: 4 });
+    const five = render({ implemented: RULE_IDS, playerCount: 5 });
+    expect(four.split('name="crowding"')).toHaveLength(3);
+    expect(five.split('name="crowding"')).toHaveLength(4);
+    expect(four).toContain(crowding.options.crowded.label);
+    expect(four).not.toContain(crowding.options.packed.label);
+    expect(five).toContain(crowding.options.packed.label);
+    expect(four).not.toContain('name="crowded"');
+    expect(four).not.toContain('name="packed"');
   });
 
   it('目前已完成的規則（挑戰 #1–#5）：大廳只出現「挑戰」，還沒有擴充', () => {
     const html = render();
     expect(html).toContain(t.roomSettings.groups.challenge);
     expect(html).not.toContain(t.roomSettings.groups.expansion);
-    for (const id of ['lastStand', 'headcount', 'sunkIsland', 'crowded'] as const) {
+    for (const id of ['lastStand', 'headcount', 'sunkIsland', 'crowding'] as const) {
       expect(html).toContain(`name="${id}"`);
     }
     for (const id of ['dolphins', 'squid'] as const) {

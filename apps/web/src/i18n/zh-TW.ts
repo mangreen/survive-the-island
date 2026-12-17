@@ -44,11 +44,12 @@ const roomSettings: RoomSettingText = {
       mild: { label: '溫和', effect: '放上場時不移除人。' },
     },
   },
-  crowded: {
+  crowding: {
     title: '擁擠',
     options: {
       off: { label: '關閉', effect: '開局每格 1 人。' },
-      on: { label: '開啟', effect: '內陸板塊可放 2 人。' },
+      crowded: { label: '擁擠（#1）', effect: '海岸1人、內陸2人，同色不疊。' },
+      packed: { label: '大擁擠（#5）', effect: '10 人全上場，可共站。' },
     },
   },
   lastStand: {
@@ -70,13 +71,6 @@ const roomSettings: RoomSettingText = {
     options: {
       off: { label: '關閉', effect: '火山翻出就結束。' },
       on: { label: '開啟', effect: '板塊全沉光才結束。' },
-    },
-  },
-  packed: {
-    title: '大擁擠',
-    options: {
-      off: { label: '關閉', effect: '人物數依人數減少。' },
-      on: { label: '開啟', effect: '10 人全上場，可共站。' },
     },
   },
   tileBacks: {

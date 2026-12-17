@@ -36,7 +36,7 @@ describe('gameSettings', () => {
         dolphins: 'on',
         squid: 'replace',
         squidStrength: 'mild',
-        packed: 'on',
+        crowding: 'packed',
       },
       6,
     );
@@ -50,7 +50,7 @@ describe('gameSettings', () => {
   });
 
   it('改成 4 人後，之前選的大擁擠不會帶進去（只有 5–6 人能用）', () => {
-    const selection = { ...DEFAULT_SELECTION, packed: 'on' } as typeof DEFAULT_SELECTION;
+    const selection = { ...DEFAULT_SELECTION, crowding: 'packed' } as typeof DEFAULT_SELECTION;
     expect(gameSettings(selection, 4).rules).toBeUndefined();
     expect(() => createGame(gameSettings(selection, 4), [1, 2, 3, 4])).not.toThrow();
   });
