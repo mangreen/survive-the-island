@@ -409,6 +409,7 @@ export const zhTW = {
       place: '確認放這裡',
       walk: '確認走過去',
       swim: '確認游過去',
+      enterSea: '確認要下海',
       board: '確認上船',
       rescue: '確認上安全島',
       sail: '確認開過去',

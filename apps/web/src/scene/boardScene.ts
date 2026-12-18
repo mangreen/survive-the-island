@@ -274,12 +274,23 @@ export function createBoardScene(
   scene.add(pieces);
   let floating: Floating[] = [];
 
-  const matrixOf = ({ x, y, z, yaw, scale }: Spot) =>
-    new THREE.Matrix4().compose(
+  const matrixOf = ({ x, y, z, yaw, scale, lean, tilt, pivot }: Spot) => {
+    const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromAxisAngle(UP, yaw),
       new THREE.Vector3(scale, scale, scale),
     );
+    if (lean === undefined && tilt === undefined && pivot === undefined) return matrix;
+    // 先繞自己的 z 軸抬頭（轉動中心在 pivot），再轉向，最後整隻往後仰
+    const step = new THREE.Matrix4();
+    const home = new THREE.Matrix4().makeTranslation(x, y, z);
+    home.multiply(step.makeRotationX(lean ?? 0));
+    home.multiply(step.makeRotationY(yaw));
+    home.multiply(step.makeRotationZ(tilt ?? 0));
+    home.multiply(step.makeScale(scale, scale, scale));
+    home.multiply(step.makeTranslation(-(pivot?.x ?? 0), -(pivot?.y ?? 0), 0));
+    return home;
+  };
 
   const performers = createPerformers(paper, water, explorerShapes);
   scene.add(performers.group);

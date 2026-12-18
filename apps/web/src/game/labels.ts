@@ -77,7 +77,17 @@ export function confirmLabel(
     const who = swimmerName(context.view, action.protect, context.name, [...new Set(among)]);
     return t.game.confirm.protect(who);
   }
-  const label = confirmVerb(action);
+  if (action.type === 'moveExplorer' && action.to.kind === 'sea' && context) {
+    // 人在船上、跳進同一格的海裡：花一步下海，不是游到別處
+    const { view } = context;
+    const from = view.explorers.find((e) => e.id === action.explorer)?.at;
+    const boat = from?.kind === 'boat' ? view.boats.find((b) => b.id === from.boat) : undefined;
+    if (boat && boat.cell === action.to.cell) return withSteps(t.game.confirm.enterSea, steps);
+  }
+  return withSteps(confirmVerb(action), steps);
+}
+
+function withSteps(label: string, steps: number | null): string {
   return steps === null ? label : t.game.confirmSteps(label, steps);
 }
 

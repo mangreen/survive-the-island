@@ -521,6 +521,18 @@ export function ripple(rx: number, rz: number): THREE.BufferGeometry {
  */
 const DOLPHIN_BODY = 1.22;
 const DOLPHIN_TAIL = 1.4;
+/** 加長前後的 x 對應：胸鰭接點（加長前 x≈0.2）加長後在哪裡 */
+const stretchX = (x: number) => {
+  const [pivot, knee] = [0.3, -0.7];
+  return x >= pivot
+    ? x
+    : x >= knee
+      ? pivot + (x - pivot) * DOLPHIN_BODY
+      : pivot + (knee - pivot) * DOLPHIN_BODY + (x - knee) * DOLPHIN_TAIL;
+};
+/** 胸鰭和身體的接點（模型座標）：載人時抬頭低尾，繞著這裡轉 */
+export const DOLPHIN_JOINT = { x: stretchX(0.2), y: 0.03 } as const;
+
 function stretched(figure: THREE.BufferGeometry): THREE.BufferGeometry {
   const [pivot, knee] = [0.3, -0.7];
   const map = (x: number) =>

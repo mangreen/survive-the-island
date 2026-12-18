@@ -50,6 +50,9 @@ describe('arrange', () => {
     const dolphin = pieces.find((p) => p.kind === 'dolphin')!;
     const rider = pieces.find((p) => p.key === 'explorer:7')!;
     const free = pieces.find((p) => p.key === 'explorer:8')!;
+    // 載人：繞胸鰭接點抬頭，尾巴沉下去
+    expect(dolphin.pivot).toBeDefined();
+    expect(dolphin.tilt).toBeGreaterThan(0);
     expect(dolphin.key).toBe('dolphin:3');
     expect(rider.on).toBe('dolphin:3');
     expect(rider.bob).toBe(dolphin.bob);
@@ -63,6 +66,9 @@ describe('arrange', () => {
     const hex = { c: 3, r: 1 };
     const [alone] = arrange({ ...EMPTY, dolphins: [{ hex, id: 0 }] }, HEIGHTS);
     expect(spotKey(alone!)).toBe(spotKey(toWorld(hex)));
+    // 沒載人：和選人時探頭一樣抬著頭，不繞接點轉
+    expect(alone!.tilt).toBeGreaterThan(0);
+    expect(alone!.pivot).toBeUndefined();
     const far = { hex: { c: 4, r: 1 }, player: 0, onTile: false, id: 5 };
     const pieces = arrange(
       { ...EMPTY, dolphins: [{ hex, id: 0, protects: 5 }], explorers: [far] },

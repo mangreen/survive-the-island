@@ -12,7 +12,7 @@ import {
   type Hex,
   type Terrain,
 } from '../board/atlantis';
-import { DOLPHIN_SIZE, EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
+import { DOLPHIN_JOINT, DOLPHIN_SIZE, EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -54,6 +54,10 @@ export interface Spot {
   readonly z: number;
   readonly yaw: number;
   readonly scale: number;
+  /** 往後仰（繞 x 軸）、抬頭（繞自己的 z 軸）、轉動的中心（模型座標）；沒有就是平放 */
+  readonly lean?: number;
+  readonly tilt?: number;
+  readonly pivot?: { readonly x: number; readonly y: number };
 }
 
 export type PlacedPiece = Spot &
@@ -90,6 +94,31 @@ const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7,
 /** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
 const DOLPHIN_SPIN = 0.6;
 const RIDER_AT = { along: 0.16, up: 0.34, scale: 1.1 };
+/** 和海上其他生物一樣往後仰，俯視鏡頭才看得到側面（同探頭、騎海豚演出） */
+export const DOLPHIN_LEAN = -0.42;
+/** 沒載人：和「海豚移動」選人時探頭的姿勢一樣——抬著頭、露出背，尾巴在水下 */
+const IDLE_POSE = { tilt: 0.4, lift: 0.04, size: 0.7 };
+/** 載人：繞著胸鰭接點抬頭，尾巴再沉進水裡一點 */
+const CARRY_TILT = 0.26;
+
+/** 模型座標的點，經縮放、抬頭、轉向、後仰之後，離中心點多遠 */
+function posed(
+  point: readonly [number, number],
+  pose: { scale: number; tilt: number; yaw: number; lean: number },
+  pivot: { x: number; y: number },
+) {
+  const x0 = (point[0] - pivot.x) * pose.scale;
+  const y0 = (point[1] - pivot.y) * pose.scale;
+  const x1 = x0 * Math.cos(pose.tilt) - y0 * Math.sin(pose.tilt);
+  const y1 = x0 * Math.sin(pose.tilt) + y0 * Math.cos(pose.tilt);
+  const x2 = x1 * Math.cos(pose.yaw);
+  const z2 = -x1 * Math.sin(pose.yaw);
+  return {
+    x: x2,
+    y: y1 * Math.cos(pose.lean),
+    z: z2 + y1 * Math.sin(pose.lean),
+  };
+}
 
 /** 地面上一點落在哪座島的營地；不在任何營地回傳 null */
 export function isleAtPoint(x: number, z: number): number | null {
@@ -292,17 +321,44 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         placed.push({ kind: 'boat', ...boat, key: boatKey(item.index) });
       } else if (item.type === 'dolphin') {
         const yaw = swing(seed, DOLPHIN_SPIN * 2);
-        const scale = DOLPHIN_SIZE * size;
         const key = item.id === undefined ? undefined : `dolphin:${item.id}`;
-        placed.push({ kind: 'dolphin', ...spot, yaw, scale, key });
-        if (item.rider) {
+        if (!item.rider) {
+          const scale = IDLE_POSE.size * size;
+          const lifted = { ...spot, y: spot.y + IDLE_POSE.lift };
+          placed.push({
+            kind: 'dolphin',
+            ...lifted,
+            yaw,
+            scale,
+            lean: DOLPHIN_LEAN,
+            tilt: IDLE_POSE.tilt,
+            key,
+          });
+        } else {
+          const scale = DOLPHIN_SIZE * size;
+          const pivot = DOLPHIN_JOINT;
+          placed.push({
+            kind: 'dolphin',
+            ...spot,
+            yaw,
+            scale,
+            lean: DOLPHIN_LEAN,
+            tilt: CARRY_TILT,
+            pivot,
+            key,
+          });
+          const at = posed(
+            [RIDER_AT.along, RIDER_AT.up],
+            { scale, tilt: CARRY_TILT, yaw, lean: DOLPHIN_LEAN },
+            pivot,
+          );
           placed.push({
             kind: 'explorer',
             player: item.rider.player,
             habitat: 'land',
-            x: spot.x + Math.cos(yaw) * RIDER_AT.along * scale,
-            y: spot.y + RIDER_AT.up * scale,
-            z: spot.z - Math.sin(yaw) * RIDER_AT.along * scale,
+            x: spot.x + at.x,
+            y: spot.y + at.y,
+            z: spot.z + at.z,
             yaw: swing(seed, ON_TILE.yawRange * 2),
             scale: RIDER_AT.scale * size,
             bob: spot.bob,
