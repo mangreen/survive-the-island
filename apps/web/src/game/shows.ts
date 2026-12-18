@@ -301,7 +301,7 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
         drafts.set(key, {
           role: 'creature',
           creature: e.creature,
-          dive: e.cause === 'tile',
+          dive: e.cause === 'tile' || e.plunge === true,
           cells: [e.from, e.to],
           from: 'sea',
           to: 'sea',
