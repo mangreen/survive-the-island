@@ -14,6 +14,7 @@ import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './ha
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
+import { diveActions, diveMove, diveRandom, diveSwitch, rollDive, skipDive } from './dive';
 import { exposedSwimmersAt, idleDolphinsAt } from './dolphins';
 import { miniActions, miniMove, miniOrRoll, miniSkip } from './mini';
 import { joined, protectActions, protectPhase, protectSwimmers, resolveProtect } from './protect';
@@ -125,7 +126,17 @@ function applyRaw(state: GameState, action: Action): ActionResult {
 
   switch (action.type) {
     case 'rollDie':
-      return inStep('roll', (turn) => rollDie(state, turn));
+      return inStep('roll', (turn) =>
+        ruleOptions(state.settings).dolphins ? rollDive(state, turn) : rollDie(state, turn),
+      );
+    case 'diveMove':
+      return inStep('dive', (turn) => diveMove(state, turn, action));
+    case 'diveSwitch':
+      return inStep('dive', (turn) => diveSwitch(state, turn, action));
+    case 'skipDive':
+      return inStep('dive', (turn) => skipDive(state, turn));
+    case 'diveRandom':
+      return inStep('dive', (turn) => diveRandom(state, turn));
     case 'moveCreature':
       return inStep('creature', (turn) => moveCreature(state, turn, action));
     case 'skipCreature':
@@ -195,6 +206,8 @@ export function legalActions(state: GameState): Action[] {
       return miniActions(state, phase);
     case 'protect':
       return protectActions(state, phase);
+    case 'dive':
+      return diveActions(state, phase);
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':

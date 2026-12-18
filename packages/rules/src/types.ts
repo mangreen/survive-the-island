@@ -57,6 +57,8 @@ export type TurnPhase = {
   | { readonly step: 'mini'; readonly queue: readonly MiniMove[] }
   /** 挑戰 #5：翻出船板塊但 12 艘船都用完了，翻板的人從場上選一艘空船放到 cell */
   | { readonly step: 'drift'; readonly cell: CellKey }
+  /** 海豚（挑戰 #6）：擲了潛水骰，要移動一個棋子（見 `DiveFace`、`DiveReach`） */
+  | { readonly step: 'dive'; readonly face: DiveFace; readonly reach: DiveReach }
   /**
    * 海豚（挑戰 #6）：同一格同時落水的泳者比空閒海豚多，由當前回合玩家選 `slots` 位受保護；
    * 選完才處理這格的海蛇與鯊魚，再回到 `resume`（原本接下來的階段）
@@ -247,6 +249,25 @@ export type Action =
   | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
   /** 沉島自然模式：由引擎挑（ROOM-6） */
   | { readonly type: 'sinkRandom'; readonly player: PlayerId }
+  /** 潛水骰：移動一個棋子。路徑是依序經過的海格；潛水（D）時只有目的地一格 */
+  | {
+      readonly type: 'diveMove';
+      readonly player: PlayerId;
+      readonly piece: DivePiece;
+      readonly path: readonly CellKey[];
+      /** 海豚停在有 2 位以上沒受保護的泳者的格子時，選誰受保護 */
+      readonly protect?: number;
+    }
+  /** 潛水骰骰到海豚：不移動，改讓這隻海豚保護同格另一位泳者 */
+  | {
+      readonly type: 'diveSwitch';
+      readonly player: PlayerId;
+      readonly dolphin: number;
+      readonly swimmer: number;
+    }
+  | { readonly type: 'skipDive'; readonly player: PlayerId }
+  /** 生物自然模式：生物面和海星由引擎移動（D10）；海豚和空船面仍由擲骰的玩家決定 */
+  | { readonly type: 'diveRandom'; readonly player: PlayerId }
   /** 海豚：選哪幾位泳者受保護（人數剛好是 slots） */
   | {
       readonly type: 'protectSwimmers';
@@ -293,10 +314,21 @@ export type RejectReason =
   | 'unknown-creature'
   | 'same-cell'
   | 'bad-drift-boat'
+  | 'bad-dive-piece'
   | 'no-dolphin'
   | 'bad-protection';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
+
+/** 潛水骰第一顆：能動哪一種（海星＝任選一種） */
+export type DiveFace = Creature | 'dolphin' | 'boat' | 'starfish';
+/** 潛水骰第二顆：最多走幾格，或潛水（D）到任一個沒有人物也沒有船的海格 */
+export type DiveReach = 1 | 2 | 3 | 'dive';
+/** 潛水骰能移動的棋子；船只能是沒載人的 */
+export interface DivePiece {
+  readonly kind: Exclude<DiveFace, 'starfish'>;
+  readonly id: number;
+}
 
 /** 事件發生的原因，之後的提示與教學要用 */
 export type Cause =
@@ -343,7 +375,7 @@ export type GameEvent =
   | { readonly type: 'boatMissing'; readonly cause: 'sink'; readonly cell: CellKey }
   | {
       readonly type: 'boatMoved';
-      readonly cause: Extract<Cause, 'move' | 'tile'>;
+      readonly cause: Extract<Cause, 'move' | 'tile' | 'die'>;
       readonly player: PlayerId;
       readonly boatId: number;
       readonly from: CellKey;
@@ -405,7 +437,7 @@ export type GameEvent =
   /** 泳者受到海豚保護；cause：move 自己游進去、sink 板塊沉沒落水、船被撞毀落水、choice 選的 */
   | {
       readonly type: 'dolphinProtects';
-      readonly cause: Extract<Cause, 'move' | 'sink' | 'serpent' | 'whale' | 'player'>;
+      readonly cause: Extract<Cause, 'move' | 'sink' | 'serpent' | 'whale' | 'player' | 'die'>;
       readonly id: number;
       readonly explorerId: number;
       readonly cell: CellKey;
@@ -413,7 +445,7 @@ export type GameEvent =
   /** 受保護的泳者帶著海豚一起走 */
   | {
       readonly type: 'dolphinMoved';
-      readonly cause: 'move';
+      readonly cause: Extract<Cause, 'move' | 'die'>;
       readonly id: number;
       readonly from: CellKey;
       readonly to: CellKey;
@@ -452,6 +484,14 @@ export type GameEvent =
       readonly cause: 'tile';
       readonly player: PlayerId;
       readonly tile: HandKind;
+    }
+  /** 潛水骰擲出的結果 */
+  | {
+      readonly type: 'diveRolled';
+      readonly cause: 'die';
+      readonly player: PlayerId;
+      readonly face: DiveFace;
+      readonly reach: DiveReach;
     }
   | {
       readonly type: 'dieRolled';

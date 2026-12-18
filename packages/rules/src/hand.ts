@@ -64,7 +64,7 @@ const piecesFor = (state: GameState, tile: DiveKind): readonly Piece[] =>
   state[`${DIVE_CREATURE[tile]}s`];
 
 /** HAND-4：沒有人物也沒有船的海格；其他生物不算 */
-function targetProblem(state: GameState, cell: CellKey): RejectReason | null {
+export function targetProblem(state: GameState, cell: CellKey): RejectReason | null {
   const problem = seaProblem(state, cell);
   if (problem) return problem;
   const swimmer = state.explorers.some(({ at }) => at.kind === 'sea' && at.cell === cell);

@@ -41,6 +41,16 @@ export const exposedSwimmersAt = (state: GameState, cell: CellKey): number[] =>
     .filter(({ id, at }) => at.kind === 'sea' && at.cell === cell && !isProtected(state, id))
     .map(({ id }) => id);
 
+/** 這隻海豚不再保護任何人 */
+export const clearProtection = (state: GameState, id: number): GameState => ({
+  ...state,
+  dolphins: dolphinsOf(state).map((dolphin) => {
+    if (dolphin.id !== id) return dolphin;
+    const { id: keep, cell } = dolphin;
+    return { id: keep, cell };
+  }),
+});
+
 /** 改某隻海豚 */
 export const withDolphin = (state: GameState, id: number, change: Partial<Dolphin>): GameState => ({
   ...state,
