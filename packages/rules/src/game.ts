@@ -14,7 +14,9 @@ import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './ha
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
+import { exposedSwimmersAt, idleDolphinsAt } from './dolphins';
 import { miniActions, miniMove, miniOrRoll, miniSkip } from './mini';
+import { joined, protectActions, protectPhase, protectSwimmers, resolveProtect } from './protect';
 import {
   boarderActions,
   chooseBoarders,
@@ -34,6 +36,7 @@ import type {
   GameSettings,
   GameState,
   Phase,
+  PlayerId,
   TurnPhase,
 } from './types';
 
@@ -43,7 +46,8 @@ const wrongPhase: ActionResult = { ok: false, reason: 'wrong-phase' };
 
 /** 不合法的動作回傳原因，原本的狀態不變 */
 export function applyAction(state: GameState, action: Action): ActionResult {
-  return settle(applyRaw(state, action));
+  const turnPlayer = state.phase.kind === 'turn' ? state.phase.player : undefined;
+  return settle(applyRaw(state, action), turnPlayer);
 }
 
 const onBoard = ({ at }: Explorer): boolean =>
@@ -54,10 +58,11 @@ const onBoard = ({ at }: Explorer): boolean =>
  * - 挑戰 #2：場上最後一個人物離場（獲救、被生物或漩渦帶走）遊戲就結束
  * - 板塊全沉光了（只有 #2 沒開 #4 時才會發生）就略過沉板塊這一步（ADR-0011 C2）
  */
-function settle(result: ActionResult): ActionResult {
+function settle(result: ActionResult, turnPlayer?: PlayerId): ActionResult {
   if (!result.ok) return result;
   const { state } = result;
   const { phase } = state;
+  if (state.pendingProtect) return settleProtect(result, turnPlayer);
   if (phase.kind !== 'turn') return result;
   if (ruleOptions(state.settings).lastStand && !state.explorers.some(onBoard)) {
     const events: GameEvent[] = [...result.events, { type: 'gameEnded', cause: 'lastExplorer' }];
@@ -75,6 +80,26 @@ function settle(result: ActionResult): ActionResult {
     return { ...result, state: { ...state, phase: skipped } };
   }
   return result;
+}
+
+/**
+ * 海豚：這一步有一格的落水泳者比空閒海豚多。還在回合中就先停下來問當前回合玩家選誰受保護
+ * （選完才咬），遊戲已經結束就不用選了。
+ */
+function settleProtect(result: ActionResult & { ok: true }, turnPlayer?: PlayerId): ActionResult {
+  const { pendingProtect, ...state } = result.state;
+  const { phase } = state;
+  if (!pendingProtect || phase.kind !== 'turn') return settle({ ...result, state });
+  const exposed = exposedSwimmersAt(state, pendingProtect.cell);
+  const slots = idleDolphinsAt(state, pendingProtect.cell).length;
+  if (exposed.length > slots && slots > 0) {
+    const next = protectPhase(state, phase, pendingProtect, turnPlayer ?? phase.player);
+    return { ...result, state: { ...state, phase: next } };
+  }
+  // 中途狀況變了，已經不用選
+  return settle(
+    joined(result.events, resolveProtect(state, phase, pendingProtect, exposed.slice(0, slots))),
+  );
 }
 
 function applyRaw(state: GameState, action: Action): ActionResult {
@@ -143,6 +168,8 @@ function applyRaw(state: GameState, action: Action): ActionResult {
       return inStep('sink', (turn) => sinkRandom(state, turn));
     case 'chooseBoarders':
       return inStep('board', (turn) => chooseBoarders(state, turn, action));
+    case 'protectSwimmers':
+      return inStep('protect', (turn) => protectSwimmers(state, turn, action));
     default:
       return wrongPhase;
   }
@@ -166,6 +193,8 @@ export function legalActions(state: GameState): Action[] {
       return driftActions(state, phase);
     case 'mini':
       return miniActions(state, phase);
+    case 'protect':
+      return protectActions(state, phase);
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':

@@ -27,6 +27,8 @@ export function statusText(view: PlayerView, name: NameOf): string {
       return text.defend(name(phase.ask[0]!), t.game.creatures[phase.die]);
     case 'mini':
       return text.mini(name(phase.queue[0]!.player));
+    case 'protect':
+      return text.protect(name(phase.player));
     default:
       return text[phase.step](name(phase.player));
   }

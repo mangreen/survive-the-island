@@ -140,6 +140,8 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
       return has('sinkRandom') ? text.sinkNature : text.sink;
     case 'play':
       return actions.length > 1 ? text.play : text.playNothing;
+    case 'protect':
+      return text.protect(phase.slots);
     default:
       return text[phase.step];
   }
