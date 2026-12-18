@@ -322,6 +322,39 @@ for (const name of ['dive-dolphin', 'dive-creature']) {
   };
 }
 
+/** 受保護的泳者帶著海豚一起游：選人、選目的地、挑「帶海豚」，演出和海豚移動卡一樣跳過去 */
+SCENARIOS['dive-carry'] = {
+  position: 'dive-carry',
+  async run({ page, press, shot, note }) {
+    const pieces = page.locator('.actions .piece-list button');
+    await pieces.first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(600);
+    const count = await pieces.count();
+    for (let i = 0; i < count; i++) {
+      await press(pieces.nth(i));
+      // 一個一個目標看過去，找到有「帶海豚」的那個
+      for (let t = 0; t < 14; t++) {
+        await press(target(page, '下'));
+        const confirms = page.locator('.popup .primary');
+        const labels = await confirms.allInnerTexts();
+        if (labels.some((x) => x.includes('帶海豚'))) {
+          note(`確認按鈕：${labels.join('／')}`);
+          await shot('choose');
+          await press(confirms.filter({ hasText: '帶海豚' }).first());
+          await page.waitForTimeout(500);
+          await shot('ride-1');
+          await page.waitForTimeout(700);
+          await shot('ride-2');
+          await page.waitForTimeout(1500);
+          await shot('after');
+          return;
+        }
+      }
+    }
+    throw new Error('找不到可以帶海豚游的目的地');
+  },
+};
+
 /**
  * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
  * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。

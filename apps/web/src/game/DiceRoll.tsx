@@ -21,7 +21,7 @@ export const FACE_FORWARD: Readonly<Record<Creature, string>> = {
   serpent: 'rotateX(-90deg) rotateY(0deg)',
 };
 
-export function Silhouette({ creature }: { readonly creature: Creature }) {
+export function Silhouette({ creature }: { readonly creature: Creature | 'dolphin' }) {
   const paper = PALETTE.cream;
   return (
     <svg viewBox="0 0 64 40" aria-hidden="true">
@@ -33,23 +33,37 @@ export function Silhouette({ creature }: { readonly creature: Creature }) {
         </g>
       )}
       {creature === 'shark' && (
-        <g fill={PALETTE.ink}>
-          <path d="M16 30 C24 24 28 14 42 4 C40 16 44 24 52 30 Z" />
-          <path d="M4 32 q7 -6 14 0 t14 0 t14 0 t14 0 v5 q-7 -6 -14 0 t-14 0 t-14 0 t-14 0 Z" />
+        <g>
+          <path
+            fill={PALETTE.ink}
+            d="M10 31 C22 29 29 15 36 3 C37 13 42 25 56 31 C40 29 28 30 10 31 Z"
+          />
+          <g fill="none" stroke={paper} strokeWidth="2.4" strokeLinecap="round">
+            <path d="M3 32 q7 -5 14 0 t14 0 t14 0 t18 0" />
+            <path d="M8 38 q7 -5 14 0 t14 0 t14 0 t14 0" />
+          </g>
         </g>
       )}
       {creature === 'whale' && (
         <g fill={paper}>
-          <path d="M8 26 C8 12 30 10 42 18 L50 18 C50 12 54 10 60 9 C58 14 58 18 60 20 C57 20 54 21 52 24 C46 34 14 38 8 26 Z" />
-          <circle cx="18" cy="24" r="2" fill={PALETTE.ink} />
+          <path d="M6 27 C6 17 14 12 25 12 C35 12 41 17 44 24 C46 22 48 18 48 14 C52 14 55 12 57 9 C58 14 56 19 52 22 C50 23 49 24 48 27 C44 34 34 36 22 36 C12 36 6 33 6 27 Z" />
           <path
-            d="M24 12 q-2 -8 -10 -6 M24 12 q2 -8 10 -6"
+            d="M34 12 V6 M34 6 C34 1 27 1 25 5 M34 6 C34 1 41 1 43 5"
             fill="none"
             stroke={paper}
-            strokeWidth="2.5"
+            strokeWidth="2.4"
             strokeLinecap="round"
           />
+          <circle cx="25" cy="3" r="0.9" />
+          <circle cx="43" cy="3" r="0.9" />
+          <circle cx="17" cy="25" r="1.8" fill={PALETTE.ink} />
         </g>
+      )}
+      {creature === 'dolphin' && (
+        <path
+          fill={paper}
+          d="M6 31 C5 29 7 27 10 25 C12 21 16 15 22 13 C23 9 27 6 32 4 C31 7 31 10 33 12 C41 14 49 17 53 14 C56 12 58 8 62 5 C62 9 61 12 58 14 C60 14 62 16 63 19 C59 20 55 20 53 20 C47 25 38 28 30 28 C29 31 29 34 30 37 C26 35 24 32 23 29 C18 31 12 34 8 34 C6 34 6 32 6 31 Z"
+        />
       )}
     </svg>
   );

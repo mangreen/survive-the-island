@@ -64,6 +64,22 @@ describe('海豚與潛水骰的文字', () => {
     expect(confirmLabel(to('3,0'), 1, context)).toBe('確認游過去（1 步）');
   });
 
+  it('受保護的人帶海豚一起游、或自己游把海豚留下，確認文字分得出來', () => {
+    const swim = (dolphin?: true): Action => ({
+      type: 'moveExplorer',
+      player: 0,
+      explorer: 1,
+      to: { kind: 'sea', cell: '3,0' },
+      ...(dolphin ? { dolphin } : {}),
+    });
+    const others = [swim(), swim(true)];
+    const context = { view, name, others };
+    expect(confirmLabel(swim(true), 1, context)).toBe('確認帶海豚一起游（1 步）');
+    expect(confirmLabel(swim(), 1, context)).toBe('確認自己游，海豚留下（1 步）');
+    // 只有一種做法時，和平常一樣
+    expect(confirmLabel(swim(), 1, { view, name, others: [swim()] })).toBe('確認游過去（1 步）');
+  });
+
   it('改保護和選保護的按鈕寫出對象', () => {
     const state = { canDefend: false, canPlay: false };
     const swap: Action = { type: 'diveSwitch', player: 0, dolphin: 4, swimmer: 3 };
