@@ -30,6 +30,29 @@ const rolled = (die: 'serpent' | 'shark'): GameEvent => ({
 });
 
 describe('showFor', () => {
+  it('受保護的泳者帶海豚游：演出和海豚移動卡一樣跳著過去，並藏起盤面上那隻海豚', () => {
+    const rider = view.explorers[0]!;
+    const events: GameEvent[] = [
+      {
+        type: 'explorerMoved',
+        cause: 'move',
+        player: rider.owner,
+        explorerId: rider.id,
+        from: { kind: 'sea', cell: '2,0' },
+        to: { kind: 'sea', cell: '3,0' },
+      },
+      { type: 'dolphinMoved', cause: 'move', id: 4, from: '2,0', to: '3,0' },
+    ];
+    expect(showFor(events, view)).toEqual({
+      kind: 'dolphin',
+      player: rider.owner,
+      explorer: rider.id,
+      color: rider.color,
+      token: 4,
+      path: ['2,0', '3,0'],
+    });
+  });
+
   it('擲潛水骰會演出兩顆骰；場上沒有能動的棋子、直接換人時標記', () => {
     const dive: GameEvent = {
       type: 'diveRolled',

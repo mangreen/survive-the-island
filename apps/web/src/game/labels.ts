@@ -77,7 +77,21 @@ export function confirmLabel(
     const who = swimmerName(context.view, action.protect, context.name, [...new Set(among)]);
     return t.game.confirm.protect(who);
   }
+  if (action.type === 'moveExplorer' && action.to.kind === 'sea' && action.dolphin === true) {
+    return withSteps(t.game.confirm.withDolphin, steps);
+  }
   if (action.type === 'moveExplorer' && action.to.kind === 'sea' && context) {
+    // 受保護的人也可以自己游走、把海豚留下：兩種做法的字要分得出來
+    const { to } = action;
+    const alsoCarry = context.others.some(
+      (other) =>
+        other.type === 'moveExplorer' &&
+        other.dolphin === true &&
+        other.explorer === action.explorer &&
+        other.to.kind === 'sea' &&
+        other.to.cell === to.cell,
+    );
+    if (alsoCarry) return withSteps(t.game.confirm.leaveDolphin, steps);
     // 人在船上、跳進同一格的海裡：花一步下海，不是游到別處
     const { view } = context;
     const from = view.explorers.find((e) => e.id === action.explorer)?.at;

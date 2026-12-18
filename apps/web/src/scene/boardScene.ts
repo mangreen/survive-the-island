@@ -86,6 +86,7 @@ export interface BoardScene {
   rideDolphin(ride: {
     explorer: number;
     color: number;
+    token?: number | undefined;
     path: readonly string[];
     times: DolphinTimes;
   }): void;

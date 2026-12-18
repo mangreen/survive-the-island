@@ -27,27 +27,20 @@ const FACE_FILL: Readonly<Record<DiveFace, string>> = {
   serpent: PALETTE.serpent,
   shark: PALETTE.shark,
   whale: PALETTE.whale,
-  dolphin: PALETTE.dolphin,
+  dolphin: '#3d8ac4',
   boat: PALETTE.cream,
   starfish: PALETTE.cream,
 };
 
 /** 淺底的面用深色字 */
-const DARK_TEXT: ReadonlySet<DiveFace> = new Set(['shark', 'dolphin', 'boat', 'starfish']);
+const DARK_TEXT: ReadonlySet<DiveFace> = new Set(['shark', 'boat', 'starfish']);
 
 function Glyph({ face }: { readonly face: DiveFace }): ReactNode {
-  if (face === 'serpent' || face === 'shark' || face === 'whale') {
+  if (face === 'serpent' || face === 'shark' || face === 'whale' || face === 'dolphin') {
     return <Silhouette creature={face} />;
   }
   return (
     <svg viewBox="0 0 64 40" aria-hidden="true">
-      {face === 'dolphin' && (
-        <g fill={PALETTE.ink}>
-          <path d="M6 28 C10 14 26 8 40 12 C46 14 50 18 58 16 C56 22 50 24 44 24 C34 34 14 36 6 28 Z" />
-          <path d="M26 12 q4 -9 11 -8 q-3 3 -4 8 Z" />
-          <path d="M4 30 q-2 -8 4 -12 q-1 6 2 10 Z" />
-        </g>
-      )}
       {face === 'boat' && (
         <g fill={PALETTE.ink}>
           <path d="M8 24 H56 L48 34 H16 Z" />

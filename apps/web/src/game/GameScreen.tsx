@@ -281,8 +281,8 @@ export function GameScreen({
     played.current = step;
     sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
-      const { explorer, color, path } = show;
-      scene.rideDolphin({ explorer, color, path, times: dolphinTimes(showFast) });
+      const { explorer, color, path, token } = show;
+      scene.rideDolphin({ explorer, color, path, token, times: dolphinTimes(showFast) });
     } else if (show.kind === 'whirlpool') {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
@@ -438,6 +438,10 @@ export function GameScreen({
         return null;
       case 'surface':
         return shows.surface(inline(shown.player), text.creatures[shown.creature]);
+      case 'dolphin':
+        return (shown.token === undefined ? shows.dolphin : shows.dolphinCarry)(
+          inline(shown.player),
+        );
       default:
         return shows[shown.kind](inline(shown.player));
     }

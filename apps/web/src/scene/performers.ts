@@ -38,6 +38,8 @@ export interface Actor {
 export interface Ride {
   readonly explorer: number;
   readonly color: number;
+  /** 帶著自己的海豚一起游時，那隻海豚的編號：演出期間盤面上的那隻先不畫 */
+  readonly token?: number | undefined;
   /** 起點加每一步的地面座標 */
   readonly path: readonly { x: number; z: number }[];
   readonly times: DolphinTimes;
@@ -203,11 +205,11 @@ export function createPerformers(
   const unseen = (key: string | undefined) =>
     key !== undefined && (concealed.has(key) || veiled.has(key));
 
-  function hide(extra: string | null) {
-    if (concealed.size === 0 && veiled.size === 0 && extra === null) return;
+  function hide(extra: readonly string[]) {
+    if (concealed.size === 0 && veiled.size === 0 && extra.length === 0) return;
     for (const actor of actors) {
       if (actor.key === undefined) continue;
-      if (actor.key !== extra && !unseen(actor.key)) continue;
+      if (!extra.includes(actor.key) && !unseen(actor.key)) continue;
       actor.mesh.setMatrixAt(actor.index, HIDDEN);
       actor.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -253,14 +255,14 @@ export function createPerformers(
   }
 
   /** 回傳這一格要藏起來的人物：他現在騎在海豚上 */
-  function animateRide(seconds: number): string | null {
-    if (!riding) return null;
+  function animateRide(seconds: number): readonly string[] {
+    if (!riding) return [];
     riding.started ??= seconds;
     const elapsed = (seconds - riding.started) * 1000;
     const pose = dolphinPose(riding.path, elapsed, riding.times);
     if (pose.phase === 'done') {
       endRide();
-      return null;
+      return [];
     }
     riding.dolphin.position.set(pose.x, pose.y, pose.z);
     riding.dolphin.rotation.set(LEAN, 0, pose.tilt * pose.facing);
@@ -289,7 +291,11 @@ export function createPerformers(
       riding.water.position.set(pose.x, 0.08, pose.z);
       riding.water.scale.setScalar(1.1 + Math.sin(elapsed / 70) * 0.18);
     }
-    return leaving ? null : `explorer:${riding.explorer}`;
+    if (leaving) return [];
+    const { explorer, token } = riding;
+    return token === undefined
+      ? [`explorer:${explorer}`]
+      : [`explorer:${explorer}`, `dolphin:${token}`];
   }
 
   return {
@@ -364,7 +370,7 @@ export function createPerformers(
           actor.mesh.setMatrixAt(actor.index, actor.base);
           actor.mesh.instanceMatrix.needsUpdate = true;
         }
-        hide(null);
+        hide([]);
         animatePeek(seconds, false);
         return tileMoves;
       }

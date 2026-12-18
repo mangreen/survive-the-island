@@ -63,6 +63,8 @@ export type Show =
       readonly kind: 'dolphin';
       readonly explorer: number;
       readonly color: number;
+      /** 受保護的泳者帶著自己的海豚一起游：那隻海豚的編號（海豚移動卡沒有） */
+      readonly token?: number;
       readonly player: PlayerId;
       /** 起點加上每一步到的格子 */
       readonly path: readonly CellKey[];
@@ -343,6 +345,30 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
       );
       const wasted = !moved && events.some((e) => e.type === 'turnStarted');
       return { kind: 'dive', player, face, reach, wasted };
+    }
+    if (event.type === 'dolphinMoved' && event.cause === 'move') {
+      // 受保護的泳者帶著海豚游：演出和海豚移動卡一樣，跳著過去
+      const path: CellKey[] = [];
+      let explorer: number | null = null;
+      for (const move of events) {
+        if (move.type !== 'explorerMoved' || move.cause !== 'move' || move.to.kind !== 'sea') {
+          continue;
+        }
+        if (explorer === null && move.from.kind === 'sea') path.push(move.from.cell);
+        explorer = move.explorerId;
+        path.push(move.to.cell);
+      }
+      const rider = view.explorers.find((e) => e.id === explorer);
+      if (!rider || path.length < 2) continue;
+      const player = rider.owner;
+      return {
+        kind: 'dolphin',
+        player,
+        explorer: rider.id,
+        color: rider.color,
+        token: event.id,
+        path,
+      };
     }
     if (event.type === 'tilePlayed' && event.tile === 'dolphin') {
       const path: CellKey[] = [];
