@@ -32,10 +32,12 @@ export function createEffects(start: GameState, spentAtStart: readonly number[])
     id: number,
     cell: CellKey,
     cause: Extract<GameEvent, { type: 'dolphinProtects' }>['cause'],
+    /** 指定哪一隻海豚；沒指定就用這一格的一隻空閒海豚 */
+    dolphinId?: number,
   ) => {
-    const dolphin = idleDolphinsAt(state, cell)[0]!;
-    state = withDolphin(state, dolphin.id, { protects: id });
-    events.push({ type: 'dolphinProtects', cause, id: dolphin.id, explorerId: id, cell });
+    const dolphin = dolphinId ?? idleDolphinsAt(state, cell)[0]!.id;
+    state = withDolphin(state, dolphin, { protects: id });
+    events.push({ type: 'dolphinProtects', cause, id: dolphin, explorerId: id, cell });
   };
   /** 海蛇、鯊魚對這一格沒受保護的泳者生效；sharkWaits 表示鯊魚要先等防禦（Q15） */
   const bite = (cell: CellKey, sharkWaits: boolean) => {

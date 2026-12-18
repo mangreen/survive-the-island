@@ -186,6 +186,40 @@ function score(view: PlayerView, read: Reader, action: Action): number {
         (sum, id) => sum + (mine(view.explorers.find((e) => e.id === id)!) ? 10 : 1),
         0,
       );
+    case 'diveMove': {
+      const { piece } = action;
+      const to = action.path.at(-1)!;
+      if (piece.kind === 'boat') return 0.05;
+      if (piece.kind === 'dolphin') {
+        const dolphin = view.dolphins.find((d) => d.id === piece.id)!;
+        const owned = (id: number | undefined) =>
+          id !== undefined && mine(view.explorers.find((e) => e.id === id)!);
+        // 海豚離開原本保護的人要扣分；到的那格有沒受保護的泳者，保護自己人最好
+        const exposed = view.explorers
+          .filter((e) => e.at.kind === 'sea' && e.at.cell === to)
+          .filter((e) => !view.dolphins.some((d) => d.protects === e.id))
+          .map((e) => e.id);
+        const picked = action.protect ?? (exposed.length === 1 ? exposed[0] : undefined);
+        const gain = picked === undefined ? 0 : owned(picked) ? 10 : 1;
+        return gain - (owned(dolphin.protects) ? 6 : 0) - 0.2;
+      }
+      const from = read.creatures[piece.kind].find((p) => p.id === piece.id)!.cell;
+      return (
+        victims(view, read, piece.kind, to) +
+        0.2 * threatShift(view, read, piece.kind, from, to) -
+        0.3
+      );
+    }
+    case 'diveSwitch': {
+      const dolphin = view.dolphins.find((d) => d.id === action.dolphin)!;
+      const owned = (id: number | undefined) =>
+        id !== undefined && mine(view.explorers.find((e) => e.id === id)!);
+      return (owned(action.swimmer) ? 8 : 0) - (owned(dolphin.protects) ? 8 : 0);
+    }
+    case 'skipDive':
+      return 0.01;
+    case 'diveRandom':
+      return 0;
     case 'protectSwimmers':
       // 海豚：保護自己人（對手的人只有在選不到自己人時才選）
       return action.explorers.reduce(
@@ -204,6 +238,8 @@ function victims(view: PlayerView, read: Reader, kind: Creature, cell: CellKey):
   return view.explorers.reduce((sum, e) => {
     if (read.cellOf(e.at) !== cell) return sum;
     const swimming = e.at.kind === 'sea';
+    // 海豚保護的泳者不會被海蛇和鯊魚吃
+    if (swimming && view.dolphins.some((d) => d.protects === e.id)) return sum;
     const crewed = e.at.kind === 'boat';
     const hit = kind === 'serpent' ? swimming || crewed : kind === 'shark' ? swimming : crewed;
     return hit ? sum + (e.owner === view.you ? -20 : 10) : sum;

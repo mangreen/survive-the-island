@@ -1,7 +1,8 @@
 /** 生物骰、生物移動、防禦和回合交接（CREA-1～7、DEF-1～3）。 */
-import type { CellKey } from './board';
+import { CELLS, hexKey, type CellKey } from './board';
 import { exposedSwimmersAt } from './dolphins';
 import { createEffects, crewOf, type Effects } from './effects';
+import { targetProblem } from './hand';
 import { seaProblem } from './movement';
 import { leaders } from './nature';
 import { pathProblem, paths } from './path';
@@ -45,11 +46,15 @@ function targets(state: GameState, creature: Creature, cell: CellKey) {
 }
 
 /** CREA-3～5：有目標的格子，進去就停下 */
-const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
+export const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
   targets(state, creature, cell).length > 0;
 
+/** 潛水（D）能去的格子：沒有人物也沒有船的海格（其他生物不算，D4） */
+export const diveCells = (state: GameState): CellKey[] =>
+  CELLS.map(hexKey).filter((cell) => targetProblem(state, cell) === null);
+
 /** 回合結束，換下一位（END-4：場上沒人也繼續輪） */
-function endTurn(effects: Effects, current: PlayerId): ActionResult {
+export function endTurn(effects: Effects, current: PlayerId): ActionResult {
   const state = effects.state();
   const player = (current + 1) % state.settings.playerCount;
   effects.events.push({ type: 'turnStarted', cause: 'turn', player });
@@ -59,6 +64,9 @@ function endTurn(effects: Effects, current: PlayerId): ActionResult {
     events: effects.events,
   };
 }
+
+/** 一個動作能走幾格：數字，或潛水（D） */
+export type Reach = number | 'dive';
 
 export function rollDie(state: GameState, phase: TurnPhase): ActionResult {
   const { player, movesLeft, spent } = phase;
@@ -122,7 +130,7 @@ export function defenders(
   );
 }
 
-type TurnInfo = Pick<TurnPhase, 'player' | 'movesLeft' | 'spent'>;
+export type TurnInfo = Pick<TurnPhase, 'player' | 'movesLeft' | 'spent'>;
 
 /** DEF-3：有人要被攻擊就回傳等待回應的階段，沒有人能回應時回傳 null */
 export function defensePhase(
@@ -181,9 +189,14 @@ const ATTACK_PERCENT = 60;
  * ROOM-4：回傳電腦要走的路，null 表示不動。一種走法用「起點＋停止點」區分
  * （Q11，所以疊在同一格的同種生物算同一種），路取最短的一條；只用公開資訊決定。
  */
-function natureChoice(state: GameState, die: Creature, random: Random) {
+export function natureChoice(
+  state: GameState,
+  die: Creature,
+  random: Random,
+  reach: Reach = MAX_STEPS[die],
+) {
   const outcomes = new Map<string, ReturnType<typeof creatureMoves>[number]>();
-  for (const move of creatureMoves(state, die)) {
+  for (const move of creatureMoves(state, die, reach)) {
     const end = move.path.at(-1)!;
     // 繞回原地等於不動
     if (end === move.start) continue;
@@ -205,13 +218,13 @@ function natureChoice(state: GameState, die: Creature, random: Random) {
 }
 
 /** 照路徑移動生物；停在有目標的格子時，先問能防禦的人 */
-function advance(
+export function advance(
   effects: Effects,
-  phase: CreaturePhase,
+  phase: TurnInfo,
+  die: Creature,
   id: number,
   path: readonly CellKey[],
 ): ActionResult {
-  const { die } = phase;
   for (const cell of path) {
     const key = `${die}s` as const;
     const pieces = effects.state()[key];
@@ -246,7 +259,7 @@ export function moveCreature(
   if (state.settings.creatures !== 'player') return wrongMode;
   const problem = creatureProblem(state, phase, action);
   if (problem) return { ok: false, reason: problem };
-  return advance(createEffects(state, phase.spent), phase, action.creature, action.path);
+  return advance(createEffects(state, phase.spent), phase, phase.die, action.creature, action.path);
 }
 
 export function skipCreature(state: GameState, { player, spent }: TurnPhase): ActionResult {
@@ -262,7 +275,7 @@ export function creatureRandom(state: GameState, phase: CreaturePhase): ActionRe
   const choice = natureChoice(state, phase.die, random);
   const effects = createEffects(state, phase.spent);
   effects.patch({ rng: random.state() });
-  if (choice) return advance(effects, phase, choice.creature, choice.path);
+  if (choice) return advance(effects, phase, phase.die, choice.creature, choice.path);
   effects.events.push({ type: 'creatureSkipped', cause: 'die', player: phase.player });
   return endTurn(effects, phase.player);
 }
@@ -308,15 +321,18 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
 }
 
 /** 擲到的生物所有合法的走法 */
-function creatureMoves(state: GameState, die: Creature) {
+export function creatureMoves(state: GameState, die: Creature, reach: Reach = MAX_STEPS[die]) {
   const isSea = (cell: CellKey) => seaProblem(state, cell) === null;
-  return state[`${die}s`].flatMap(({ id, cell }) =>
-    paths(cell, isSea, stopsAt(state, die), MAX_STEPS[die]).map((path) => ({
-      creature: id,
-      start: cell,
-      path,
-    })),
-  );
+  return state[`${die}s`].flatMap(({ id, cell }) => {
+    // 潛水（D）：直接到任一個沒有人物也沒有船的海格
+    const routes =
+      reach === 'dive'
+        ? diveCells(state)
+            .filter((to) => to !== cell)
+            .map((to) => [to])
+        : paths(cell, isSea, stopsAt(state, die), reach);
+    return routes.map((path) => ({ creature: id, start: cell, path }));
+  });
 }
 
 export function creatureActions(state: GameState, { player, die }: CreaturePhase): Action[] {

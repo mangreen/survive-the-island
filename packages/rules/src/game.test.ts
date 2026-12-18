@@ -202,7 +202,7 @@ describe('整局隨機對局', () => {
     120_000,
   );
 
-  // M8 海豚（挑戰 #6，M8-4a：還沒有潛水骰）：整局走得完、重播一致，海豚有出現、有人受到保護
+  // M8 海豚與潛水骰（挑戰 #6）：整局走得完、重播一致，海豚有出現
   it.each([
     [3, { dolphins: true }],
     [4, { dolphins: true, crowded: true, sunkIsland: true }],
@@ -226,6 +226,28 @@ describe('整局隨機對局', () => {
       }
       expect(placed).toBeGreaterThan(0);
       expect(protects).toBeGreaterThanOrEqual(0);
+    },
+    120_000,
+  );
+
+  it.each([3, 5])(
+    '%i 人、海豚＋生物自然模式：整局走得完、重播一致，潛水骰各種動作都用得到',
+    (players) => {
+      const used = new Set<string>();
+      for (let seed = 0; seed < 6; seed++) {
+        const mode: Partial<GameSettings> = {
+          rules: { dolphins: true },
+          creatures: 'nature',
+          sinking: seed % 2 === 0 ? 'nature' : 'player',
+        };
+        const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+        expect(state.phase.kind).toBe('over');
+        for (const action of actions) used.add(action.type);
+        if (seed === 0) {
+          expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+        }
+      }
+      expect(used.has('diveRandom')).toBe(true);
     },
     120_000,
   );

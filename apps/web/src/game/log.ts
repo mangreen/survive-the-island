@@ -161,6 +161,18 @@ function sentences(
         );
         break;
       }
+      case 'diveRolled':
+        say('die', () =>
+          text.diveRolled(
+            name(event.player),
+            text.diveFaces[event.face],
+            text.diveReaches[event.reach],
+          ),
+        );
+        if (events.some((e) => e.type === 'turnStarted')) {
+          say('wasted', () => text.wastedDive);
+        }
+        break;
       case 'dieRolled':
         say('die', () => text.rolled(name(event.player), creatures[event.die]));
         // 場上沒有那種生物時，擲完直接換人
@@ -210,7 +222,7 @@ export function logItems(history: readonly LogStep[], names: LogNames): LogItem[
   let count = 0;
   return chunks.flatMap(({ entry }): LogItem[] => {
     for (const event of entry.events) {
-      if (event.type === 'dieRolled') roller = event.player;
+      if (event.type === 'dieRolled' || event.type === 'diveRolled') roller = event.player;
     }
     const lines = sentences(entry, wording, roller);
     const items: LogItem[] =
