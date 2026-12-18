@@ -89,6 +89,25 @@ describe('一次走到底的路線', () => {
     });
   });
 
+  it('受海豚保護的泳者：帶著海豚游和把海豚留下是兩條不同的路線', () => {
+    const base = scenario({ explorers: [[0, { kind: 'sea', cell: '-8,0' }]] });
+    const state: GameState = {
+      ...base,
+      settings: { ...base.settings, rules: { dolphins: true } },
+      dolphins: [{ id: 0, cell: '-8,0', protects: 0 }],
+      dolphinsPlaced: 1,
+    };
+    const routes = moveRoutes(state).filter(({ steps }) => {
+      const last = steps.at(-1)!;
+      return last.type === 'moveExplorer' && last.to.kind === 'sea' && last.to.cell === '-9,-1';
+    });
+    const carries = routes.map(({ steps }) => {
+      const last = steps.at(-1)!;
+      return last.type === 'moveExplorer' && last.dolphin === true;
+    });
+    expect(carries.sort()).toEqual([false, true]);
+  });
+
   it('不是移動步驟就沒有路線', () => {
     expect(moveRoutes(newGame(4))).toEqual([]);
   });

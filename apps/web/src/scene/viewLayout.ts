@@ -31,6 +31,9 @@ export function viewLayout(view: PlayerView): BoardLayout {
     serpents: cells(view.serpents),
     sharks: cells(view.sharks),
     whales: cells(view.whales),
+    dolphins: view.dolphins.map(({ id, cell, protects }) =>
+      protects === undefined ? { id, hex: toHex(cell) } : { id, hex: toHex(cell), protects },
+    ),
     ids: {
       boats: view.boats.map((piece) => piece.id),
       serpents: view.serpents.map((piece) => piece.id),

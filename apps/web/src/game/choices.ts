@@ -22,6 +22,7 @@ export type Subject = { readonly key: string; readonly cell: CellKey | null } & 
   | { readonly kind: 'explorer'; readonly id: number }
   | { readonly kind: 'boat'; readonly id: number }
   | { readonly kind: 'creature'; readonly creature: Creature; readonly id: number }
+  | { readonly kind: 'dolphin'; readonly id: number }
   /** 不用選棋子、直接點格子的步驟（放船、沉地形） */
   | { readonly kind: 'cell' }
 );
@@ -89,6 +90,12 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     id,
     cell: view[`${creature}s`].find((p) => p.id === id)!.cell,
   });
+  const dolphinSubject = (id: number): Subject => ({
+    key: `dolphin:${id}`,
+    kind: 'dolphin',
+    id,
+    cell: view.dolphins.find((d) => d.id === id)!.cell,
+  });
   const make = (subject: Subject, target: Target, tool: Tool | null = null): Choice => ({
     action,
     steps: [action],
@@ -124,6 +131,16 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     case 'moveCreature': {
       const die = (view.phase as { die: Creature }).die;
       return make(creatureSubject(die, action.creature), action.path.at(-1)!);
+    }
+    case 'diveMove': {
+      const { piece } = action;
+      const subject =
+        piece.kind === 'boat'
+          ? boatSubject(piece.id)
+          : piece.kind === 'dolphin'
+            ? dolphinSubject(piece.id)
+            : creatureSubject(piece.kind, piece.id);
+      return make(subject, action.path.at(-1)!);
     }
     case 'playDolphin':
       return make(explorerSubject(action.explorer), action.path.at(-1)!, 'dolphin');
@@ -166,8 +183,16 @@ function distinct(choices: readonly Choice[]): Choice[] {
   const length = ({ action, steps }: Choice) =>
     'path' in action ? action.path.length : steps.length;
   for (const choice of choices) {
-    const kind = 'to' in choice.action ? choice.action.to.kind : '';
-    const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind}`;
+    const { action } = choice;
+    const kind = 'to' in action ? action.to.kind : '';
+    // 帶不帶海豚、保護誰，結果不同，不能當成同一個做法
+    const extra =
+      action.type === 'moveExplorer'
+        ? action.dolphin === true
+        : action.type === 'diveMove'
+          ? (action.protect ?? '')
+          : '';
+    const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind} ${extra}`;
     const old = kept.get(key);
     if (!old || length(choice) < length(old)) kept.set(key, choice);
   }

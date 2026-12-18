@@ -35,7 +35,9 @@ function destinationKey(step: Step, isle: number | undefined): string {
   if (step.type === 'moveBoat') return `cell:${step.cell}`;
   const { to } = step;
   if (to.kind === 'safe') return `safe:${isle}`;
-  return to.kind === 'boat' ? `boat:${to.boat}` : `${to.kind}:${to.cell}`;
+  // 帶著海豚走和把海豚留下，結果不同，要分開列
+  const carry = step.dolphin ? '+dolphin' : '';
+  return to.kind === 'boat' ? `boat:${to.boat}` : `${to.kind}:${to.cell}${carry}`;
 }
 
 /** 單一棋子的廣度優先搜尋，所以每個目的地先找到的就是步數最少的走法 */
@@ -57,7 +59,8 @@ function routesOf(start: GameState, turn: TurnPhase, mover: Mover): Route[] {
         routes.push(rescued ? { steps, isle: rescued.isle } : { steps });
         // 只能穿過「除了移動沒有別的事」的地方：遇襲、上岸、步數用完都只能是終點
         const phase = result.state.phase;
-        if (result.events.length === 1 && phase.kind === 'turn' && phase.step === 'move') {
+        const plain = result.events.filter((event) => event.type !== 'dolphinMoved');
+        if (plain.length === 1 && phase.kind === 'turn' && phase.step === 'move') {
           next.push({ state: result.state, phase, steps });
         }
       }

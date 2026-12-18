@@ -13,6 +13,7 @@ export {
   type TileKind,
 } from './tiles';
 export { moveRoutes, type Route } from './routes';
+export { DIVE_FACES, DIVE_REACHES } from './dive';
 export type * from './types';
 export { colorsOf } from './setup';
 export { viewFor, type PlayerView } from './view';

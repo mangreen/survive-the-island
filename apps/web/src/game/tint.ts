@@ -11,6 +11,7 @@ export const TINTS = {
   serpent: '#b3121f',
   shark: '#0f7a35',
   whale: '#1b2fb0',
+  dolphin: '#050a18',
 } as const;
 
 /**
@@ -27,6 +28,8 @@ export function subjectTint(view: PlayerView, subject: Subject): string | null {
       return TINTS.boat;
     case 'creature':
       return TINTS[subject.creature];
+    case 'dolphin':
+      return TINTS.dolphin;
     case 'cell':
       return null;
   }

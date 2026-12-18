@@ -39,6 +39,38 @@ describe('arrange', () => {
     expect(spotKey(piece!)).toBe(spotKey(toWorld(hex)));
   });
 
+  it('海豚放在格子裡；受保護的泳者騎在牠背上，跟著一起起伏、不另外占位', () => {
+    const hex = { c: 2, r: 2 };
+    const swimmer = { hex, player: 1, onTile: false, id: 7 };
+    const other = { hex, player: 2, onTile: false, id: 8 };
+    const pieces = arrange(
+      { ...EMPTY, dolphins: [{ hex, id: 3, protects: 7 }], explorers: [swimmer, other] },
+      HEIGHTS,
+    );
+    const dolphin = pieces.find((p) => p.kind === 'dolphin')!;
+    const rider = pieces.find((p) => p.key === 'explorer:7')!;
+    const free = pieces.find((p) => p.key === 'explorer:8')!;
+    expect(dolphin.key).toBe('dolphin:3');
+    expect(rider.on).toBe('dolphin:3');
+    expect(rider.bob).toBe(dolphin.bob);
+    expect(rider.y).toBeGreaterThan(dolphin.y);
+    expect(free.on).toBeUndefined();
+    // 海豚與沒受保護的泳者共用格子，只算兩個位置
+    expect(new Set([dolphin, free].map(spotKey)).size).toBe(2);
+  });
+
+  it('沒有保護誰的海豚單獨放在正中間；保護的人不在同一格時當作沒有', () => {
+    const hex = { c: 3, r: 1 };
+    const [alone] = arrange({ ...EMPTY, dolphins: [{ hex, id: 0 }] }, HEIGHTS);
+    expect(spotKey(alone!)).toBe(spotKey(toWorld(hex)));
+    const far = { hex: { c: 4, r: 1 }, player: 0, onTile: false, id: 5 };
+    const pieces = arrange(
+      { ...EMPTY, dolphins: [{ hex, id: 0, protects: 5 }], explorers: [far] },
+      HEIGHTS,
+    );
+    expect(pieces.find((p) => p.key === 'explorer:5')!.on).toBeUndefined();
+  });
+
   it('坐船的人跟著船起伏，三個座位分開', () => {
     const hex = { c: 2, r: 2 };
     const rider = { hex, player: 0, onTile: false, boat: 0 };

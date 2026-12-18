@@ -21,7 +21,7 @@ export const FACE_FORWARD: Readonly<Record<Creature, string>> = {
   serpent: 'rotateX(-90deg) rotateY(0deg)',
 };
 
-function Silhouette({ creature }: { readonly creature: Creature }) {
+export function Silhouette({ creature }: { readonly creature: Creature }) {
   const paper = PALETTE.cream;
   return (
     <svg viewBox="0 0 64 40" aria-hidden="true">

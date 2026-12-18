@@ -58,14 +58,14 @@ describe('RoomSettingsHelp', () => {
     expect(four).not.toContain('name="packed"');
   });
 
-  it('目前已完成的規則（挑戰 #1–#5）：大廳只出現「挑戰」，還沒有擴充', () => {
+  it('目前已完成的規則（挑戰 #1–#5、潛水骰與海豚）：大廳有「挑戰」和「擴充」，擴充裡還沒有烏賊', () => {
     const html = render();
     expect(html).toContain(t.roomSettings.groups.challenge);
-    expect(html).not.toContain(t.roomSettings.groups.expansion);
-    for (const id of ['lastStand', 'headcount', 'sunkIsland', 'crowding'] as const) {
+    expect(html).toContain(t.roomSettings.groups.expansion);
+    for (const id of ['lastStand', 'headcount', 'sunkIsland', 'crowding', 'dolphins'] as const) {
       expect(html).toContain(`name="${id}"`);
     }
-    for (const id of ['dolphins', 'squid'] as const) {
+    for (const id of ['squid', 'squidStrength'] as const) {
       expect(html).not.toContain(`name="${id}"`);
     }
   });

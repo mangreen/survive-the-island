@@ -50,13 +50,33 @@ export function subjectLabel(
     }
     case 'creature':
       return text.creature(t.game.creatures[subject.creature], number);
+    case 'dolphin':
+      return text.dolphin(number);
     case 'cell':
       return '';
   }
 }
 
+/** 保護對象在選項裡的名字：玩家名字，同一位玩家有好幾位泳者時加上順序 */
+function swimmerName(view: PlayerView, id: number, name: NameOf, among: readonly number[]): string {
+  const owner = view.explorers.find((e) => e.id === id)!.owner;
+  const same = among.filter((other) => view.explorers.find((e) => e.id === other)!.owner === owner);
+  return same.length > 1 ? `${name(owner)}（${same.indexOf(id) + 1}）` : name(owner);
+}
+
 /** steps 是要花的移動步數；不花步數的動作給 null */
-export function confirmLabel(action: Action, steps: number | null = null): string {
+export function confirmLabel(
+  action: Action,
+  steps: number | null = null,
+  context?: { view: PlayerView; name: NameOf; others: readonly Action[] },
+): string {
+  if (action.type === 'diveMove' && action.protect !== undefined && context) {
+    const among = context.others.flatMap((a) =>
+      a.type === 'diveMove' && a.protect !== undefined ? [a.protect] : [],
+    );
+    const who = swimmerName(context.view, action.protect, context.name, [...new Set(among)]);
+    return t.game.confirm.protect(who);
+  }
   const label = confirmVerb(action);
   return steps === null ? label : t.game.confirmSteps(label, steps);
 }
@@ -77,6 +97,12 @@ function confirmVerb(action: Action): string {
     case 'driftBoat':
     case 'playBoatMove':
       return text.sail;
+    case 'diveMove':
+      return action.piece.kind === 'boat'
+        ? text.sail
+        : action.piece.kind === 'dolphin'
+          ? text.swim
+          : text.creature;
     case 'sinkTile':
       return text.sink;
     case 'moveCreature':
@@ -112,6 +138,15 @@ export function buttonLabel(
     );
     return t.game.boarders(owners.join('、'));
   }
+  if (action.type === 'protectSwimmers') {
+    const owners = action.explorers.map((id) => swimmerName(view, id, name, action.explorers));
+    return t.game.protecting(owners.join('、'));
+  }
+  if (action.type === 'diveSwitch') {
+    const n = view.dolphins.findIndex((d) => d.id === action.dolphin) + 1;
+    const among = actionsSwimmers(view, action);
+    return t.game.switchProtect(n, swimmerName(view, action.swimmer, name, among));
+  }
   if (action.type === 'endMove' && view.phase.kind === 'turn' && view.phase.step === 'mini')
     return t.game.buttons.skipMini;
   if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
@@ -142,7 +177,18 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
       return actions.length > 1 ? text.play : text.playNothing;
     case 'protect':
       return text.protect(phase.slots);
+    case 'dive':
+      return text.dive(t.game.log.diveFaces[phase.face], text.diveReaches[phase.reach]);
     default:
       return text[phase.step];
   }
+}
+
+/** 這隻海豚同格可以改保護的所有泳者（用來分辨同一位玩家的好幾位泳者） */
+function actionsSwimmers(
+  view: PlayerView,
+  action: Extract<Action, { type: 'diveSwitch' }>,
+): number[] {
+  const cell = view.dolphins.find((d) => d.id === action.dolphin)!.cell;
+  return view.explorers.flatMap((e) => (e.at.kind === 'sea' && e.at.cell === cell ? [e.id] : []));
 }
