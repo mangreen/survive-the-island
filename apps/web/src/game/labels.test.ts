@@ -47,6 +47,23 @@ describe('海豚與潛水骰的文字', () => {
     expect(confirmLabel(plain('shark'))).toBe('確認移過去');
   });
 
+  it('人在船上、跳進同一格的海裡是「下海」；游到別格才是「游過去」', () => {
+    const aboard = {
+      ...view,
+      explorers: [{ id: 9, owner: 0, color: 0, at: { kind: 'boat', boat: 2 } }],
+      boats: [{ id: 2, cell: '2,0' }],
+    } as unknown as PlayerView;
+    const to = (cell: string): Action => ({
+      type: 'moveExplorer',
+      player: 0,
+      explorer: 9,
+      to: { kind: 'sea', cell },
+    });
+    const context = { view: aboard, name, others: [] };
+    expect(confirmLabel(to('2,0'), 1, context)).toBe('確認要下海（1 步）');
+    expect(confirmLabel(to('3,0'), 1, context)).toBe('確認游過去（1 步）');
+  });
+
   it('改保護和選保護的按鈕寫出對象', () => {
     const state = { canDefend: false, canPlay: false };
     const swap: Action = { type: 'diveSwitch', player: 0, dolphin: 4, swimmer: 3 };
