@@ -24,6 +24,14 @@ interface Props {
   readonly implemented?: readonly RoomSettingId[];
 }
 
+/** 「全部擴充」只開已經做完的；沒做完的開了沒有作用，還會讓房間設定看起來有開 */
+const implementedOnly = (implemented: readonly RoomSettingId[]) =>
+  Object.fromEntries(
+    Object.entries(RULE_PRESETS.expansions).filter(([id]) =>
+      implemented.includes(id as RoomSettingId),
+    ),
+  );
+
 const GROUPS = Object.keys(RULE_GROUPS) as RuleGroupId[];
 const groupOf = (id: RoomSettingId): RuleGroupId | undefined =>
   GROUPS.find((group) => (RULE_GROUPS[group] as readonly RoomSettingId[]).includes(id));
@@ -93,7 +101,7 @@ export function RoomSettingsHelp({
             <div className="presets">
               <button
                 type="button"
-                onClick={() => onChange(changeSetting(selected, RULE_PRESETS.expansions))}
+                onClick={() => onChange(changeSetting(selected, implementedOnly(implemented)))}
               >
                 {text.presets.expansions}
               </button>

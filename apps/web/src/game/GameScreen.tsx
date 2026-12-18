@@ -31,6 +31,7 @@ import {
 } from './choices';
 import { playerToAct, spaced, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
 import { tieBreak, type TieBreak } from './result';
@@ -422,6 +423,7 @@ export function GameScreen({
     const shows = text.show;
     switch (shown.kind) {
       case 'die':
+      case 'dive':
       case 'travel':
         return null;
       case 'attack': {
@@ -514,6 +516,18 @@ export function GameScreen({
             holdMs={dieTimes(showFast).hold}
           />
         )}
+        {show?.kind === 'dive' && (
+          <DiveRoll
+            key={step}
+            roller={inline(show.player)}
+            face={show.face}
+            reach={show.reach}
+            wasted={show.wasted}
+            rolling={busy}
+            rollMs={dieTimes(showFast).roll}
+            holdMs={dieTimes(showFast).hold}
+          />
+        )}
         {banner && (
           <div className="show-banner">
             <p>{banner}</p>
@@ -549,7 +563,11 @@ export function GameScreen({
           <CellMenu scene={scene} place={target} title={text.menuTitle}>
             {board.pending.map(({ action, steps }, i) => (
               <button key={i} type="button" className="primary" onClick={() => submit(...steps)}>
-                {confirmLabel(action, board.costs.size > 0 ? steps.length : null)}
+                {confirmLabel(action, board.costs.size > 0 ? steps.length : null, {
+                  view,
+                  name,
+                  others: board.pending.map((m) => m.action),
+                })}
               </button>
             ))}
             {others.map((subject) => (

@@ -3,6 +3,7 @@ import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
 import {
   attackTimes,
+  dieTimes,
   dolphinTimes,
   holdMillis,
   showFor,
@@ -29,6 +30,26 @@ const rolled = (die: 'serpent' | 'shark'): GameEvent => ({
 });
 
 describe('showFor', () => {
+  it('擲潛水骰會演出兩顆骰；場上沒有能動的棋子、直接換人時標記', () => {
+    const dive: GameEvent = {
+      type: 'diveRolled',
+      cause: 'die',
+      player: 1,
+      face: 'dolphin',
+      reach: 2,
+    };
+    expect(showFor([dive], view)).toEqual({
+      kind: 'dive',
+      player: 1,
+      face: 'dolphin',
+      reach: 2,
+      wasted: false,
+    });
+    const next: GameEvent = { type: 'turnStarted', cause: 'turn', player: 2 };
+    expect(showFor([dive, next], view)).toMatchObject({ kind: 'dive', wasted: true });
+    expect(holdMillis(showFor([dive], view), false)).toBe(dieTimes(false).roll);
+  });
+
   it('擲骰會演出骰面；場上沒有那種生物時另外標記', () => {
     expect(showFor([rolled('shark')], view)).toEqual({
       kind: 'die',

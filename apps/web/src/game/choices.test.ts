@@ -76,6 +76,45 @@ describe('畫面操作', () => {
     120_000,
   );
 
+  it.each([3, 5])(
+    '%i 人海豚局：潛水骰、帶海豚游、選保護的每個合法動作都點得到',
+    (players) => {
+      const seen = new Set<string>();
+      for (const mode of [{}, { creatures: 'nature' as const }]) {
+        let state = createGame({ ...settings(players), ...mode, rules: { dolphins: true } }, [
+          players,
+          3,
+          9,
+          4,
+        ]);
+        const random = createRandom([players, 6, 1, 7]);
+        while (state.phase.kind !== 'over') {
+          const actions = legalActions(state);
+          const view = viewFor(state, actions[0]!.player);
+          expect(reachable(view, actions)).toEqual(new Set(actions.map(effect)));
+          for (const action of actions) {
+            if (action.type === 'diveMove') seen.add(`diveMove ${action.piece.kind}`);
+            if (action.type === 'diveMove' && action.protect !== undefined) seen.add('protect');
+            if (action.type === 'moveExplorer' && action.dolphin) seen.add('carry');
+            if (action.type === 'diveSwitch' || action.type === 'protectSwimmers') {
+              seen.add(action.type);
+            }
+          }
+          const result = applyAction(state, escapingAction(state, random));
+          if (!result.ok) throw new Error(result.reason);
+          state = result.state;
+        }
+      }
+      // 這幾種操作整局裡至少出現過，上面的檢查才算數
+      expect(seen).toContain('diveMove dolphin');
+      expect(seen).toContain('diveMove boat');
+      expect(seen).toContain('diveMove shark');
+      expect(seen).toContain('protect');
+      expect(seen).toContain('carry');
+    },
+    120_000,
+  );
+
   /** 放第一個人物的畫面 */
   function opening() {
     const state = createGame(settings(2), [1, 2, 3, 4]);

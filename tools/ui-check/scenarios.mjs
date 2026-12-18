@@ -290,6 +290,38 @@ export const SCENARIOS = {
   },
 };
 
+/** 潛水骰（挑戰 #6）：固定局面停在擲完潛水骰、要選棋子移動的那一步 */
+for (const name of ['dive-dolphin', 'dive-creature']) {
+  SCENARIOS[name] = {
+    position: name,
+    async run({ page, press, shot, note }) {
+      const pieces = page.locator('.actions .piece-list button');
+      await pieces.first().waitFor({ state: 'attached' });
+      await page.waitForTimeout(800);
+      const prompt = await page.evaluate(
+        () => document.querySelector('.dock-card, .dock-row, .actions .prompt')?.textContent ?? '',
+      );
+      note(prompt.replace(/\s+/g, ' ').trim());
+      await shot('start');
+      await press(pieces.first());
+      await shot('pick');
+      await press(target(page, '下'));
+      await shot('target');
+      const confirms = page.locator('.popup .primary');
+      note(`確認按鈕 ${await confirms.count()} 個：${(await confirms.allInnerTexts()).join('／')}`);
+      await press(confirms.first());
+      await page.waitForTimeout(1500);
+      await shot('moved');
+      // 換電腦擲骰：兩顆骰子在翻滾、停下
+      const dice = page.locator('.dice-show');
+      await dice.waitFor({ state: 'attached', timeout: 30_000 });
+      await shot('rolling');
+      await page.waitForTimeout(1500);
+      await shot('rolled');
+    },
+  };
+}
+
 /**
  * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
  * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。

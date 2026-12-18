@@ -12,7 +12,7 @@ import {
   type Hex,
   type Terrain,
 } from '../board/atlantis';
-import { EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
+import { DOLPHIN_SIZE, EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -35,6 +35,8 @@ export interface BoardLayout {
   readonly serpents: readonly Hex[];
   readonly sharks: readonly Hex[];
   readonly whales: readonly Hex[];
+  /** 海豚；protects 是正受保護的泳者（人物編號），他會騎在這隻海豚背上 */
+  readonly dolphins?: readonly { hex: Hex; id?: number; protects?: number }[];
   /** 船和生物的引擎編號，順序和上面的清單相同 */
   readonly ids?: {
     readonly boats: readonly number[];
@@ -61,7 +63,7 @@ export type PlacedPiece = Spot &
         readonly player: number;
         readonly habitat: 'land' | 'sea' | 'camp';
       }
-    | { readonly kind: 'boat' | 'flame' | Creature }
+    | { readonly kind: 'boat' | 'flame' | 'dolphin' | Creature }
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
@@ -85,6 +87,9 @@ const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
 const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
 const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+/** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
+const DOLPHIN_SPIN = 0.6;
+const RIDER_AT = { along: 0.16, up: 0.34, scale: 1.1 };
 
 /** 地面上一點落在哪座島的營地；不在任何營地回傳 null */
 export function isleAtPoint(x: number, z: number): number | null {
@@ -241,18 +246,31 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
   type Afloat =
     | { type: 'boat'; hex: Hex; index: number }
     | { type: Creature; hex: Hex; id: number | undefined }
+    | { type: 'dolphin'; hex: Hex; id: number | undefined; rider: LayoutExplorer | undefined }
     | { type: 'swimmer'; hex: Hex; player: number; id: number | undefined };
   const boatKey = (index: number) => {
     const id = layout.ids?.boats[index];
     return id === undefined ? undefined : `boat:${id}`;
   };
+  const swimmers = layout.explorers.filter((e) => !e.onTile && e.boat === undefined);
+  const dolphins = (layout.dolphins ?? []).map((d): Afloat => {
+    const rider =
+      d.protects === undefined
+        ? undefined
+        : swimmers.find((e) => e.id === d.protects && hexKey(e.hex) === hexKey(d.hex));
+    return { type: 'dolphin', hex: d.hex, id: d.id, rider };
+  });
+  const riding = new Set(
+    dolphins.flatMap((d) => (d.type === 'dolphin' && d.rider ? [d.rider] : [])),
+  );
   const afloat: Afloat[] = [
+    ...dolphins,
     ...layout.boats.map((hex, index): Afloat => ({ type: 'boat', hex, index })),
     ...(['serpent', 'whale', 'shark'] as const).flatMap((type) =>
       layout[`${type}s`].map((hex, i): Afloat => ({ type, hex, id: layout.ids?.[`${type}s`][i] })),
     ),
-    ...layout.explorers
-      .filter((e) => !e.onTile && e.boat === undefined)
+    ...swimmers
+      .filter((e) => !riding.has(e))
       .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player, id: e.id })),
   ];
   const boatSpots = new Map<number, Spot & { bob: number }>();
@@ -272,6 +290,26 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         const boat = { ...spot, yaw: swing(seed, BOAT_YAW_RANGE * 2), scale: size };
         boatSpots.set(item.index, boat);
         placed.push({ kind: 'boat', ...boat, key: boatKey(item.index) });
+      } else if (item.type === 'dolphin') {
+        const yaw = swing(seed, DOLPHIN_SPIN * 2);
+        const scale = DOLPHIN_SIZE * size;
+        const key = item.id === undefined ? undefined : `dolphin:${item.id}`;
+        placed.push({ kind: 'dolphin', ...spot, yaw, scale, key });
+        if (item.rider) {
+          placed.push({
+            kind: 'explorer',
+            player: item.rider.player,
+            habitat: 'land',
+            x: spot.x + Math.cos(yaw) * RIDER_AT.along * scale,
+            y: spot.y + RIDER_AT.up * scale,
+            z: spot.z - Math.sin(yaw) * RIDER_AT.along * scale,
+            yaw: swing(seed, ON_TILE.yawRange * 2),
+            scale: RIDER_AT.scale * size,
+            bob: spot.bob,
+            key: explorerKey(item.rider.id),
+            on: key,
+          });
+        }
       } else if (item.type === 'swimmer') {
         placed.push({
           kind: 'explorer',

@@ -1498,8 +1498,19 @@ button:disabled {
   backface-visibility: hidden;
 }
 
-.die-face.shark {
+.die-face.shark,
+.die-face.light {
   color: #3a2a20;
+}
+
+.dice-pair {
+  display: flex;
+  gap: calc(var(--die) * 0.45);
+}
+
+.die-number {
+  font-size: calc(var(--die) * 0.62);
+  line-height: 1;
 }
 
 .die-face svg {

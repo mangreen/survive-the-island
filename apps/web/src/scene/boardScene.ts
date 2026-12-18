@@ -14,7 +14,7 @@ import {
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
 import { setMarksEnabled } from '../paper/playerShapes';
-import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import { TILE_TOP, TILE_YAW, boat, dolphin, flame, explorerForms, tile } from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
@@ -266,6 +266,7 @@ export function createBoardScene(
     serpent: serpent(),
     shark: shark(),
     whale: whale(),
+    dolphin: dolphin(),
     flame: flame(),
   };
 
@@ -358,6 +359,7 @@ export function createBoardScene(
         ...layout.serpents,
         ...layout.sharks,
         ...layout.whales,
+        ...(layout.dolphins ?? []).map(({ hex }) => hex),
       ].map(hexKey),
     );
     strengthData.set(createStrengthData(CELLS, occupied));

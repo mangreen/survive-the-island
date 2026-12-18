@@ -1,0 +1,68 @@
+import type { Action, PlayerView } from '@sti/rules';
+import { describe, expect, it } from 'vitest';
+import { buttonLabel, confirmLabel, promptText, subjectLabel } from './labels';
+
+const name = (player: number) => ['小明', '小華', '小美'][player]!;
+const swimmer = (id: number, owner: number) => ({
+  id,
+  owner,
+  color: owner,
+  at: { kind: 'sea', cell: '2,0' },
+});
+const view = {
+  you: 0,
+  explorers: [swimmer(1, 1), swimmer(2, 1), swimmer(3, 2)],
+  dolphins: [{ id: 4, cell: '2,0', protects: 1 }],
+  phase: { kind: 'turn', step: 'dive', player: 0, face: 'dolphin', reach: 2 },
+} as unknown as PlayerView;
+
+const move = (protect: number): Action => ({
+  type: 'diveMove',
+  player: 0,
+  piece: { kind: 'dolphin', id: 4 },
+  path: ['3,0'],
+  protect,
+});
+
+describe('海豚與潛水骰的文字', () => {
+  it('停在好幾位泳者的格子時，確認按鈕寫出保護誰；同一位玩家的泳者加順序', () => {
+    const others = [move(1), move(2), move(3)];
+    const labels = others.map((a) => confirmLabel(a, null, { view, name, others }));
+    expect(labels).toEqual([
+      '確認移過去，保護小華（1）',
+      '確認移過去，保護小華（2）',
+      '確認移過去，保護小美',
+    ]);
+  });
+
+  it('沒有保護選擇的潛水移動，依棋子種類寫確認文字', () => {
+    const plain = (kind: 'boat' | 'dolphin' | 'shark'): Action => ({
+      type: 'diveMove',
+      player: 0,
+      piece: { kind, id: 0 },
+      path: ['3,0'],
+    });
+    expect(confirmLabel(plain('boat'))).toBe('確認開過去');
+    expect(confirmLabel(plain('dolphin'))).toBe('確認游過去');
+    expect(confirmLabel(plain('shark'))).toBe('確認移過去');
+  });
+
+  it('改保護和選保護的按鈕寫出對象', () => {
+    const state = { canDefend: false, canPlay: false };
+    const swap: Action = { type: 'diveSwitch', player: 0, dolphin: 4, swimmer: 3 };
+    expect(buttonLabel(view, swap, name, state)).toBe('海豚 1 改保護小美');
+    const pick: Action = { type: 'protectSwimmers', player: 0, explorers: [1, 3] };
+    expect(buttonLabel(view, pick, name, state)).toBe('受保護：小華、小美');
+  });
+
+  it('提示寫出骰到的點數和能走的距離；潛水（D）說明是任一空海格', () => {
+    expect(promptText(view, [])).toBe('潛水骰：海豚、最多 2 格。');
+    const dive = { ...view, phase: { ...view.phase, face: 'shark', reach: 'dive' } } as PlayerView;
+    expect(promptText(dive, [])).toBe('潛水骰：鯊魚、D（任一空海格）。');
+  });
+
+  it('海豚在棋子清單裡有自己的名字', () => {
+    const subject = { key: 'dolphin:4', kind: 'dolphin', id: 4, cell: '2,0' } as const;
+    expect(subjectLabel(view, subject, [subject])).toBe('海豚 1');
+  });
+});

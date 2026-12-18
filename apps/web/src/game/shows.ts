@@ -3,6 +3,8 @@ import type {
   CellKey,
   Creature,
   Destination,
+  DiveFace,
+  DiveReach,
   ExplorerAt,
   GameEvent,
   PlayerId,
@@ -47,6 +49,14 @@ export type Show =
       readonly player: PlayerId;
       readonly die: Creature;
       /** 場上沒有這種生物，直接換下一位 */
+      readonly wasted: boolean;
+    }
+  | {
+      /** 挑戰 #6：潛水骰（兩顆）；場上沒有能動的棋子時直接換下一位 */
+      readonly kind: 'dive';
+      readonly player: PlayerId;
+      readonly face: DiveFace;
+      readonly reach: DiveReach;
       readonly wasted: boolean;
     }
   | {
@@ -326,6 +336,14 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
       const { player, die } = event;
       return { kind: 'die', player, die, wasted: view[`${die}s`].length === 0 };
     }
+    if (event.type === 'diveRolled') {
+      const { player, face, reach } = event;
+      const moved = events.some(
+        (e) => e.type === 'creatureMoved' || e.type === 'boatMoved' || e.type === 'dolphinMoved',
+      );
+      const wasted = !moved && events.some((e) => e.type === 'turnStarted');
+      return { kind: 'dive', player, face, reach, wasted };
+    }
     if (event.type === 'tilePlayed' && event.tile === 'dolphin') {
       const path: CellKey[] = [];
       let explorer: number | null = null;
@@ -495,6 +513,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
   if (!show) return 0;
   switch (show.kind) {
     case 'die':
+    case 'dive':
       return sum(dieTimes(fast));
     case 'dolphin': {
       const { surface, step, dive } = dolphinTimes(fast);
@@ -523,5 +542,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
 
 /** 結果揭曉前先不開放操作，也不先講結果。骰子停下後只是多停一會兒，不擋操作 */
 export function holdMillis(show: Show | null, fast: boolean): number {
-  return show?.kind === 'die' ? dieTimes(fast).roll : showMillis(show, fast);
+  return show?.kind === 'die' || show?.kind === 'dive'
+    ? dieTimes(fast).roll
+    : showMillis(show, fast);
 }

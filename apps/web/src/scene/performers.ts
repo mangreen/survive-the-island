@@ -29,7 +29,8 @@ export interface Actor {
   readonly key: string | undefined;
   /** 站在哪塊板塊或坐在哪艘船上 */
   readonly on: string | undefined;
-  readonly kind: 'tile' | 'boat' | 'land' | 'sea' | 'serpent' | 'shark' | 'whale' | 'still';
+  readonly kind:
+    'tile' | 'boat' | 'land' | 'sea' | 'serpent' | 'shark' | 'whale' | 'dolphin' | 'still';
   /** 人物的紙色 */
   readonly color: number | undefined;
 }
@@ -90,6 +91,7 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
   // 鯊魚、鯨魚被選到時在水面上輕輕搖；不往上抬，腳下的水紋要一直留在框線下面
   shark: 'rock',
   whale: 'rock',
+  dolphin: 'rock',
   still: 'still',
 };
 

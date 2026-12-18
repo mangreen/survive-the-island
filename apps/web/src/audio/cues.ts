@@ -49,7 +49,8 @@ const creatureCall = (creature: 'shark' | 'whale' | 'serpent'): CueName[] =>
 
 export function cuesFor(show: Show, fast: boolean): Timed[] {
   switch (show.kind) {
-    case 'die': {
+    case 'die':
+    case 'dive': {
       const { roll } = dieTimes(fast);
       return [
         { cue: 'rattle', at: 0 },
