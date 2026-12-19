@@ -295,10 +295,19 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
       }
     } else if (e.type === 'dolphinMoved' && e.cause === 'die') {
       // 潛水骰把海豚移到別格：一格一格躍出水面、劃一道弧、落水（沒有人跟著）
+      // 潛水骰 D：改成潛入海中、在水下游過去、再浮出
       const key = `dolphin:${e.id}`;
       const draft = drafts.get(key);
       if (draft) draft.cells.push(e.to);
-      else drafts.set(key, { role: 'dolphin', cells: [e.from, e.to], from: 'sea', to: 'sea' });
+      else {
+        drafts.set(key, {
+          role: 'dolphin',
+          dive: e.plunge === true,
+          cells: [e.from, e.to],
+          from: 'sea',
+          to: 'sea',
+        });
+      }
     } else if (e.type === 'creatureMoved') {
       const key = `creature:${e.creature}:${e.id}`;
       const draft = drafts.get(key);
@@ -325,7 +334,8 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
           );
     const via = d.cells.slice(1, -1).flatMap((cell) => (cell === null ? [] : [cell]));
     const trip = { key, role: d.role, via, from: d.from, to: d.to, riders };
-    return d.creature ? { ...trip, creature: d.creature, dive: d.dive === true } : trip;
+    if (d.creature) return { ...trip, creature: d.creature, dive: d.dive === true };
+    return d.dive ? { ...trip, dive: true } : trip;
   });
   return { kind: 'travel', trips };
 }
@@ -519,7 +529,9 @@ export function tripTimes(trip: Trip, fast: boolean): TripTimes {
       : trip.role === 'boat'
         ? boat
         : trip.role === 'dolphin'
-          ? leap
+          ? trip.dive
+            ? creature
+            : leap
           : trip.to === 'safe'
             ? safe
             : trip.from === 'sea' && trip.to === 'sea'

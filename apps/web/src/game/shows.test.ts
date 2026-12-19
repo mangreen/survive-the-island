@@ -104,6 +104,26 @@ describe('showFor', () => {
     expect(tripMillis(show.trips[0]!, false)).toBeGreaterThan(tripMillis(one.trips[0]!, false));
   });
 
+  it('潛水骰 D 移動海豚：潛入海中再浮出（dive 旗標），時間用潛行生物的節奏，不是躍出', () => {
+    const jump: GameEvent = {
+      type: 'dolphinMoved',
+      cause: 'die',
+      id: 4,
+      from: '2,0',
+      to: '5,1',
+      plunge: true,
+    };
+    const show = showFor([jump], view);
+    if (show?.kind !== 'travel') throw new Error('應該是旅程演出');
+    expect(show.trips[0]).toMatchObject({ key: 'dolphin:4', role: 'dolphin', dive: true });
+    const plain = showFor([{ ...jump, plunge: undefined } as unknown as GameEvent], view);
+    if (plain?.kind !== 'travel') throw new Error('應該是旅程演出');
+    expect(plain.trips[0]!.dive).toBeUndefined();
+    expect(tripTimes(show.trips[0]!, false)).toEqual(
+      tripTimes({ ...show.trips[0]!, role: 'creature', creature: 'shark' }, false),
+    );
+  });
+
   it('擲骰會演出骰面；場上沒有那種生物時另外標記', () => {
     expect(showFor([rolled('shark')], view)).toEqual({
       kind: 'die',

@@ -233,13 +233,26 @@ function moveProblem(state: GameState, phase: DivePhase, action: DiveMove): Reje
 }
 
 /** 海豚游到新的格子：離開的那位失去保護（D7），到的那格沒受保護的泳者由玩家選一位保護 */
-function swimDolphin(effects: Effects, id: number, path: readonly CellKey[], protect?: number) {
+function swimDolphin(
+  effects: Effects,
+  id: number,
+  path: readonly CellKey[],
+  protect?: number,
+  plunge = false,
+) {
   const first = dolphinsOf(effects.state()).find((d) => d.id === id)!;
   const left = first.cell;
   for (const cell of path) {
     const from = dolphinsOf(effects.state()).find((d) => d.id === id)!.cell;
     effects.patch(withDolphin(effects.state(), id, { cell }));
-    effects.events.push({ type: 'dolphinMoved', cause: 'die', id, from, to: cell });
+    effects.events.push({
+      type: 'dolphinMoved',
+      cause: 'die',
+      id,
+      from,
+      to: cell,
+      ...(plunge ? { plunge: true as const } : {}),
+    });
   }
   const end = path.at(-1)!;
   effects.patch(clearProtection(effects.state(), id));
@@ -257,7 +270,7 @@ export function diveMove(state: GameState, phase: DivePhase, action: DiveMove): 
   const { piece, path, protect } = action;
   const effects = createEffects(state, phase.spent);
   if (piece.kind === 'dolphin') {
-    swimDolphin(effects, piece.id, path, protect);
+    swimDolphin(effects, piece.id, path, protect, phase.reach === 'dive');
     return endTurn(effects, phase.player);
   }
   if (piece.kind === 'boat') {

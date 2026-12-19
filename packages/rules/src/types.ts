@@ -483,6 +483,8 @@ export type GameEvent =
       readonly id: number;
       readonly from: CellKey;
       readonly to: CellKey;
+      /** 潛水骰 D：潛入海中再浮出（只影響演出，同 creatureMoved） */
+      readonly plunge?: true;
     }
   | {
       readonly type: 'dolphinRemoved';

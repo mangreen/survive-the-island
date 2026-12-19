@@ -91,7 +91,9 @@ const poseRole = (plan: TravelPlan) =>
     : plan.role === 'explorer' && plan.to === 'safe'
       ? 'rescue'
       : plan.role === 'dolphin'
-        ? 'explorer'
+        ? plan.dive
+          ? 'creature'
+          : 'explorer'
         : plan.role;
 
 /** 海豚躍出的高度：跳得越遠弧越高，但不超過這個上限 */
@@ -1059,10 +1061,16 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
               0,
             );
             const height = Math.min(LEAP.max, LEAP.base + (LEAP.perUnit * length) / legs);
-            const flying = pose.phase === 'move';
+            // 潛水骰 D：不躍出，潛入海中（低頭下沉）、水下游過去、再浮出
+            const flying = !plan.dive && pose.phase === 'move';
             const arc = flying ? Math.sin(pose.legPhase * Math.PI) : 0;
-            const pitch = flying ? Math.cos(pose.legPhase * Math.PI) * LEAP.pitch * swing : 0;
-            moveDolphin(first, { x: at.x, y: base + arc * height, z: at.z }, turn, pitch);
+            const pitch = plan.dive
+              ? pose.tilt
+              : flying
+                ? Math.cos(pose.legPhase * Math.PI) * LEAP.pitch * swing
+                : 0;
+            const lift = plan.dive ? pose.lift : arc * height;
+            moveDolphin(first, { x: at.x, y: base + lift, z: at.z }, turn, pitch);
             pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.leg * 0.5), 0.7);
             pulse(
               land,
