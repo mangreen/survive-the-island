@@ -1058,7 +1058,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
                 i === 0 ? 0 : sum + Math.hypot(p.x - route[i - 1]!.x, p.z - route[i - 1]!.z),
               0,
             );
-            const height = Math.min(LEAP.max, LEAP.base + LEAP.perUnit * length);
+            const height = Math.min(LEAP.max, LEAP.base + (LEAP.perUnit * length) / legs);
             const flying = pose.phase === 'move';
             const arc = flying ? Math.sin(pose.legPhase * Math.PI) : 0;
             const pitch = flying ? Math.cos(pose.legPhase * Math.PI) * LEAP.pitch * swing : 0;
