@@ -28,14 +28,10 @@ describe('海豚與潛水骰的文字', () => {
   it('移海豚到好幾位泳者的格子時，確認按鈕寫出保護誰；同一位玩家的泳者加順序', () => {
     const others = [move(1), move(2), move(3)];
     const labels = others.map((a) => confirmLabel(a, null, { view, name, others }));
-    expect(labels).toEqual([
-      '確認只移海豚，保護小華（1）',
-      '確認只移海豚，保護小華（2）',
-      '確認只移海豚，保護小美',
-    ]);
+    expect(labels).toEqual(['確認改保護小華（1）', '確認改保護小華（2）', '確認改保護小美']);
   });
 
-  it('移動有保護人的海豚：寫明只有海豚動、人留下', () => {
+  it('移動有保護人的海豚：按鈕寫「離開人游過去」', () => {
     const only: Action = {
       type: 'diveMove',
       player: 0,
@@ -43,7 +39,7 @@ describe('海豚與潛水骰的文字', () => {
       path: ['3,0'],
     };
     const context = { view, name, others: [only] };
-    expect(confirmLabel(only, null, context)).toBe('確認只移海豚，人留下');
+    expect(confirmLabel(only, null, context)).toBe('確認離開人游過去');
     const idle = {
       ...view,
       dolphins: [{ id: 4, cell: '2,0' }],
@@ -51,7 +47,7 @@ describe('海豚與潛水骰的文字', () => {
     expect(confirmLabel(only, null, { ...context, view: idle })).toBe('確認游過去');
     const others = [move(1), move(2)];
     expect(confirmLabel(move(3), null, { view, name, others: [...others, move(3)] })).toBe(
-      '確認只移海豚，保護小美',
+      '確認改保護小美',
     );
   });
 
