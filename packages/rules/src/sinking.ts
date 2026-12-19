@@ -4,6 +4,7 @@ import { defensePhase } from './creatures';
 import { DOLPHIN_TOKENS, dolphinsOf } from './dolphins';
 import { createEffects, crewOf, type Effects } from './effects';
 import { createRandom } from './random';
+import { squidArrives } from './squid';
 import { ruleOptions } from './rules';
 import { finalResult } from './scoring';
 import { revealsNow, type RevealedKind } from './tiles';
@@ -134,6 +135,13 @@ function whirlpool(effects: Effects, center: CellKey) {
     }
     effects.patch({ [key]: state[key].filter((piece) => !area.has(piece.cell)) });
   }
+  const squids = state.squids ?? [];
+  for (const { id, cell } of squids.filter((piece) => area.has(piece.cell))) {
+    effects.events.push({ type: 'squidRemoved', cause: 'whirlpool', id, cell });
+  }
+  if (state.squids) {
+    effects.patch({ squids: squids.filter((piece) => !area.has(piece.cell)) });
+  }
   for (const { id, cell } of dolphinsOf(state).filter((dolphin) => area.has(dolphin.cell))) {
     effects.events.push({ type: 'dolphinRemoved', cause: 'whirlpool', id, cell });
   }
@@ -186,9 +194,13 @@ function resolve(effects: Effects, phase: TurnPhase, cell: CellKey, back: Reveal
       if (asking) return asking;
       break;
     }
-    case 'whale':
-      placeCreature(effects, 'whale', cell);
+    case 'whale': {
+      // 巨型烏賊（擴充）：加入＝鯨魚之外再放一隻烏賊；取代＝只放烏賊
+      const { squid } = ruleOptions(effects.state().settings);
+      if (squid !== 'replace') placeCreature(effects, 'whale', cell);
+      if (squid !== 'off') return squidArrives(effects, phase);
       break;
+    }
     case 'boat': {
       const state = effects.state();
       if (state.nextIds.boat < BOAT_TOKENS) {

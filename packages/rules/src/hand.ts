@@ -28,6 +28,9 @@ const holds = (state: GameState, player: PlayerId, tile: HandKind): boolean =>
 const eatsSwimmer = (state: GameState) => (cell: CellKey) =>
   isAt(state.serpents, cell) || isAt(state.sharks, cell);
 
+/** 載人的船不能開進有巨型烏賊的格子（擴充規則書） */
+const squidBlocks = (state: GameState) => (cell: CellKey) => isAt(state.squids ?? [], cell);
+
 /** HAND-2：載人的船碰到海蛇或鯨魚就停 */
 const wrecksBoat = (state: GameState) => (cell: CellKey) =>
   isAt(state.serpents, cell) || isAt(state.whales, cell);
@@ -57,7 +60,8 @@ function boatMoveProblem(
   if (!piece) return 'unknown-boat';
   // HAND-2：空船沒有控制者
   if (crewOf(state, boat).length === 0 || !controls(state, player, boat)) return 'not-controller';
-  return pathProblem(state, piece.cell, path, otherBoat(state, boat), wrecksBoat(state), MAX_STEPS);
+  const blocked = (cell: CellKey) => otherBoat(state, boat)(cell) || squidBlocks(state)(cell);
+  return pathProblem(state, piece.cell, path, blocked, wrecksBoat(state), MAX_STEPS);
 }
 
 const piecesFor = (state: GameState, tile: DiveKind): readonly Piece[] =>
@@ -85,11 +89,13 @@ function diveProblem(
 }
 
 /** 打出板塊：移出手牌、公開、做完效果後進到移動 */
-function useTile(
+export function useTile(
   state: GameState,
   phase: TurnPhase,
   tile: HandKind,
   run: (effects: Effects) => void,
+  /** 有給的話，做完效果後改由它決定接下來的階段（例如烏賊要先結算攻擊） */
+  after?: (effects: Effects) => ActionResult,
 ): ActionResult {
   const { player } = phase;
   const effects = createEffects(state, phase.spent);
@@ -98,10 +104,11 @@ function useTile(
   effects.patch({ hands: state.hands.map((cards, i) => (i === player ? hand : cards)) });
   effects.events.push({ type: 'tilePlayed', cause: 'tile', player, tile });
   run(effects);
-  const after = effects.state();
+  if (after) return after(effects);
+  const next = effects.state();
   return {
     ok: true,
-    state: { ...after, phase: moveStart(after, player) },
+    state: { ...next, phase: moveStart(next, player) },
     events: effects.events,
   };
 }
@@ -175,6 +182,16 @@ export function playDive(state: GameState, phase: TurnPhase, action: PlayDive): 
       [`${creature}s`]: pieces.map((p) => (p.id === id ? { id, cell } : p)),
     });
     effects.events.push({ type: 'creatureMoved', cause: 'tile', creature, id, from, to: cell });
+    // 鯨魚潛到有巨型烏賊的格子：烏賊離場（擴充規則書）
+    if (creature === 'whale') {
+      const squids = effects.state().squids ?? [];
+      for (const squid of squids.filter((s) => s.cell === cell)) {
+        effects.events.push({ type: 'squidRemoved', cause: 'whale', id: squid.id, cell });
+      }
+      if (squids.some((s) => s.cell === cell)) {
+        effects.patch({ squids: squids.filter((s) => s.cell !== cell) });
+      }
+    }
   });
 }
 
@@ -193,7 +210,8 @@ export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   }
   if (holds(state, player, 'boatMove')) {
     for (const boat of state.boats) {
-      const free = (cell: CellKey) => isSea(cell) && !otherBoat(state, boat.id)(cell);
+      const free = (cell: CellKey) =>
+        isSea(cell) && !otherBoat(state, boat.id)(cell) && !squidBlocks(state)(cell);
       for (const path of paths(boat.cell, free, wrecksBoat(state), MAX_STEPS)) {
         const action: PlayBoatMove = { type: 'playBoatMove', player, boat: boat.id, path };
         if (boatMoveProblem(state, action) === null) actions.push(action);

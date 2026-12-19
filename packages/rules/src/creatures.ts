@@ -7,12 +7,13 @@ import { seaProblem } from './movement';
 import { leaders } from './nature';
 import { pathProblem, paths } from './path';
 import { createRandom, type Random } from './random';
-import { turnStart } from './turn';
+import { moveStart, turnStart } from './turn';
 import type {
   Action,
   ActionResult,
   Creature,
   GameState,
+  Phase,
   PlayerId,
   RejectReason,
   TurnPhase,
@@ -45,9 +46,13 @@ function targets(state: GameState, creature: Creature, cell: CellKey) {
   return [...swimmersAt(state, cell), ...passengersAt(state, cell)];
 }
 
+/** 鯨魚走進有巨型烏賊的格子也要停下，並把烏賊趕走（擴充規則書） */
+const squidHere = (state: GameState, cell: CellKey) =>
+  (state.squids ?? []).some((piece) => piece.cell === cell);
+
 /** CREA-3～5：有目標的格子，進去就停下 */
 export const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
-  targets(state, creature, cell).length > 0;
+  targets(state, creature, cell).length > 0 || (creature === 'whale' && squidHere(state, cell));
 
 /** 潛水（D）能去的格子：沒有人物也沒有船的海格（其他生物不算，D4） */
 export const diveCells = (state: GameState): CellKey[] =>
@@ -75,8 +80,9 @@ export function rollDie(state: GameState, phase: TurnPhase): ActionResult {
   const effects = createEffects(state, spent);
   effects.patch({ rng: random.state() });
   effects.events.push({ type: 'dieRolled', cause: 'die', player, die });
-  // CREA-1：場上沒有這種生物就略過
-  if (state[`${die}s`].length === 0) return endTurn(effects, player);
+  // CREA-1：場上沒有這種生物就略過（鯨魚面也能動巨型烏賊，所以有烏賊就不算沒有）
+  const squids = die === 'whale' ? (state.squids ?? []).length : 0;
+  if (state[`${die}s`].length + squids === 0) return endTurn(effects, player);
   return {
     ok: true,
     state: {
@@ -103,6 +109,14 @@ function attack(effects: Effects, creature: Creature, cell: CellKey) {
   if (creature === 'shark') {
     for (const { id } of swimmersAt(state, cell)) effects.lose(id, 'shark', cell);
     return;
+  }
+  if (creature === 'whale' && squidHere(state, cell)) {
+    // 鯨魚遇到巨型烏賊：烏賊離場（同格有載人的船時，船照常被撞毀）
+    const squids = state.squids ?? [];
+    for (const squid of squids.filter((s) => s.cell === cell)) {
+      effects.events.push({ type: 'squidRemoved', cause: 'whale', id: squid.id, cell });
+    }
+    effects.patch({ squids: squids.filter((s) => s.cell !== cell) });
   }
   const boat = state.boats.find((b) => b.cell === cell);
   // CREA-3、CREA-6：空船留下。鯨魚撞出來的泳者還能對同格的鯊魚防禦（Q15）
@@ -172,14 +186,13 @@ export function afterAttack(
   const asking = shark && defensePhase(state, turn, 'shark', shark.id, cell, resume);
   if (!asking && resume === 'nextTurn') return endTurn(effects, turn.player);
   const { player, movesLeft, spent } = turn;
-  return {
-    ok: true,
-    state: {
-      ...state,
-      phase: asking ?? { kind: 'turn', player, step: 'roll', movesLeft, spent },
-    },
-    events: effects.events,
-  };
+  // 打手牌（鯨魚潛行板塊）造成的攻擊，結算完回到移動步驟
+  const next: Phase =
+    asking ??
+    (resume === 'move'
+      ? moveStart(state, player)
+      : { kind: 'turn', player, step: 'roll', movesLeft, spent });
+  return { ok: true, state: { ...state, phase: next }, events: effects.events };
 }
 
 /** 自然模式有得攻擊時，攻擊的百分比 */
