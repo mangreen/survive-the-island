@@ -40,8 +40,8 @@ execFileSync(
 );
 
 /** 小件用近一點的鏡頭 */
-const DIST = { explorer: 2.6, tree: 4.2, boat: 4.6, dolphin: 5, volcano: 10 };
-const LOOK = { explorer: 0.3, tree: 0.5, boat: 0.1, dolphin: 0.1, volcano: 1 };
+const DIST = { explorer: 2.6, tree: 4.2, boat: 4.6, dolphin: 5, squid: 4.3, volcano: 10 };
+const LOOK = { explorer: 0.3, tree: 0.5, boat: 0.1, dolphin: 0.1, squid: 0.15, volcano: 1 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;

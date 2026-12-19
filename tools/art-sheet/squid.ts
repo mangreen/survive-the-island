@@ -1,0 +1,266 @@
+/**
+ * 巨型烏賊紙偶的樣張（M8-7）：照使用者 12-20 提供的參考圖（低面數、珊瑚紅、洋紅領圈、
+ * 腕往上扇開、水面切過身體下半）畫的原創版本，三種配色／細節。只在沙盒看，不進遊戲；
+ * 使用者挑定後再整合進 paper/pieces.ts。參考圖不進 repo。
+ * 朝 +x（腕朝前、外套膜在後）；水面在 y = 0。
+ */
+import type * as THREE from 'three';
+import { card, ellipse, merge, type Point } from '../../apps/web/src/paper/cut';
+import { PALETTE } from '../../apps/web/src/paper/palette';
+
+export interface Variant {
+  readonly name: string;
+  readonly build: () => THREE.BufferGeometry;
+}
+
+/** 參考圖的像素座標 → 紙偶座標（眼睛在 x = 0、參考圖的水平線在 y = 0） */
+const K = 0.0024;
+const m = ([px, py]: Point): Point => [(px - 520) * K, (611 - py) * K];
+const face = (...pts: Point[]): Point[] => pts.map(m);
+
+/** Catmull-Rom 曲線（每段取 steps 點；點數少＝低面數） */
+function curve(points: readonly Point[], steps: number): Point[] {
+  const p = [points[0]!, ...points, points[points.length - 1]!];
+  const out: Point[] = [];
+  for (let i = 1; i < p.length - 2; i++) {
+    const [p0, p1, p2, p3] = [p[i - 1]!, p[i]!, p[i + 1]!, p[i + 2]!];
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const [t2, t3] = [t * t, t * t * t];
+      const f = (a: number, b: number, c: number, d: number) =>
+        0.5 *
+        (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(points[points.length - 1]!);
+  return out;
+}
+
+/** 沿中線畫一條由粗到細的紙帶（腕）；club 讓尾端鼓起來（觸腕的掌部） */
+function arm(center: readonly Point[], w0: number, w1: number, club = 0): Point[] {
+  const line = curve(center.map(m), 3);
+  const n = line.length;
+  const left: Point[] = [];
+  const right: Point[] = [];
+  line.forEach(([x, y], i) => {
+    const a = line[Math.max(0, i - 1)]!;
+    const b = line[Math.min(n - 1, i + 1)]!;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len = Math.hypot(dx, dy) || 1;
+    const t = i / (n - 1);
+    const bulge = club > 0 ? club * Math.exp(-(((t - 0.88) / 0.08) ** 2)) : 0;
+    const w = (w0 + (w1 - w0) * t + bulge) / 2;
+    left.push([x - (dy / len) * w, y + (dx / len) * w]);
+    right.push([x + (dy / len) * w, y - (dx / len) * w]);
+  });
+  return [...left, ...right.reverse()];
+}
+
+interface Style {
+  readonly coral: string;
+  readonly coralDark: string;
+  readonly coralLight: string;
+  readonly collar: string;
+  readonly armDark: string;
+  readonly eye: string;
+  readonly spots?: string;
+  readonly longTentacles?: boolean;
+}
+
+/** 八隻腕：根在頭前方，往上扇開，最下面兩隻垂進水裡 */
+const ARMS: readonly (readonly Point[])[] = [
+  [
+    [570, 520],
+    [588, 400],
+    [635, 265],
+  ],
+  [
+    [600, 530],
+    [680, 420],
+    [745, 262],
+  ],
+  [
+    [610, 520],
+    [700, 450],
+    [822, 372],
+  ],
+  [
+    [620, 528],
+    [730, 470],
+    [842, 407],
+  ],
+  [
+    [620, 545],
+    [760, 520],
+    [908, 495],
+  ],
+  [
+    [600, 575],
+    [700, 560],
+    [810, 566],
+    [895, 607],
+  ],
+  [
+    [575, 592],
+    [660, 612],
+    [760, 628],
+  ],
+  [
+    [560, 584],
+    [620, 604],
+    [700, 634],
+  ],
+];
+
+function squid(style: Style): THREE.BufferGeometry {
+  const { coral, coralDark, coralLight, collar, armDark, eye } = style;
+  const upper = card(
+    face([130, 645], [250, 585], [365, 525], [465, 490], [488, 492], [498, 600], [380, 624]),
+    coral,
+    0.2,
+  );
+  const lower = card(
+    face([130, 645], [380, 624], [498, 600], [515, 640], [495, 656], [400, 672], [290, 655]),
+    coralDark,
+    0.2,
+  );
+  const ridge = card(face([130, 645], [365, 525], [420, 520], [380, 600]), coralLight, 0.205);
+  const band = card(face([455, 488], [488, 490], [516, 642], [486, 650]), collar, 0.215);
+  const head = card(
+    face(
+      [488, 492],
+      [560, 494],
+      [602, 520],
+      [612, 560],
+      [585, 604],
+      [520, 644],
+      [514, 640],
+      [500, 520],
+    ),
+    coral,
+    0.215,
+  );
+  const fins = [
+    card(face([140, 638], [262, 520], [312, 548], [258, 592]), coralDark, 0.13),
+    card(face([132, 650], [270, 717], [324, 656], [252, 626]), coralDark, 0.13),
+  ];
+  const spots = style.spots
+    ? [
+        [250, 600],
+        [310, 575],
+        [370, 556],
+        [420, 545],
+        [330, 628],
+        [405, 620],
+      ].map(([x, y]) => {
+        const [cx, cy] = m([x!, y!]);
+        return card(ellipse(cx, cy, 0.03, 0.03, 8), style.spots!, 0.208);
+      })
+    : [];
+  const arms = ARMS.map((center, i) =>
+    card(
+      arm(center, 0.115, 0.014),
+      i % 3 === 1 ? armDark : i % 2 === 0 ? coral : coralLight,
+      0.1 + (i % 4) * 0.012,
+    ),
+  );
+  const tentacles = style.longTentacles
+    ? [
+        card(
+          arm(
+            [
+              [590, 545],
+              [740, 540],
+              [900, 440],
+              [1010, 360],
+            ],
+            0.06,
+            0.02,
+            0.1,
+          ),
+          armDark,
+          0.16,
+        ),
+        card(
+          arm(
+            [
+              [585, 555],
+              [740, 580],
+              [920, 540],
+              [1040, 470],
+            ],
+            0.06,
+            0.02,
+            0.1,
+          ),
+          armDark,
+          0.15,
+        ),
+      ]
+    : [];
+  const [ex, ey] = m([524, 568]);
+  const eyes = [
+    card(ellipse(ex, ey, 0.074, 0.074, 8), eye, 0.24),
+    card(ellipse(ex + 0.004, ey - 0.002, 0.046, 0.046, 8), PALETTE.ink, 0.252),
+  ];
+  return merge([
+    ...arms,
+    ...tentacles,
+    ...fins,
+    upper,
+    lower,
+    ridge,
+    band,
+    head,
+    ...spots,
+    ...eyes,
+  ]);
+}
+
+/** 縮到和海豚差不多大、水平置中 */
+const fit = (style: Style) => () => {
+  const g = squid(style);
+  g.translate(-0.22, 0, 0);
+  g.scale(0.85, 0.85, 0.85);
+  return g;
+};
+
+export const SQUID_VARIANTS: readonly Variant[] = [
+  {
+    name: 'A 照圖（珊瑚紅・洋紅領圈）',
+    build: fit({
+      coral: '#e8584a',
+      coralDark: '#c9404a',
+      coralLight: '#f4806a',
+      collar: '#b5266b',
+      armDark: '#a8324f',
+      eye: PALETTE.cream,
+    }),
+  },
+  {
+    name: 'B 磚紅褐・奶油斑點・兩條長觸腕',
+    build: fit({
+      coral: '#b4533a',
+      coralDark: '#8a3b2a',
+      coralLight: '#d98563',
+      collar: '#6e2a22',
+      armDark: '#7a3226',
+      eye: PALETTE.cream,
+      spots: PALETTE.cream,
+      longTentacles: true,
+    }),
+  },
+  {
+    name: 'C 深海靛紫・青色發光斑點',
+    build: fit({
+      coral: '#4b3b94',
+      coralDark: '#33266e',
+      coralLight: '#6a58b3',
+      collar: '#1f6f86',
+      armDark: '#2a2060',
+      eye: '#c9f2f6',
+      spots: '#8fe3f2',
+    }),
+  },
+];
