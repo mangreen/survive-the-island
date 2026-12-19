@@ -36,6 +36,14 @@ function legSound(trip: Trip, index: number, last: boolean): CueName {
 function tripCues(trip: Trip, fast: boolean): Timed[] {
   const { lead, leg, tail } = tripTimes(trip, fast);
   const legs = trip.via.length + 1;
+  if (trip.role === 'dolphin') {
+    // 海豚被潛水骰移動：出水一聲、空中叫一聲、入水一聲
+    return [
+      { cue: 'splash', at: lead + leg * 0.05 },
+      { cue: 'dolphin', at: lead + leg * 0.35 },
+      { cue: 'splash', at: lead + leg * legs - tail * 0.1 },
+    ];
+  }
   const cues: Timed[] = [];
   for (let i = 0; i < Math.min(legs, MAX_LEG_SOUNDS); i++) {
     cues.push({ cue: legSound(trip, i, i === legs - 1), at: lead + leg * i + leg * 0.35 });
@@ -49,12 +57,20 @@ const creatureCall = (creature: 'shark' | 'whale' | 'serpent'): CueName[] =>
 
 export function cuesFor(show: Show, fast: boolean): Timed[] {
   switch (show.kind) {
-    case 'die':
-    case 'dive': {
+    case 'die': {
       const { roll } = dieTimes(fast);
       return [
         { cue: 'rattle', at: 0 },
         { cue: 'thud', at: roll },
+      ];
+    }
+    case 'dive': {
+      // 潛水骰：骰子落地的同時帶一點水聲，跟一般的生物骰區分
+      const { roll } = dieTimes(fast);
+      return [
+        { cue: 'rattle', at: 0 },
+        { cue: 'thud', at: roll },
+        { cue: 'splash', at: roll + 80 },
       ];
     }
     case 'travel':

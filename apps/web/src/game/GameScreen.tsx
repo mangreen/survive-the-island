@@ -49,6 +49,7 @@ import {
   showFor,
   boatTimes,
   placeTimes,
+  showMillis,
   sinkTimes,
   surfaceTimes,
   tripTimes,
@@ -450,6 +451,16 @@ export function GameScreen({
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
 
+  // 海豚保護了泳者：演出快結束時響一聲柔和的提示音（有演出就等它演到尾聲，沒有就立刻響）
+  const guarded = useRef(step);
+  useEffect(() => {
+    if (guarded.current === step) return;
+    guarded.current = step;
+    const count = events.filter((e) => e.type === 'dolphinProtects').length;
+    if (count === 0) return;
+    const wait = show ? showMillis(show, showFast) * 0.8 : 0;
+    for (let i = 0; i < Math.min(count, 3); i++) sound.play('guard', wait + i * 280);
+  }, [step, events, show, showFast]);
   // 輪到你（演出看完、可以操作了）響一聲；同一個回合的後續步驟不重複
   const turnForYou = events.some((e) => e.type === 'turnStarted' && e.player === view.you);
   const pinged = useRef(step);
