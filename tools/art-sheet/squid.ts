@@ -1,6 +1,8 @@
 /**
- * 巨型烏賊紙偶的樣張（M8-7）：A、B、C 三種風格。只在沙盒看，不進遊戲；
- * 使用者挑定後再整合進 paper/pieces.ts。朝 +x（腕朝前、外套膜在後）；水面在 y = 0。
+ * 巨型烏賊紙偶的樣張（M8-7）：照使用者 12-20 提供的參考圖（低面數、珊瑚紅、洋紅領圈、
+ * 腕往上扇開、水面切過身體下半）畫的原創版本，三種配色／細節。只在沙盒看，不進遊戲；
+ * 使用者挑定後再整合進 paper/pieces.ts。參考圖不進 repo。
+ * 朝 +x（腕朝前、外套膜在後）；水面在 y = 0。
  */
 import type * as THREE from 'three';
 import { card, ellipse, merge, type Point } from '../../apps/web/src/paper/cut';
@@ -11,16 +13,20 @@ export interface Variant {
   readonly build: () => THREE.BufferGeometry;
 }
 
-/** Catmull-Rom 曲線（每段取 steps 點） */
-function curve(points: readonly Point[], steps = 6): Point[] {
+/** 參考圖的像素座標 → 紙偶座標（眼睛在 x = 0、參考圖的水平線在 y = 0） */
+const K = 0.0024;
+const m = ([px, py]: Point): Point => [(px - 520) * K, (611 - py) * K];
+const face = (...pts: Point[]): Point[] => pts.map(m);
+
+/** Catmull-Rom 曲線（每段取 steps 點；點數少＝低面數） */
+function curve(points: readonly Point[], steps: number): Point[] {
   const p = [points[0]!, ...points, points[points.length - 1]!];
   const out: Point[] = [];
   for (let i = 1; i < p.length - 2; i++) {
     const [p0, p1, p2, p3] = [p[i - 1]!, p[i]!, p[i + 1]!, p[i + 2]!];
     for (let s = 0; s < steps; s++) {
       const t = s / steps;
-      const t2 = t * t;
-      const t3 = t2 * t;
+      const [t2, t3] = [t * t, t * t * t];
       const f = (a: number, b: number, c: number, d: number) =>
         0.5 *
         (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
@@ -31,9 +37,9 @@ function curve(points: readonly Point[], steps = 6): Point[] {
   return out;
 }
 
-/** 沿中線畫一條由粗到細的紙帶（腕）；club 讓尾端再鼓起來（觸腕的掌部） */
+/** 沿中線畫一條由粗到細的紙帶（腕）；club 讓尾端鼓起來（觸腕的掌部） */
 function arm(center: readonly Point[], w0: number, w1: number, club = 0): Point[] {
-  const line = curve(center);
+  const line = curve(center.map(m), 3);
   const n = line.length;
   const left: Point[] = [];
   const right: Point[] = [];
@@ -43,7 +49,7 @@ function arm(center: readonly Point[], w0: number, w1: number, club = 0): Point[
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     const len = Math.hypot(dx, dy) || 1;
     const t = i / (n - 1);
-    const bulge = club > 0 ? club * Math.exp(-(((t - 0.9) / 0.07) ** 2)) : 0;
+    const bulge = club > 0 ? club * Math.exp(-(((t - 0.88) / 0.08) ** 2)) : 0;
     const w = (w0 + (w1 - w0) * t + bulge) / 2;
     left.push([x - (dy / len) * w, y + (dx / len) * w]);
     right.push([x + (dy / len) * w, y - (dx / len) * w]);
@@ -51,258 +57,210 @@ function arm(center: readonly Point[], w0: number, w1: number, club = 0): Point[
   return [...left, ...right.reverse()];
 }
 
-const poly = (...points: Point[]): Point[] => points;
-const mirrorY = (points: readonly Point[], axis: number): Point[] =>
-  points.map(([x, y]) => [x, 2 * axis - y]);
-
-/** 眼睛：奶油色眼白＋深色瞳孔，疊在身體前面 */
-function eye(
-  x: number,
-  y: number,
-  r: number,
-  z: number,
-  iris = PALETTE.ink,
-): THREE.BufferGeometry[] {
-  return [
-    card(ellipse(x, y, r, r, 14), PALETTE.cream, z),
-    card(ellipse(x + r * 0.15, y - r * 0.05, r * 0.55, r * 0.55, 12), iris, z + 0.012),
-  ];
+interface Style {
+  readonly coral: string;
+  readonly coralDark: string;
+  readonly coralLight: string;
+  readonly collar: string;
+  readonly armDark: string;
+  readonly eye: string;
+  readonly spots?: string;
+  readonly longTentacles?: boolean;
 }
 
-// ───── A 經典：磚紅褐、尖尾菱形鰭、十隻腕（兩條長觸腕）─────
-function squidClassic(): THREE.BufferGeometry {
-  const red = '#b4533a';
-  const redDark = '#8a3b2a';
-  const redLight = '#d98563';
-  const mantle = card(
-    curve([
-      [-1.0, 0.3],
-      [-0.78, 0.44],
-      [-0.45, 0.54],
-      [-0.12, 0.54],
-      [0.1, 0.46],
-      [0.14, 0.3],
-      [0.1, 0.16],
-      [-0.12, 0.08],
-      [-0.45, 0.08],
-      [-0.78, 0.18],
-    ]),
-    red,
-    0.2,
-  );
-  const belly = card(
-    curve([
-      [-0.7, 0.18],
-      [-0.4, 0.12],
-      [-0.1, 0.12],
-      [0.08, 0.2],
-      [0.0, 0.2],
-      [-0.4, 0.2],
-    ]),
-    redLight,
-    0.21,
-  );
-  const finTop = card(
-    poly([-1.0, 0.3], [-0.9, 0.66], [-0.62, 0.62], [-0.52, 0.5], [-0.8, 0.4]),
-    redDark,
-    0.12,
-  );
-  const finBottom = card(
-    mirrorY(poly([-1.0, 0.3], [-0.9, 0.66], [-0.62, 0.62], [-0.52, 0.5], [-0.8, 0.4]), 0.3).map(
-      ([x, y]): Point => [x, y * 0.7 + 0.09],
-    ),
-    redDark,
-    0.12,
-  );
-  const head = card(ellipse(0.2, 0.3, 0.17, 0.2, 14), redDark, 0.22);
-  const spots = [-0.62, -0.46, -0.3, -0.16].map((x, i) =>
-    card(ellipse(x, 0.38 + (i % 2) * 0.05, 0.028, 0.02, 6), PALETTE.cream, 0.205),
-  );
-  const arms = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-    // 從頭前方扇形散開：上面的腕往前微揚，下面的腕垂進水裡
-    const spread = 0.5 - i * 0.17;
-    const reach = 0.62 + (i % 3) * 0.06;
-    const [ex, ey] = [0.3 + Math.cos(spread) * reach, 0.28 + Math.sin(spread) * reach];
-    return card(
-      arm(
-        [
-          [0.3, 0.2 + i * 0.02],
-          [0.3 + (ex - 0.3) * 0.5, 0.26 + (ey - 0.28) * 0.5 + (i % 2 ? -0.03 : 0.03)],
-          [ex, ey],
-        ],
-        0.075,
-        0.012,
-      ),
-      i % 2 === 0 ? red : redDark,
-      0.1 + (i % 3) * 0.015,
-    );
-  });
-  const tentacles = [0.34, 0.2].map((y, i) =>
-    card(
-      arm(
-        [
-          [0.3, y],
-          [0.7, y + 0.12 - i * 0.06],
-          [1.1, y + 0.02],
-          [1.42, y - 0.12 - i * 0.05],
-        ],
-        0.05,
-        0.02,
-        0.09,
-      ),
-      redLight,
-      0.15,
-    ),
-  );
-  return merge([
-    ...arms,
-    ...tentacles,
-    finTop,
-    finBottom,
-    mantle,
-    belly,
-    ...spots,
-    head,
-    ...eye(0.22, 0.34, 0.085, 0.235),
-  ]);
-}
+/** 八隻腕：根在頭前方，往上扇開，最下面兩隻垂進水裡 */
+const ARMS: readonly (readonly Point[])[] = [
+  [
+    [570, 520],
+    [588, 400],
+    [635, 265],
+  ],
+  [
+    [600, 530],
+    [680, 420],
+    [745, 262],
+  ],
+  [
+    [610, 520],
+    [700, 450],
+    [822, 372],
+  ],
+  [
+    [620, 528],
+    [730, 470],
+    [842, 407],
+  ],
+  [
+    [620, 545],
+    [760, 520],
+    [908, 495],
+  ],
+  [
+    [600, 575],
+    [700, 560],
+    [810, 566],
+    [895, 607],
+  ],
+  [
+    [575, 592],
+    [660, 612],
+    [760, 628],
+  ],
+  [
+    [560, 584],
+    [620, 604],
+    [700, 634],
+  ],
+];
 
-// ───── B 深海：靛紫、長魚雷身體、大三角鰭、發光斑點、捲曲的腕 ─────
-function squidDeep(): THREE.BufferGeometry {
-  const body = '#4b3b94';
-  const dark = '#33266e';
-  const glow = '#8fe3f2';
-  const mantle = card(
-    curve([
-      [-1.2, 0.3],
-      [-0.9, 0.4],
-      [-0.5, 0.46],
-      [-0.1, 0.46],
-      [0.14, 0.4],
-      [0.18, 0.3],
-      [0.14, 0.2],
-      [-0.1, 0.14],
-      [-0.5, 0.14],
-      [-0.9, 0.2],
-    ]),
-    body,
-    0.2,
-  );
-  const fin = card(
-    poly([-1.2, 0.3], [-0.98, 0.74], [-0.6, 0.64], [-0.46, 0.46], [-0.9, 0.4]),
-    dark,
-    0.12,
-  );
-  const fin2 = card(
-    poly([-1.2, 0.3], [-0.98, -0.04], [-0.62, 0.0], [-0.5, 0.14], [-0.9, 0.2]),
-    dark,
-    0.12,
-  );
-  const lights = [-1.0, -0.82, -0.64, -0.46, -0.28, -0.1].map((x, i) =>
-    card(ellipse(x, 0.3 + (i % 2 ? 0.06 : -0.05), 0.032, 0.032, 8), glow, 0.208),
-  );
-  const head = card(ellipse(0.24, 0.3, 0.16, 0.17, 14), dark, 0.22);
-  const arms = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-    // 扇形散開，尾端各自捲一圈
-    const spread = 0.55 - i * 0.16;
-    const reach = 0.55 + (i % 3) * 0.06;
-    const [mx, my] = [0.34 + Math.cos(spread) * reach * 0.6, 0.3 + Math.sin(spread) * reach * 0.6];
-    const [ex, ey] = [0.34 + Math.cos(spread) * reach, 0.3 + Math.sin(spread) * reach];
-    return card(
-      arm(
-        [
-          [0.34, 0.22 + i * 0.015],
-          [mx, my],
-          [ex, ey],
-          [ex + 0.06, ey + 0.1],
-          [ex, ey + 0.15],
-          [ex - 0.05, ey + 0.1],
-        ],
-        0.07,
-        0.012,
-      ),
-      i % 2 === 0 ? body : dark,
-      0.1 + (i % 3) * 0.015,
-    );
-  });
-  return merge([
-    ...arms,
-    fin,
-    fin2,
-    mantle,
-    ...lights,
-    head,
-    ...eye(0.28, 0.34, 0.08, 0.235, glow),
-  ]);
-}
-
-// ───── C 圓胖可愛：珊瑚色、大圓頭、兩顆大眼、短短的腕 ─────
-function squidChubby(): THREE.BufferGeometry {
-  const coral = '#e5705a';
-  const coralDark = '#c24f3f';
-  const blush = '#f7b3a0';
-  const mantle = card(
-    curve([
-      [-0.78, 0.34],
-      [-0.55, 0.62],
-      [-0.2, 0.72],
-      [0.12, 0.62],
-      [0.26, 0.4],
-      [0.2, 0.18],
-      [-0.05, 0.06],
-      [-0.4, 0.06],
-      [-0.7, 0.16],
-    ]),
+function squid(style: Style): THREE.BufferGeometry {
+  const { coral, coralDark, coralLight, collar, armDark, eye } = style;
+  const upper = card(
+    face([130, 645], [250, 585], [365, 525], [465, 490], [488, 492], [498, 600], [380, 624]),
     coral,
     0.2,
   );
-  const fins = [
-    card(poly([-0.74, 0.4], [-0.9, 0.62], [-0.66, 0.66], [-0.56, 0.56]), coralDark, 0.12),
-    card(poly([-0.72, 0.22], [-0.9, 0.08], [-0.66, 0.04], [-0.56, 0.12]), coralDark, 0.12),
-  ];
-  const belly = card(
-    curve([
-      [-0.5, 0.08],
-      [-0.2, 0.1],
-      [0.1, 0.2],
-      [0.18, 0.3],
-      [0.06, 0.22],
-      [-0.3, 0.16],
-    ]),
-    blush,
-    0.21,
+  const lower = card(
+    face([130, 645], [380, 624], [498, 600], [515, 640], [495, 656], [400, 672], [290, 655]),
+    coralDark,
+    0.2,
   );
-  const arms = [0, 1, 2, 3, 4, 5].map((i) => {
-    const y0 = 0.1 + i * 0.05;
-    return card(
-      arm(
-        [
-          [0.2, y0],
-          [0.42, y0 - 0.04],
-          [0.6, y0 - 0.12 - i * 0.01],
-        ],
-        0.1,
-        0.035,
-      ),
-      i % 2 === 0 ? coral : coralDark,
-      0.1 + (i % 3) * 0.015,
-    );
-  });
-  const eyes = [...eye(0.1, 0.42, 0.12, 0.235), ...eye(0.02, 0.5, 0.09, 0.215)];
-  const cheeks = [card(ellipse(0.22, 0.24, 0.045, 0.03, 8), blush, 0.225)];
-  return merge([...arms, ...fins, mantle, belly, ...eyes, ...cheeks]);
+  const ridge = card(face([130, 645], [365, 525], [420, 520], [380, 600]), coralLight, 0.205);
+  const band = card(face([455, 488], [488, 490], [516, 642], [486, 650]), collar, 0.215);
+  const head = card(
+    face(
+      [488, 492],
+      [560, 494],
+      [602, 520],
+      [612, 560],
+      [585, 604],
+      [520, 644],
+      [514, 640],
+      [500, 520],
+    ),
+    coral,
+    0.215,
+  );
+  const fins = [
+    card(face([140, 638], [262, 520], [312, 548], [258, 592]), coralDark, 0.13),
+    card(face([132, 650], [270, 717], [324, 656], [252, 626]), coralDark, 0.13),
+  ];
+  const spots = style.spots
+    ? [
+        [250, 600],
+        [310, 575],
+        [370, 556],
+        [420, 545],
+        [330, 628],
+        [405, 620],
+      ].map(([x, y]) => {
+        const [cx, cy] = m([x!, y!]);
+        return card(ellipse(cx, cy, 0.03, 0.03, 8), style.spots!, 0.208);
+      })
+    : [];
+  const arms = ARMS.map((center, i) =>
+    card(
+      arm(center, 0.115, 0.014),
+      i % 3 === 1 ? armDark : i % 2 === 0 ? coral : coralLight,
+      0.1 + (i % 4) * 0.012,
+    ),
+  );
+  const tentacles = style.longTentacles
+    ? [
+        card(
+          arm(
+            [
+              [590, 545],
+              [740, 540],
+              [900, 440],
+              [1010, 360],
+            ],
+            0.06,
+            0.02,
+            0.1,
+          ),
+          armDark,
+          0.16,
+        ),
+        card(
+          arm(
+            [
+              [585, 555],
+              [740, 580],
+              [920, 540],
+              [1040, 470],
+            ],
+            0.06,
+            0.02,
+            0.1,
+          ),
+          armDark,
+          0.15,
+        ),
+      ]
+    : [];
+  const [ex, ey] = m([524, 568]);
+  const eyes = [
+    card(ellipse(ex, ey, 0.074, 0.074, 8), eye, 0.24),
+    card(ellipse(ex + 0.004, ey - 0.002, 0.046, 0.046, 8), PALETTE.ink, 0.252),
+  ];
+  return merge([
+    ...arms,
+    ...tentacles,
+    ...fins,
+    upper,
+    lower,
+    ridge,
+    band,
+    head,
+    ...spots,
+    ...eyes,
+  ]);
 }
 
-/** 縮到和海豚差不多大、水平置中、下半身泡在水裡 */
-const fit = (build: () => THREE.BufferGeometry, center: number) => () => {
-  const g = build();
-  g.translate(-center, -0.08, 0);
-  g.scale(0.75, 0.75, 0.75);
+/** 縮到和海豚差不多大、水平置中 */
+const fit = (style: Style) => () => {
+  const g = squid(style);
+  g.translate(-0.22, 0, 0);
+  g.scale(0.85, 0.85, 0.85);
   return g;
 };
 
 export const SQUID_VARIANTS: readonly Variant[] = [
-  { name: 'A 經典磚紅褐（十腕、菱形尾鰭）', build: fit(squidClassic, 0.2) },
-  { name: 'B 深海靛紫（發光斑點、捲腕）', build: fit(squidDeep, 0.1) },
-  { name: 'C 圓胖珊瑚（大圓頭、短腕）', build: fit(squidChubby, -0.1) },
+  {
+    name: 'A 照圖（珊瑚紅・洋紅領圈）',
+    build: fit({
+      coral: '#e8584a',
+      coralDark: '#c9404a',
+      coralLight: '#f4806a',
+      collar: '#b5266b',
+      armDark: '#a8324f',
+      eye: PALETTE.cream,
+    }),
+  },
+  {
+    name: 'B 磚紅褐・奶油斑點・兩條長觸腕',
+    build: fit({
+      coral: '#b4533a',
+      coralDark: '#8a3b2a',
+      coralLight: '#d98563',
+      collar: '#6e2a22',
+      armDark: '#7a3226',
+      eye: PALETTE.cream,
+      spots: PALETTE.cream,
+      longTentacles: true,
+    }),
+  },
+  {
+    name: 'C 深海靛紫・青色發光斑點',
+    build: fit({
+      coral: '#4b3b94',
+      coralDark: '#33266e',
+      coralLight: '#6a58b3',
+      collar: '#1f6f86',
+      armDark: '#2a2060',
+      eye: '#c9f2f6',
+      spots: '#8fe3f2',
+    }),
+  },
 ];
