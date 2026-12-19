@@ -89,6 +89,21 @@ describe('showFor', () => {
     );
   });
 
+  it('潛水骰海豚走多格：一格一格跳（每個中繼格都是一段躍出）', () => {
+    const moves: GameEvent[] = [
+      { type: 'dolphinMoved', cause: 'die', id: 4, from: '2,0', to: '3,0' },
+      { type: 'dolphinMoved', cause: 'die', id: 4, from: '3,0', to: '4,0' },
+      { type: 'dolphinMoved', cause: 'die', id: 4, from: '4,0', to: '5,1' },
+    ];
+    const show = showFor(moves, view);
+    if (show?.kind !== 'travel') throw new Error('應該是旅程演出');
+    expect(show.trips).toHaveLength(1);
+    expect(show.trips[0]!.via).toHaveLength(2);
+    const one = showFor(moves.slice(0, 1), view);
+    if (one?.kind !== 'travel') throw new Error('應該是旅程演出');
+    expect(tripMillis(show.trips[0]!, false)).toBeGreaterThan(tripMillis(one.trips[0]!, false));
+  });
+
   it('擲骰會演出骰面；場上沒有那種生物時另外標記', () => {
     expect(showFor([rolled('shark')], view)).toEqual({
       kind: 'die',

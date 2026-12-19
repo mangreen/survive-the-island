@@ -294,13 +294,11 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
         });
       }
     } else if (e.type === 'dolphinMoved' && e.cause === 'die') {
-      // 潛水骰把海豚移到別格：躍出水面、劃一道弧、落水（沒有人跟著）
-      drafts.set(`dolphin:${e.id}`, {
-        role: 'dolphin',
-        cells: [e.from, e.to],
-        from: 'sea',
-        to: 'sea',
-      });
+      // 潛水骰把海豚移到別格：一格一格躍出水面、劃一道弧、落水（沒有人跟著）
+      const key = `dolphin:${e.id}`;
+      const draft = drafts.get(key);
+      if (draft) draft.cells.push(e.to);
+      else drafts.set(key, { role: 'dolphin', cells: [e.from, e.to], from: 'sea', to: 'sea' });
     } else if (e.type === 'creatureMoved') {
       const key = `creature:${e.creature}:${e.id}`;
       const draft = drafts.get(key);
