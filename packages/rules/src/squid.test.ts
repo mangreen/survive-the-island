@@ -115,6 +115,40 @@ describe('S1 放置', () => {
     expect(step(state)).toBe('roll');
   });
 
+  it('S1（12-20 裁定）：不能放在有別種生物的格子，也不能放在鯨魚剛放的那格', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const base = whaleTile({ rules: { squid: 'add', dolphins: true }, serpents: [cell] });
+    const state = act(base, sink(LAND));
+    const cells = legalActions(state).map((a) => (a.type === 'placeSquid' ? a.cell : ''));
+    expect(cells).not.toContain(cell);
+    expect(cells).not.toContain(LAND); // 鯨魚剛放的那格
+    expect(cells.length).toBeGreaterThan(0);
+    rejects(state, place(cell), 'bad-squid-cell');
+    for (const other of ['sharks', 'dolphins'] as const) {
+      const crowded = act(
+        whaleTile({
+          rules: { squid: 'add', dolphins: true },
+          ...(other === 'sharks' ? { sharks: [cell] } : {}),
+        }),
+        sink(LAND),
+      );
+      const withDolphin: GameState =
+        other === 'dolphins'
+          ? { ...crowded, dolphins: [{ id: 0, cell }], dolphinsPlaced: 1 }
+          : crowded;
+      rejects(withDolphin, place(cell), 'bad-squid-cell');
+    }
+  });
+
+  it('S1：沒有任何空海格可放時直接略過，不卡關', () => {
+    const open = act(whaleTile({ rules: { squid: 'add' } }), sink(LAND));
+    const cells = legalActions(open).flatMap((a) => (a.type === 'placeSquid' ? [a.cell] : []));
+    const full = act(whaleTile({ rules: { squid: 'add' }, sharks: cells }), sink(LAND));
+    expect(step(full)).toBe('roll');
+    expect(full.squids ?? []).toEqual([]);
+    expect(full.squidsPlaced ?? 0).toBe(0);
+  });
+
   it('不能放在沒有鄰接陸地的海格', () => {
     const state = act(whaleTile({ rules: { squid: 'add' } }), sink(LAND));
     rejects(state, place(FAR), 'bad-squid-cell');

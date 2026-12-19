@@ -36,13 +36,24 @@ function legSound(trip: Trip, index: number, last: boolean): CueName {
 function tripCues(trip: Trip, fast: boolean): Timed[] {
   const { lead, leg, tail } = tripTimes(trip, fast);
   const legs = trip.via.length + 1;
+  if (trip.role === 'dolphin' && trip.dive) {
+    // 潛水骰 D：潛入一聲水花、水下游動、浮出一聲水花
+    const cues: Timed[] = [{ cue: 'splash', at: lead * 0.5 }];
+    for (let i = 0; i < Math.min(legs, MAX_LEG_SOUNDS); i++) {
+      cues.push({ cue: 'swim', at: lead + leg * i + leg * 0.35 });
+    }
+    cues.push({ cue: 'splash', at: lead + leg * legs + tail * 0.3 });
+    return cues;
+  }
   if (trip.role === 'dolphin') {
-    // 海豚被潛水骰移動：出水一聲、空中叫一聲、入水一聲
-    return [
-      { cue: 'splash', at: lead + leg * 0.05 },
-      { cue: 'dolphin', at: lead + leg * 0.35 },
-      { cue: 'splash', at: lead + leg * legs - tail * 0.1 },
-    ];
+    // 海豚被潛水骰移動：一格一跳，每跳出水一聲、第一跳空中叫一聲、最後入水一聲
+    const cues: Timed[] = [];
+    for (let i = 0; i < Math.min(legs, MAX_LEG_SOUNDS); i++) {
+      cues.push({ cue: 'splash', at: lead + leg * i + leg * 0.05 });
+      if (i === 0) cues.push({ cue: 'dolphin', at: lead + leg * 0.35 });
+    }
+    cues.push({ cue: 'splash', at: lead + leg * legs - tail * 0.1 });
+    return cues;
   }
   const cues: Timed[] = [];
   for (let i = 0; i < Math.min(legs, MAX_LEG_SOUNDS); i++) {

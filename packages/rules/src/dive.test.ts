@@ -286,6 +286,23 @@ describe('海豚移動（D5、D7、D8、D9）', () => {
     expect(done.dolphins).toEqual([{ id: 0, cell: A, protects: 0 }]);
   });
 
+  it('D 移動海豚帶「潛入再浮出」記號（演出用）；走格數的移動沒有，而且每格一個事件', () => {
+    const dive = diving(withDolphins({ explorers: [] }, [{ cell: '-10,0' }]), 'dolphin', 'dive');
+    const far = moves(dive)[0]!;
+    const jumped = applyAction(dive, far);
+    if (!jumped.ok) throw new Error(jumped.reason);
+    const events = jumped.events.filter((e) => e.type === 'dolphinMoved');
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ plunge: true });
+    const walk = diving(withDolphins({ explorers: [] }, [{ cell: '-10,0' }]), 'dolphin', 3);
+    const two = moves(walk).find((m) => m.path.length === 2)!;
+    const walked = applyAction(walk, two);
+    if (!walked.ok) throw new Error(walked.reason);
+    const steps = walked.events.filter((e) => e.type === 'dolphinMoved');
+    expect(steps).toHaveLength(2);
+    for (const e of steps) expect('plunge' in e).toBe(false);
+  });
+
   it('D5：停在有 2 位以上的格子：移動的人選誰受保護（對手的也可以）', () => {
     const state = diving(
       withDolphins(
