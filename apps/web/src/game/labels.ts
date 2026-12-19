@@ -52,6 +52,8 @@ export function subjectLabel(
       return text.creature(t.game.creatures[subject.creature], number);
     case 'dolphin':
       return text.dolphin(number);
+    case 'squid':
+      return text.squid(number);
     case 'cell':
       return '';
   }

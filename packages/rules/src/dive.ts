@@ -24,6 +24,7 @@ import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
 import { pathProblem, paths } from './path';
 import { createRandom } from './random';
+import { advanceSquid, squidMoveProblem, squidMoves, squidNatureChoice, squidsOf } from './squid';
 import type {
   Action,
   ActionResult,
@@ -67,7 +68,9 @@ export function divePieces(state: GameState, face: DiveFace): DivePiece[] {
       ? state.settings.creatures === 'nature'
         ? [...CREATURES]
         : [...CREATURES, 'dolphin', 'boat']
-      : [face];
+      : face === 'whale'
+        ? ['whale', ...(squidsOf(state).length > 0 ? (['squid'] as const) : [])]
+        : [face];
   return kinds.flatMap((kind): DivePiece[] => {
     if (kind === 'dolphin') return dolphinsOf(state).map(({ id }) => ({ kind, id }));
     if (kind === 'boat') {
@@ -75,9 +78,13 @@ export function divePieces(state: GameState, face: DiveFace): DivePiece[] {
         .filter((b) => crewOf(state, b.id).length === 0)
         .map(({ id }) => ({ kind, id }));
     }
-    return state[`${kind}s`].map(({ id }) => ({ kind, id }));
+    return piecesOf(state, kind).map(({ id }) => ({ kind, id }));
   });
 }
+
+/** 生物或烏賊的棋子清單 */
+const piecesOf = (state: GameState, kind: Creature | 'squid') =>
+  kind === 'squid' ? squidsOf(state) : state[`${kind}s`];
 
 export function rollDive(state: GameState, phase: TurnPhase): ActionResult {
   const { player, movesLeft, spent } = phase;
@@ -104,7 +111,7 @@ const positionOf = (state: GameState, { kind, id }: DivePiece): CellKey | undefi
     ? dolphinsOf(state).find((d) => d.id === id)?.cell
     : kind === 'boat'
       ? state.boats.find((b) => b.id === id)?.cell
-      : state[`${kind}s`].find((p) => p.id === id)?.cell;
+      : piecesOf(state, kind).find((p) => p.id === id)?.cell;
 
 const isSea = (state: GameState) => (cell: CellKey) => seaProblem(state, cell) === null;
 
@@ -142,6 +149,14 @@ export function diveActions(state: GameState, phase: DivePhase): Action[] {
   const dolphinsHere = new Set<number>();
   for (const piece of divePieces(state, face)) {
     if (piece.kind === 'dolphin') dolphinsHere.add(piece.id);
+    if (piece.kind === 'squid') {
+      for (const move of squidMoves(state, reachOf(reach))) {
+        if (move.creature === piece.id) {
+          moves.push({ type: 'diveMove', player, piece, path: move.path });
+        }
+      }
+      continue;
+    }
     if (piece.kind === 'serpent' || piece.kind === 'shark' || piece.kind === 'whale') {
       for (const move of creatureMoves(state, piece.kind, reachOf(reach))) {
         if (move.creature === piece.id) {
@@ -181,6 +196,11 @@ function moveProblem(state: GameState, phase: DivePhase, action: DiveMove): Reje
   }
   const from = positionOf(state, piece)!;
   const reach = reachOf(phase.reach);
+  if (piece.kind === 'squid') {
+    return protect === undefined
+      ? squidMoveProblem(state, piece.id, path, reach)
+      : 'bad-protection';
+  }
   const creature = piece.kind === 'serpent' || piece.kind === 'shark' || piece.kind === 'whale';
   if (!Array.isArray(path) || path.length < 1) return 'bad-path';
   const end = path.at(-1)!;
@@ -255,6 +275,10 @@ export function diveMove(state: GameState, phase: DivePhase, action: DiveMove): 
     }
     return endTurn(effects, phase.player);
   }
+  if (piece.kind === 'squid') {
+    const plunge = phase.reach === 'dive' && path.length > 0;
+    return advanceSquid(effects, phase, piece.id, path, 'nextTurn', { plunge });
+  }
   return advance(effects, phase, piece.kind, piece.id, path, phase.reach === 'dive');
 }
 
@@ -285,10 +309,22 @@ export function skipDive(state: GameState, phase: DivePhase): ActionResult {
 export function diveRandom(state: GameState, phase: DivePhase): ActionResult {
   if (!natureDecides(state, phase.face)) return { ok: false, reason: 'wrong-creature-mode' };
   const random = createRandom.resume(state.rng);
-  const kinds = [...new Set(divePieces(state, phase.face).map((p) => p.kind as Creature))];
+  const kinds = [
+    ...new Set(divePieces(state, phase.face).map((p) => p.kind as Creature | 'squid')),
+  ];
   const kind = kinds[random.int(kinds.length)]!;
-  const choice = natureChoice(state, kind, random, reachOf(phase.reach));
   const effects = createEffects(state, phase.spent);
+  if (kind === 'squid') {
+    const choice = squidNatureChoice(state, random, reachOf(phase.reach));
+    effects.patch({ rng: random.state() });
+    if (choice) {
+      const plunge = phase.reach === 'dive' && choice.path.length > 0;
+      return advanceSquid(effects, phase, choice.creature, choice.path, 'nextTurn', { plunge });
+    }
+    effects.events.push({ type: 'creatureSkipped', cause: 'die', player: phase.player });
+    return endTurn(effects, phase.player);
+  }
+  const choice = natureChoice(state, kind, random, reachOf(phase.reach));
   effects.patch({ rng: random.state() });
   if (choice) {
     return advance(effects, phase, kind, choice.creature, choice.path, phase.reach === 'dive');

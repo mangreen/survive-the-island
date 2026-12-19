@@ -29,6 +29,9 @@ export interface GameSettings {
   readonly rules?: RulesSetting;
 }
 
+/** 防禦、烏賊吃人處理完之後接哪裡：拆地形放出的生物接著擲骰、生物移動換下一位、打手牌接著移動 */
+export type Resume = 'roll' | 'nextTurn' | 'move';
+
 export type TurnPhase = {
   readonly kind: 'turn';
   readonly player: PlayerId;
@@ -48,8 +51,22 @@ export type TurnPhase = {
       readonly creature: number;
       readonly cell: CellKey;
       readonly ask: readonly PlayerId[];
-      /** 防禦處理完接哪裡：拆地形放出的鯊魚接著擲骰，生物移動則換下一位 */
-      readonly resume: 'roll' | 'nextTurn';
+      readonly resume: Resume;
+      /** 攻擊的是巨型烏賊（die 是 whale：用的是鯨魚防禦板塊，creature 是烏賊的編號） */
+      readonly squid?: true;
+      /** 烏賊剛放上場（不是移動）：不會吃鯨魚 */
+      readonly placed?: true;
+    }
+  /** 巨型烏賊（擴充）：翻出鯨魚板塊，翻板的人選一格放烏賊（相鄰陸地、沒有人物也沒有船的海格） */
+  | { readonly step: 'squidPlace' }
+  /** 巨型烏賊：烏賊在 cell 攻擊，可吃的人物不只一個，由移動烏賊（或翻板）的人挑一個（S5） */
+  | {
+      readonly step: 'squidEat';
+      readonly squid: number;
+      readonly cell: CellKey;
+      readonly candidates: readonly number[];
+      readonly resume: Resume;
+      readonly placed?: true;
     }
   /** SINK-7：翻出的船坐不下，等翻板的人選誰上船 */
   | { readonly step: 'board'; readonly boat: number }
@@ -156,6 +173,10 @@ export interface GameState {
   readonly serpents: readonly Piece[];
   readonly sharks: readonly Piece[];
   readonly whales: readonly Piece[];
+  /** 巨型烏賊（擴充）：場上的烏賊；沒開烏賊的局沒有這個欄位 */
+  readonly squids?: readonly Piece[];
+  /** 烏賊已經放上場的隻數（離場的不回來，標記一共 5 個） */
+  readonly squidsPlaced?: number;
   /** 下一個新棋子的編號；離場的編號不重複使用 */
   readonly nextIds: Readonly<Record<'boat' | 'shark' | 'whale', number>>;
   readonly hands: readonly (readonly HandKind[])[];
@@ -231,6 +252,8 @@ export type Action =
       readonly tile: DiveKind;
       readonly creature: number;
       readonly cell: CellKey;
+      /** 鯨魚潛行板塊改動巨型烏賊（creature 是烏賊的編號） */
+      readonly squid?: true;
     }
   | { readonly type: 'endMove'; readonly player: PlayerId }
   | { readonly type: 'rollDie'; readonly player: PlayerId }
@@ -238,7 +261,10 @@ export type Action =
       readonly type: 'moveCreature';
       readonly player: PlayerId;
       readonly creature: number;
+      /** 巨型烏賊可以原地不動（路徑是空的），仍然算移動、要結算攻擊 */
       readonly path: readonly CellKey[];
+      /** 擲到鯨魚面時改動巨型烏賊（creature 是烏賊的編號） */
+      readonly squid?: true;
     }
   | { readonly type: 'skipCreature'; readonly player: PlayerId }
   /** 生物自然模式：由引擎移動（ROOM-4） */
@@ -274,6 +300,10 @@ export type Action =
       readonly player: PlayerId;
       readonly explorers: readonly number[];
     }
+  /** 巨型烏賊：翻板的人選放烏賊的海格 */
+  | { readonly type: 'placeSquid'; readonly player: PlayerId; readonly cell: CellKey }
+  /** 巨型烏賊：挑被吃掉的人物（陸地或同格船上擇一） */
+  | { readonly type: 'squidEat'; readonly player: PlayerId; readonly explorer: number }
   /** 挑戰 #5：選哪艘空船漂到剛沉的那格 */
   | { readonly type: 'driftBoat'; readonly player: PlayerId; readonly boat: number }
   | {
@@ -316,7 +346,9 @@ export type RejectReason =
   | 'bad-drift-boat'
   | 'bad-dive-piece'
   | 'no-dolphin'
-  | 'bad-protection';
+  | 'bad-protection'
+  | 'bad-squid-cell'
+  | 'bad-squid-victim';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -326,7 +358,8 @@ export type DiveFace = Creature | 'dolphin' | 'boat' | 'starfish';
 export type DiveReach = 1 | 2 | 3 | 'dive';
 /** 潛水骰能移動的棋子；船只能是沒載人的 */
 export interface DivePiece {
-  readonly kind: Exclude<DiveFace, 'starfish'>;
+  /** 巨型烏賊只有擲到鯨魚面才能動，海星面不含烏賊（S8） */
+  readonly kind: Exclude<DiveFace, 'starfish'> | 'squid';
   readonly id: number;
 }
 
@@ -339,6 +372,7 @@ export type Cause =
   | 'serpent'
   | 'shark'
   | 'whale'
+  | 'squid'
   | 'sink'
   | 'whirlpool'
   | 'volcano'
@@ -395,7 +429,7 @@ export type GameEvent =
     }
   | {
       readonly type: 'explorerLost';
-      readonly cause: Extract<Cause, 'serpent' | 'shark' | 'whirlpool'>;
+      readonly cause: Extract<Cause, 'serpent' | 'shark' | 'squid' | 'whirlpool'>;
       readonly explorerId: number;
       readonly cell: CellKey;
     }
@@ -465,8 +499,32 @@ export type GameEvent =
     }
   | {
       readonly type: 'creatureRemoved';
-      readonly cause: Extract<Cause, 'whirlpool' | 'defense'>;
+      /** squid：被巨型烏賊吃掉的鯨魚 */
+      readonly cause: Extract<Cause, 'whirlpool' | 'defense' | 'squid'>;
       readonly creature: Creature;
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  /** 巨型烏賊放上場（翻出鯨魚板塊） */
+  | {
+      readonly type: 'squidPlaced';
+      readonly cause: 'sink';
+      readonly id: number;
+      readonly cell: CellKey;
+    }
+  /** cause：move 在回合中被移動（擲骰）、tile 鯨魚潛行板塊；plunge 同 creatureMoved */
+  | {
+      readonly type: 'squidMoved';
+      readonly cause: Extract<Cause, 'tile' | 'die'>;
+      readonly id: number;
+      readonly from: CellKey;
+      readonly to: CellKey;
+      readonly plunge?: true;
+    }
+  /** 烏賊離場：漩渦、鯨魚防禦板塊、被鯨魚撞走 */
+  | {
+      readonly type: 'squidRemoved';
+      readonly cause: Extract<Cause, 'whirlpool' | 'defense' | 'whale'>;
       readonly id: number;
       readonly cell: CellKey;
     }

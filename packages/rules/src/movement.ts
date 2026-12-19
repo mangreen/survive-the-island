@@ -96,6 +96,8 @@ function boatProblem(state: GameState, { player, boat, cell }: MoveBoat): Reject
   const problem = seaProblem(state, cell);
   if (problem) return problem;
   if (!adjacent(mover.cell, cell)) return 'not-adjacent';
+  // 載人的船不能開進有巨型烏賊的格子（擴充規則書）；空船可以
+  if (isAt(state.squids ?? [], cell) && crewOf(state, boat).length > 0) return 'space-blocked';
   return isAt(state.boats, cell) ? 'space-blocked' : null;
 }
 

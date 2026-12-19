@@ -157,6 +157,12 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       return 0.01;
     case 'defend':
       return 10;
+    case 'placeSquid':
+      return squidValue(view, read, action.cell);
+    case 'squidEat': {
+      const victim = view.explorers.find((e) => e.id === action.explorer)!;
+      return mine(victim) ? -20 : 10;
+    }
     case 'playDolphin': {
       const explorer = view.explorers.find((e) => e.id === action.explorer)!;
       return swimTo(action.path.at(-1)!) - read.worth(explorer.at);
@@ -164,11 +170,16 @@ function score(view: PlayerView, read: Reader, action: Action): number {
     case 'playBoatMove':
       return sailTo(action.boat, action.path.at(-1)!);
     case 'playDive': {
+      if (action.squid) return squidValue(view, read, action.cell) - 0.5;
       const kind = DIVE_CREATURE[action.tile];
       const from = read.creatures[kind].find((p) => p.id === action.creature)!.cell;
       return threatShift(view, read, kind, from, action.cell) - 0.5;
     }
     case 'moveCreature': {
+      if (action.squid) {
+        const at = (view.squids ?? []).find((p) => p.id === action.creature)!.cell;
+        return squidValue(view, read, action.path.at(-1) ?? at);
+      }
       const kind = (view.phase as { die: Creature }).die;
       const from = read.creatures[kind].find((p) => p.id === action.creature)!.cell;
       const to = action.path.at(-1)!;
@@ -188,6 +199,10 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       );
     case 'diveMove': {
       const { piece } = action;
+      if (piece.kind === 'squid') {
+        const at = (view.squids ?? []).find((p) => p.id === piece.id)!.cell;
+        return squidValue(view, read, action.path.at(-1) ?? at) - 0.3;
+      }
       const to = action.path.at(-1)!;
       if (piece.kind === 'boat') return 0.05;
       if (piece.kind === 'dolphin') {
@@ -231,6 +246,19 @@ function score(view: PlayerView, read: Reader, action: Action): number {
     case 'creatureRandom':
       return 0;
   }
+}
+
+/** 烏賊停在這格能吃的人：相鄰陸地或同格船上的；吃的人自己挑，所以取最好的一個（沒人可吃是 0） */
+function squidValue(view: PlayerView, read: Reader, cell: CellKey): number {
+  const around = neighbors(cell);
+  const values = view.explorers
+    .filter((e) =>
+      e.at.kind === 'tile'
+        ? around.includes(e.at.cell)
+        : e.at.kind === 'boat' && read.cellOf(e.at) === cell,
+    )
+    .map((e) => (e.owner === view.you ? -20 : 10));
+  return values.length > 0 ? Math.max(...values) : 0;
 }
 
 /** 生物停在這格會害到誰：對手算好處，自己人算加倍的壞處 */

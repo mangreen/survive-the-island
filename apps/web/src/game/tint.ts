@@ -30,6 +30,9 @@ export function subjectTint(view: PlayerView, subject: Subject): string | null {
       return TINTS[subject.creature];
     case 'dolphin':
       return TINTS.dolphin;
+    case 'squid':
+      // 暫用鯨魚色；M8-7 紙雕樣張定案後再給烏賊自己的顏色
+      return TINTS.whale;
     case 'cell':
       return null;
   }
