@@ -23,6 +23,7 @@ export type Subject = { readonly key: string; readonly cell: CellKey | null } & 
   | { readonly kind: 'boat'; readonly id: number }
   | { readonly kind: 'creature'; readonly creature: Creature; readonly id: number }
   | { readonly kind: 'dolphin'; readonly id: number }
+  | { readonly kind: 'squid'; readonly id: number }
   /** 不用選棋子、直接點格子的步驟（放船、沉地形） */
   | { readonly kind: 'cell' }
 );
@@ -90,6 +91,12 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     id,
     cell: view[`${creature}s`].find((p) => p.id === id)!.cell,
   });
+  const squidSubject = (id: number): Subject => ({
+    key: `squid:${id}`,
+    kind: 'squid',
+    id,
+    cell: (view.squids ?? []).find((p) => p.id === id)!.cell,
+  });
   const dolphinSubject = (id: number): Subject => ({
     key: `dolphin:${id}`,
     kind: 'dolphin',
@@ -130,6 +137,10 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
       return make(boatSubject(action.boat), (view.phase as { cell: CellKey }).cell);
     case 'moveCreature': {
       const die = (view.phase as { die: Creature }).die;
+      if (action.squid) {
+        const subject = squidSubject(action.creature);
+        return make(subject, action.path.at(-1) ?? subject.cell!);
+      }
       return make(creatureSubject(die, action.creature), action.path.at(-1)!);
     }
     case 'diveMove': {
@@ -139,8 +150,10 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
           ? boatSubject(piece.id)
           : piece.kind === 'dolphin'
             ? dolphinSubject(piece.id)
-            : creatureSubject(piece.kind, piece.id);
-      return make(subject, action.path.at(-1)!);
+            : piece.kind === 'squid'
+              ? squidSubject(piece.id)
+              : creatureSubject(piece.kind, piece.id);
+      return make(subject, action.path.at(-1) ?? subject.cell!);
     }
     case 'playDolphin':
       return make(explorerSubject(action.explorer), action.path.at(-1)!, 'dolphin');

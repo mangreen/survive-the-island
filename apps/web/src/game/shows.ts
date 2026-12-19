@@ -227,7 +227,7 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
     } else if (e.type === 'explorerFellIn' && e.cause !== 'sink') {
       fallen.push(`explorer:${e.explorerId}`);
       [creature, cell] = [e.cause, e.cell];
-    } else if (e.type === 'explorerLost' && e.cause !== 'whirlpool') {
+    } else if (e.type === 'explorerLost' && e.cause !== 'whirlpool' && e.cause !== 'squid') {
       eaten.push(`explorer:${e.explorerId}`);
       [creature, cell] = [e.cause, e.cell];
     }
