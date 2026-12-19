@@ -322,6 +322,34 @@ for (const name of ['dive-dolphin', 'dive-creature']) {
   };
 }
 
+/** 潛水骰把海豚移到別格：選海豚、選目的地、確認，連拍躍出水面的幾個畫面（接管頁面時鐘，一格一格推進） */
+SCENARIOS['dive-leap'] = {
+  position: 'dive-dolphin',
+  async run({ page, press, shot, note }) {
+    const pieces = page.locator('.actions .piece-list button');
+    await pieces.first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(600);
+    const count = await pieces.count();
+    for (let i = 0; i < count; i++) {
+      const label = await pieces.nth(i).innerText();
+      if (!label.includes('海豚')) continue;
+      await press(pieces.nth(i));
+      await press(target(page, '下'));
+      note(`確認按鈕：${(await page.locator('.popup .primary').allInnerTexts()).join('／')}`);
+      // 截圖本身要幾百毫秒，演出早就演完了；所以先把頁面的時鐘接管，自己一格一格推進
+      await page.clock.install();
+      await page.clock.runFor(50);
+      await page.evaluate(() => document.querySelector('.popup .primary')?.click());
+      for (let n = 1; n <= 4; n++) {
+        await page.clock.runFor(150);
+        await shot(`leap-${n}`);
+      }
+      return;
+    }
+    note('這個局面沒有可選的海豚');
+  },
+};
+
 /** 受保護的泳者帶著海豚一起游：選人、選目的地、挑「帶海豚」，演出和海豚移動卡一樣跳過去 */
 SCENARIOS['dive-carry'] = {
   position: 'dive-carry',

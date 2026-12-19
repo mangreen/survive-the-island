@@ -15,6 +15,8 @@ const trip = (over: Partial<Trip>): Trip => ({
 
 const SHOWS: readonly Show[] = [
   { kind: 'die', player: 0, die: 'shark', wasted: false },
+  { kind: 'dive', player: 0, face: 'dolphin', reach: 2, wasted: false },
+  { kind: 'travel', trips: [trip({ key: 'dolphin:3', role: 'dolphin' })] },
   { kind: 'dolphin', explorer: 1, color: 0, player: 0, path: ['0,0', '1,0', '2,0'] },
   { kind: 'whirlpool', player: 0, cell: '0,0', swallowed: [] },
   { kind: 'volcano', player: 0, cell: '0,0', caught: [] },
@@ -72,9 +74,14 @@ describe('演出對應的音效', () => {
   );
 
   it('游上安全島（獲救）會響起歡呼的和弦', () => {
-    const cues = cuesFor(SHOWS[9]!, false).map((c) => c.cue);
+    const cues = cuesFor(SHOWS[11]!, false).map((c) => c.cue);
     expect(cues).toContain('chime');
     expect(cues.filter((c) => c === 'swim' || c === 'step').length).toBeGreaterThan(0);
+  });
+
+  it('潛水骰帶水聲；海豚被移動時出水、叫、入水', () => {
+    expect(cuesFor(SHOWS[1]!, false).map((c) => c.cue)).toEqual(['rattle', 'thud', 'splash']);
+    expect(cuesFor(SHOWS[2]!, false).map((c) => c.cue)).toEqual(['splash', 'dolphin', 'splash']);
   });
 
   it('很長的路只響前幾下，不吵', () => {

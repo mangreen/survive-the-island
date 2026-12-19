@@ -23,6 +23,7 @@ export type CueName =
   | 'hiss'
   | 'ping'
   | 'chime'
+  | 'guard'
   | 'fanfare'
   | 'lose';
 
@@ -124,6 +125,12 @@ export const RECIPES: Readonly<Record<CueName, readonly Voice[]>> = {
     tone('triangle', 659, 659, 150, 420, 0.3),
     tone('triangle', 784, 784, 300, 520, 0.3),
     tone('triangle', 1046, 1046, 460, 900, 0.28),
+  ],
+  // 海豚保護：柔和的兩個上行音加一點閃亮，像一層看不見的泡泡罩上來
+  guard: [
+    tone('triangle', 784, 784, 0, 320, 0.22),
+    tone('triangle', 1175, 1175, 130, 460, 0.22),
+    tone('sine', 2349, 2637, 130, 300, 0.07),
   ],
   // 獲勝：往上的琶音，最後疊成一個和弦
   fanfare: [

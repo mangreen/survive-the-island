@@ -19,7 +19,7 @@ export type Footing = 'land' | 'sea' | 'boat' | 'safe';
 export interface Trip {
   /** explorer:3、boat:1、creature:shark:0 */
   readonly key: string;
-  readonly role: 'explorer' | 'boat' | 'creature';
+  readonly role: 'explorer' | 'boat' | 'creature' | 'dolphin';
   readonly creature?: Creature;
   /** 打出潛行板塊：潛下去再浮上來。沒有的話是平常在海面游 */
   readonly dive?: boolean;
@@ -293,6 +293,14 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
           boat: e.boatId,
         });
       }
+    } else if (e.type === 'dolphinMoved' && e.cause === 'die') {
+      // 潛水骰把海豚移到別格：躍出水面、劃一道弧、落水（沒有人跟著）
+      drafts.set(`dolphin:${e.id}`, {
+        role: 'dolphin',
+        cells: [e.from, e.to],
+        from: 'sea',
+        to: 'sea',
+      });
     } else if (e.type === 'creatureMoved') {
       const key = `creature:${e.creature}:${e.id}`;
       const draft = drafts.get(key);
@@ -411,6 +419,8 @@ export const SHOW_TIMES = {
     creature: { lead: 550, leg: 380, tail: 650 },
     cruise: { lead: 0, leg: 520, tail: 240 },
     boat: { lead: 0, leg: 560, tail: 200 },
+    /** 海豚被潛水骰移動：一躍到位，tail 是落水後穩住 */
+    leap: { lead: 0, leg: 800, tail: 300 },
     hop: { lead: 0, leg: 420, tail: 220 },
     swim: { lead: 0, leg: 520, tail: 220 },
     /** 游上安全島：最後一段爬上岸，tail 是坐定後的歡呼 */
@@ -502,7 +512,7 @@ export interface TripTimes {
 
 /** 這一段旅程各階段多長；人在水裡游得慢一點 */
 export function tripTimes(trip: Trip, fast: boolean): TripTimes {
-  const { creature, cruise, boat, hop, swim, safe } = SHOW_TIMES.travel;
+  const { creature, cruise, boat, leap, hop, swim, safe } = SHOW_TIMES.travel;
   const base =
     trip.role === 'creature'
       ? trip.dive
@@ -510,11 +520,13 @@ export function tripTimes(trip: Trip, fast: boolean): TripTimes {
         : cruise
       : trip.role === 'boat'
         ? boat
-        : trip.to === 'safe'
-          ? safe
-          : trip.from === 'sea' && trip.to === 'sea'
-            ? swim
-            : hop;
+        : trip.role === 'dolphin'
+          ? leap
+          : trip.to === 'safe'
+            ? safe
+            : trip.from === 'sea' && trip.to === 'sea'
+              ? swim
+              : hop;
   const pace = trip.dive
     ? 1
     : trip.creature === 'serpent'

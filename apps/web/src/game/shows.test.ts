@@ -12,6 +12,7 @@ import {
   boatTimes,
   placeTimes,
   surfaceTimes,
+  tripMillis,
   tripTimes,
 } from './shows';
 
@@ -71,6 +72,21 @@ describe('showFor', () => {
     const next: GameEvent = { type: 'turnStarted', cause: 'turn', player: 2 };
     expect(showFor([dive, next], view)).toMatchObject({ kind: 'dive', wasted: true });
     expect(holdMillis(showFor([dive], view), false)).toBe(dieTimes(false).roll);
+  });
+
+  it('潛水骰把海豚移到別格：演出成一躍而過（沒有人跟著），時間比一般一格長', () => {
+    const moved: GameEvent = { type: 'dolphinMoved', cause: 'die', id: 4, from: '2,0', to: '5,1' };
+    const show = showFor([moved], view);
+    expect(show).toEqual({
+      kind: 'travel',
+      trips: [{ key: 'dolphin:4', role: 'dolphin', via: [], from: 'sea', to: 'sea', riders: [] }],
+    });
+    if (show?.kind !== 'travel') throw new Error('應該是旅程演出');
+    const trip = show.trips[0]!;
+    expect(tripMillis(trip, true)).toBeLessThan(tripMillis(trip, false));
+    expect(tripTimes(trip, false).leg).toBeGreaterThan(
+      tripTimes({ ...trip, role: 'boat' }, false).leg,
+    );
   });
 
   it('擲骰會演出骰面；場上沒有那種生物時另外標記', () => {

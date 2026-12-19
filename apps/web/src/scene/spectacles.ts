@@ -12,6 +12,7 @@ import {
   whirlpoolRings,
 } from '../paper/spectacle';
 import { PALETTE } from '../paper/palette';
+import { DOLPHIN_LEAN } from './layout';
 import {
   SERPENT_REST_CURL,
   SERPENT_SIZE,
@@ -64,7 +65,7 @@ export type SeaCreature = 'serpent' | 'shark' | 'whale';
 /** 一個棋子走一趟：人跳、船航行、生物潛行 */
 export interface TravelPlan {
   readonly key: string;
-  readonly role: 'explorer' | 'boat' | 'creature';
+  readonly role: 'explorer' | 'boat' | 'creature' | 'dolphin';
   readonly creature?: SeaCreature;
   /** 打出潛行板塊：潛下去再浮上來；沒有就是平常在海面游 */
   readonly dive?: boolean;
@@ -82,6 +83,19 @@ export const travelMillis = (plans: readonly TravelPlan[]) =>
     0,
     ...plans.map(({ times, via }) => times.lead + times.leg * (via.length + 1) + times.tail),
   );
+
+/** travelPose 用的角色：海豚一躍而過，姿勢按「人一格一跳」算，弧線另外畫 */
+const poseRole = (plan: TravelPlan) =>
+  plan.role === 'creature' && !plan.dive
+    ? 'cruiser'
+    : plan.role === 'explorer' && plan.to === 'safe'
+      ? 'rescue'
+      : plan.role === 'dolphin'
+        ? 'explorer'
+        : plan.role;
+
+/** 海豚躍出的高度：跳得越遠弧越高，但不超過這個上限 */
+const LEAP = { base: 0.35, perUnit: 0.07, max: 0.9, pitch: 0.7 } as const;
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** 讓 t 在 from 到 to 之間從 0 走到 1 */
@@ -183,6 +197,41 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     ghost.mesh.matrix.copy(matrix);
     ghost.mesh.matrixWorldNeedsUpdate = true;
     ghost.mesh.visible = scale > 0;
+  }
+
+  /**
+   * 海豚紙片原本就朝鏡頭斜靠著（DOLPHIN_LEAN）。轉向、抬頭低頭要在斜靠的座標裡做，
+   * 不然轉到別的方向時，斜靠的軸跟著轉，紙片會歪到奇怪的一側。
+   */
+  const lean = new THREE.Matrix4();
+  const unlean = new THREE.Matrix4();
+  function moveDolphin(
+    ghost: ReturnType<typeof stand>[number],
+    to: { x: number; y: number; z: number },
+    turn: number,
+    pitch: number,
+  ) {
+    lean.makeRotationX(DOLPHIN_LEAN);
+    unlean.makeRotationX(-DOLPHIN_LEAN);
+    matrix.makeTranslation(to.x, to.y, to.z);
+    matrix.multiply(lean);
+    matrix.multiply(step.makeRotationY(turn));
+    matrix.multiply(step.makeRotationZ(pitch));
+    matrix.multiply(unlean);
+    matrix.multiply(step.makeTranslation(-ghost.start.x, -ghost.start.y, -ghost.start.z));
+    matrix.multiply(ghost.base);
+    ghost.mesh.matrix.copy(matrix);
+    ghost.mesh.matrixWorldNeedsUpdate = true;
+    ghost.mesh.visible = true;
+  }
+
+  /** 海豚原本朝哪個方向（斜靠座標裡的水平角） */
+  function dolphinYaw(ghost: ReturnType<typeof stand>[number]) {
+    const e = ghost.base.elements;
+    const forward = new THREE.Vector3(e[0]!, e[1]!, e[2]!).applyMatrix4(
+      lean.makeRotationX(-DOLPHIN_LEAN),
+    );
+    return Math.atan2(-forward.z, forward.x);
   }
 
   function sinkTile(ghost: ReturnType<typeof stand>[number], progress: number, elapsed: number) {
@@ -956,12 +1005,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       update(elapsed) {
         for (const run of runs) {
           const { plan, first, last, climb, start, end, route, riders, out, land } = run;
-          const role =
-            plan.role === 'creature' && !plan.dive
-              ? 'cruiser'
-              : plan.role === 'explorer' && plan.to === 'safe'
-                ? 'rescue'
-                : plan.role;
+          const role = poseRole(plan);
           if (!first) continue;
           const { times } = plan;
           const legs = plan.via.length + 1;
@@ -1002,6 +1046,30 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             moveGhost(first, at, spot.heading * swing, pose.tilt, 1);
             pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.lead), 0.9);
             pulse(land, { x: end.x, z: end.z }, span(elapsed, move, move + times.tail), 0.9);
+          } else if (plan.role === 'dolphin') {
+            // 海豚：朝移動方向轉過去，躍出水面劃一道弧（出水抬頭、入水低頭），落水後轉回原本的姿勢
+            const baseYaw = dolphinYaw(first);
+            const swing =
+              easeInOut(span(elapsed, 0, times.leg * 0.3)) *
+              (1 - easeInOut(span(elapsed, move, move + times.tail)));
+            const turn = angleDiff(bowHeading(route, pose.progress), baseYaw) * swing;
+            const length = route.reduce(
+              (sum, p, i) =>
+                i === 0 ? 0 : sum + Math.hypot(p.x - route[i - 1]!.x, p.z - route[i - 1]!.z),
+              0,
+            );
+            const height = Math.min(LEAP.max, LEAP.base + LEAP.perUnit * length);
+            const flying = pose.phase === 'move';
+            const arc = flying ? Math.sin(pose.legPhase * Math.PI) : 0;
+            const pitch = flying ? Math.cos(pose.legPhase * Math.PI) * LEAP.pitch * swing : 0;
+            moveDolphin(first, { x: at.x, y: base + arc * height, z: at.z }, turn, pitch);
+            pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.leg * 0.5), 0.7);
+            pulse(
+              land,
+              { x: end.x, z: end.z },
+              span(elapsed, move - times.leg * 0.2, move + times.tail),
+              0.7,
+            );
           } else if (plan.role === 'boat') {
             // 船頭朝著前進的方向：出發時從原本的角度轉過去，到了再轉回來
             const baseYaw = Math.atan2(first.base.elements[8]!, first.base.elements[0]!);
@@ -1078,12 +1146,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         // 身後拖出一道道水紋
         for (const { plan, first, route, wake } of runs) {
           if (!first) continue;
-          const role =
-            plan.role === 'creature' && !plan.dive
-              ? 'cruiser'
-              : plan.role === 'explorer' && plan.to === 'safe'
-                ? 'rescue'
-                : plan.role;
+          const role = poseRole(plan);
           const legs = plan.via.length + 1;
           const swimming = plan.from === 'sea' && plan.to === 'sea';
           const { times } = plan;
