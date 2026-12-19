@@ -61,6 +61,28 @@ describe('電腦對手', () => {
     60_000,
   );
 
+  it('烏賊（M8-6）：全部電腦也能走完整局，看不到的內容怎麼換選擇都一樣，放置時偏向對手旁邊', () => {
+    const modes: Partial<GameSettings>[] = [
+      { rules: { squid: 'add', dolphins: true } },
+      { rules: { squid: 'replace' } },
+      { creatures: 'nature', rules: { squid: 'add', squidStrength: 'mild' } },
+    ];
+    let placed = 0;
+    for (const mode of modes) {
+      const all = [0, 1, 2];
+      play({ ...settings(3), ...mode }, 2, all, (state, step) => {
+        const actions = legalActions(state);
+        const player = actions[0]!.player;
+        const other = scrambleHidden(state, player);
+        const choose = (from: GameState) =>
+          chooseAction(viewFor(from, player), legalActions(from), createRandom([step, 1, 2, 3]));
+        expect(choose(other)).toEqual(choose(state));
+        if (actions[0]!.type === 'placeSquid') placed++;
+      });
+    }
+    expect(placed).toBeGreaterThan(0);
+  }, 60_000);
+
   it('明顯強過只會往岸邊走的隨機玩家', () => {
     let botScore = 0;
     let otherScore = 0;

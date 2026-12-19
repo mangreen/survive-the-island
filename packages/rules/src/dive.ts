@@ -24,13 +24,7 @@ import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
 import { pathProblem, paths } from './path';
 import { createRandom } from './random';
-import {
-  advanceSquid,
-  squidMoveProblem,
-  squidMoves,
-  squidNatureChoice,
-  squidsOf,
-} from './squid';
+import { advanceSquid, squidMoveProblem, squidMoves, squidNatureChoice, squidsOf } from './squid';
 import type {
   Action,
   ActionResult,
@@ -203,7 +197,9 @@ function moveProblem(state: GameState, phase: DivePhase, action: DiveMove): Reje
   const from = positionOf(state, piece)!;
   const reach = reachOf(phase.reach);
   if (piece.kind === 'squid') {
-    return protect === undefined ? squidMoveProblem(state, piece.id, path, reach) : 'bad-protection';
+    return protect === undefined
+      ? squidMoveProblem(state, piece.id, path, reach)
+      : 'bad-protection';
   }
   const creature = piece.kind === 'serpent' || piece.kind === 'shark' || piece.kind === 'whale';
   if (!Array.isArray(path) || path.length < 1) return 'bad-path';
@@ -313,7 +309,9 @@ export function skipDive(state: GameState, phase: DivePhase): ActionResult {
 export function diveRandom(state: GameState, phase: DivePhase): ActionResult {
   if (!natureDecides(state, phase.face)) return { ok: false, reason: 'wrong-creature-mode' };
   const random = createRandom.resume(state.rng);
-  const kinds = [...new Set(divePieces(state, phase.face).map((p) => p.kind as Creature | 'squid'))];
+  const kinds = [
+    ...new Set(divePieces(state, phase.face).map((p) => p.kind as Creature | 'squid')),
+  ];
   const kind = kinds[random.int(kinds.length)]!;
   const effects = createEffects(state, phase.spent);
   if (kind === 'squid') {

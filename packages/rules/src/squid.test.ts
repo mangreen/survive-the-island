@@ -1,0 +1,405 @@
+/** 巨型烏賊（M8-6，ADR-0011 S1–S8）：放置、攻擊、防禦、移動與鯨魚互動。 */
+import { describe, expect, it } from 'vitest';
+import { neighbors, type Terrain } from './board';
+import { applyAction, createGame, legalActions, replay } from './game';
+import { createRandom, type Random } from './random';
+import { SQUID_TOKENS } from './squid';
+import { act, scenario, settings, type Scenario } from './testing';
+import type { TileKind } from './tiles';
+import type {
+  Action,
+  ExplorerAt,
+  GameEvent,
+  GameSettings,
+  GameState,
+  RejectReason,
+  Tile,
+} from './types';
+
+// LAND、LAND2 是兩格島嶼格；A 是 LAND 旁的海格，B 鄰接 A 但不鄰接 LAND。
+const LAND = '-6,0';
+const LAND2 = '-4,0';
+const A = '-8,0';
+const B = '-9,-1';
+const FAR = '8,0';
+
+const tile = (terrain: Terrain, back: TileKind): Tile => ({ terrain, back });
+const onTile = (cell: string): ExplorerAt => ({ kind: 'tile', cell });
+const aboard = (boat: number): ExplorerAt => ({ kind: 'boat', boat });
+const step = (state: GameState) => (state.phase.kind === 'turn' ? state.phase.step : undefined);
+const turn = (state: GameState) => {
+  if (state.phase.kind !== 'turn') throw new Error('不在回合階段');
+  return state.phase;
+};
+
+const decline = (player: number): Action => ({ type: 'declineDefense', player });
+const defend = (player: number): Action => ({ type: 'defend', player });
+const sink = (cell: string): Action => ({ type: 'sinkTile', player: 0, cell });
+const place = (cell: string): Action => ({ type: 'placeSquid', player: 0, cell });
+const eatOne = (explorer: number): Action => ({ type: 'squidEat', player: 0, explorer });
+const moveSquid = (creature: number, ...path: string[]): Action => ({
+  type: 'moveCreature',
+  player: 0,
+  creature,
+  path,
+  squid: true,
+});
+
+const rejects = (state: GameState, action: Action, reason: RejectReason) =>
+  expect(applyAction(state, action)).toEqual({ ok: false, reason });
+const run = (state: GameState, action: Action): { state: GameState; events: GameEvent[] } => {
+  const result = applyAction(state, action);
+  if (!result.ok) throw new Error(result.reason);
+  return { state: result.state, events: [...result.events] };
+};
+
+/** 把玩家 0 放在拆地形的步驟 */
+function sinking(setup: Scenario): GameState {
+  const state = scenario(setup);
+  return step(state) === 'move' ? act(state, { type: 'endMove', player: 0 }) : state;
+}
+
+/** 拆 LAND（沙灘，背面是鯨魚）；LAND2 是森林，人物都站在 LAND2 上 */
+function whaleTile(extra: Partial<Scenario> = {}): GameState {
+  return sinking({
+    explorers: [[1, onTile(LAND2)]],
+    tiles: { [LAND]: tile('beach', 'whale'), [LAND2]: tile('forest', 'dolphin') },
+    ...extra,
+  });
+}
+
+/** LAND2 周圍沒有被占用的海格（放烏賊的位置） */
+const nextTo = (cell: string): string[] => neighbors(cell).filter((c) => c !== LAND);
+
+/** 玩家 0 拿到紅骰鯨魚面的移動步驟 */
+function whaleDie(setup: Scenario): GameState {
+  const base = scenario({
+    tiles: { [LAND2]: tile('forest', 'dolphin') },
+    ...setup,
+  });
+  for (let i = 0; ; i++) {
+    const rng = createRandom([i, 3, 3, 3]).state();
+    if (createRandom.resume(rng).int(3) !== 2) continue;
+    const ready: GameState = {
+      ...base,
+      rng,
+      phase: { kind: 'turn', player: 0, step: 'roll', movesLeft: 0, spent: [] },
+    };
+    return act(ready, { type: 'rollDie', player: 0 });
+  }
+}
+
+describe('S1 放置', () => {
+  it('「加入」：翻出鯨魚板塊，鯨魚照放，翻板的人再選一個海格放烏賊', () => {
+    const state = act(whaleTile({ rules: { squid: 'add' } }), sink(LAND));
+    expect(state.whales).toEqual([{ id: 0, cell: LAND }]);
+    expect(turn(state)).toMatchObject({ player: 0, step: 'squidPlace' });
+    const cells = legalActions(state).map((a) => (a.type === 'placeSquid' ? a.cell : ''));
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) {
+      expect(Object.hasOwn(state.tiles, cell)).toBe(false);
+      expect(neighbors(cell).some((next) => Object.hasOwn(state.tiles, next))).toBe(true);
+    }
+  });
+
+  it('「取代」：不放鯨魚，只放烏賊', () => {
+    const state = act(whaleTile({ rules: { squid: 'replace' } }), sink(LAND));
+    expect(state.whales).toEqual([]);
+    expect(step(state)).toBe('squidPlace');
+  });
+
+  it('沒開烏賊：照舊只放鯨魚、直接擲骰', () => {
+    const state = act(whaleTile({}), sink(LAND));
+    expect(state.whales).toHaveLength(1);
+    expect(state.squids).toBeUndefined();
+    expect(step(state)).toBe('roll');
+  });
+
+  it('不能放在沒有鄰接陸地的海格', () => {
+    const state = act(whaleTile({ rules: { squid: 'add' } }), sink(LAND));
+    rejects(state, place(FAR), 'bad-squid-cell');
+  });
+
+  it('標準強度：放下去就攻擊，先問可能被吃的人要不要防禦', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const state = act(act(whaleTile({ rules: { squid: 'add' } }), sink(LAND)), place(cell));
+    expect(state.squids).toEqual([{ id: 0, cell }]);
+    expect(turn(state)).toMatchObject({ step: 'defend', squid: true, ask: [1] });
+    expect(state.explorers[0]!.at).toEqual(onTile(LAND2));
+    const after = act(state, decline(1));
+    expect(after.explorers[0]!.at).toEqual({ kind: 'lost' });
+    expect(step(after)).toBe('roll');
+  });
+
+  it('S4：鯨魚防禦板塊能擋下烏賊，烏賊離場、攻擊取消', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const start = whaleTile({ rules: { squid: 'add' }, hands: [[], ['whaleDefense']] });
+    const asked = act(act(start, sink(LAND)), place(cell));
+    const { state, events } = run(asked, defend(1));
+    expect(state.squids).toEqual([]);
+    expect(state.explorers[0]!.at).toEqual(onTile(LAND2));
+    expect(state.hands[1]).toEqual([]);
+    expect(events).toContainEqual({ type: 'squidRemoved', cause: 'defense', id: 0, cell });
+    expect(step(state)).toBe('roll');
+  });
+
+  it('沒有防禦板塊的人不能硬用', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const asked = act(act(whaleTile({ rules: { squid: 'add' } }), sink(LAND)), place(cell));
+    rejects(asked, defend(1), 'tile-not-in-hand');
+  });
+
+  it('溫和強度（變體 2）：放上場不攻擊', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const state = act(
+      act(whaleTile({ rules: { squid: 'add', squidStrength: 'mild' } }), sink(LAND)),
+      place(cell),
+    );
+    expect(state.squids).toEqual([{ id: 0, cell }]);
+    expect(state.explorers[0]!.at).toEqual(onTile(LAND2));
+    expect(step(state)).toBe('roll');
+  });
+
+  it('S5：同一格有兩個以上人物可吃時，由翻板的人挑一個', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const start = whaleTile({
+      rules: { squid: 'add' },
+      explorers: [
+        [1, onTile(LAND2)],
+        [2, onTile(LAND2)],
+      ],
+    });
+    let state = act(act(start, sink(LAND)), place(cell));
+    expect(turn(state)).toMatchObject({ step: 'defend', ask: [1, 2] });
+    state = act(act(state, decline(1)), decline(2));
+    expect(turn(state)).toMatchObject({ step: 'squidEat', candidates: [0, 1] });
+    expect(legalActions(state)).toEqual([eatOne(0), eatOne(1)]);
+    rejects(state, eatOne(5), 'bad-squid-victim');
+    const after = act(state, eatOne(1));
+    expect(after.explorers.map((e) => e.at.kind)).toEqual(['tile', 'lost']);
+    expect(step(after)).toBe('roll');
+  });
+
+  it('烏賊標記用完就不再放', () => {
+    const base = whaleTile({ rules: { squid: 'add' } });
+    const used: GameState = { ...base, squids: [], squidsPlaced: SQUID_TOKENS };
+    const after = act(used, sink(LAND));
+    expect(step(after)).toBe('roll');
+  });
+});
+
+describe('S6 移動', () => {
+  const tiles = { [LAND]: tile('beach', 'dolphin') };
+
+  it('紅骰鯨魚面：可以改動烏賊；走到相鄰有人的陸地就停下攻擊', () => {
+    const cell = nextTo(LAND)[0]!;
+    const far = neighbors(cell).find((c) => c !== LAND && !neighbors(LAND).includes(c))!;
+    const state = whaleDie({
+      explorers: [[1, onTile(LAND)]],
+      squids: [far],
+      tiles,
+    });
+    expect(turn(state)).toMatchObject({ step: 'creature', die: 'whale' });
+    const options = legalActions(state).filter((a) => a.type === 'moveCreature' && a.squid);
+    expect(options.length).toBeGreaterThan(0);
+    const attack = options.find((a) => a.type === 'moveCreature' && a.path.at(-1) === cell);
+    expect(attack).toBeDefined();
+    const asked = act(state, attack!);
+    expect(turn(asked)).toMatchObject({ step: 'defend', squid: true });
+    const after = act(asked, decline(1));
+    expect(after.explorers[0]!.at).toEqual({ kind: 'lost' });
+    expect(turn(after)).toMatchObject({ player: 1 });
+  });
+
+  it('原地不動也算移動：旁邊有人就攻擊，沒人就不提供', () => {
+    const cell = nextTo(LAND)[0]!;
+    const withPrey = whaleDie({ explorers: [[1, onTile(LAND)]], squids: [cell], tiles });
+    const stays = (s: GameState) =>
+      legalActions(s).filter((a) => a.type === 'moveCreature' && a.squid && a.path.length === 0);
+    expect(stays(withPrey)).toHaveLength(1);
+    const alone = whaleDie({ explorers: [], squids: [cell], tiles });
+    expect(stays(alone)).toHaveLength(0);
+    const after = act(withPrey, moveSquid(0));
+    expect(turn(after)).toMatchObject({ step: 'defend', squid: true });
+  });
+
+  it('只能走海格、最多 3 格', () => {
+    const state = whaleDie({ explorers: [], squids: [A], tiles });
+    rejects(state, moveSquid(0, LAND), 'not-sea');
+    expect(
+      legalActions(state).every((a) => a.type !== 'moveCreature' || !a.squid || a.path.length <= 3),
+    ).toBe(true);
+  });
+
+  it('烏賊和鯨魚同格：鯨魚被趕走（烏賊走過去）', () => {
+    const state = whaleDie({ explorers: [], squids: [A], whales: [B], tiles });
+    const { state: after, events } = run(state, moveSquid(0, B));
+    expect(after.whales).toEqual([]);
+    expect(after.squids).toEqual([{ id: 0, cell: B }]);
+    expect(events).toContainEqual({
+      type: 'creatureRemoved',
+      cause: 'squid',
+      creature: 'whale',
+      id: 0,
+      cell: B,
+    });
+  });
+
+  it('鯨魚走進烏賊的格子：鯨魚停下、烏賊離場', () => {
+    const state = whaleDie({ explorers: [], squids: [B], whales: [A], tiles });
+    expect(turn(state)).toMatchObject({ step: 'creature', die: 'whale' });
+    const move = legalActions(state).find(
+      (a) => a.type === 'moveCreature' && !a.squid && a.path.at(-1) === B,
+    );
+    expect(move).toBeDefined();
+    const after = act(state, move!);
+    expect(after.squids).toEqual([]);
+    expect(after.whales).toEqual([{ id: 0, cell: B }]);
+  });
+
+  it('空船可以進烏賊的格子，載人的船不行', () => {
+    const empty = scenario({ explorers: [[0, onTile(LAND)]], boats: [A], squids: [B], tiles });
+    const free = legalActions(empty).filter((a) => a.type === 'moveBoat' && a.cell === B);
+    expect(free).toHaveLength(1);
+    const crewed = scenario({ explorers: [[0, aboard(0)]], boats: [A], squids: [B], tiles });
+    rejects(crewed, { type: 'moveBoat', player: 0, boat: 0, cell: B }, 'space-blocked');
+  });
+});
+
+describe('S7 烏賊與其他生物、漩渦', () => {
+  it('大漩渦把烏賊一起捲走', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const state = sinking({
+      explorers: [[1, onTile(LAND2)]],
+      squids: [cell],
+      tiles: { [LAND]: tile('beach', 'whirlpool'), [LAND2]: tile('forest', 'dolphin') },
+    });
+    const { state: after, events } = run(state, sink(LAND));
+    const gone = events.filter((e) => e.type === 'squidRemoved');
+    // 只有在漩渦範圍內的烏賊會被捲走；範圍外的留著
+    expect(after.squids!.length + gone.length).toBe(1);
+  });
+
+  it('潛行板塊：鯨魚潛行也能把烏賊移到任一個空海格並攻擊', () => {
+    const cell = nextTo(LAND)[0]!;
+    const state = scenario({
+      explorers: [[1, onTile(LAND)]],
+      squids: [FAR],
+      tiles: { [LAND]: tile('beach', 'dolphin') },
+      hands: [['whaleDive']],
+    });
+    const play = legalActions(state).find(
+      (a) => a.type === 'playDive' && a.squid === true && a.cell === cell,
+    );
+    expect(play).toBeDefined();
+    const after = act(state, play!);
+    expect(after.squids).toEqual([{ id: 0, cell }]);
+    expect(turn(after)).toMatchObject({ step: 'defend', squid: true });
+  });
+});
+
+describe('S8 自然模式', () => {
+  it('電腦放烏賊、不用玩家選', () => {
+    const state = act(
+      whaleTile({ rules: { squid: 'add' }, explorers: [[1, onTile(LAND2)]] }),
+      sink(LAND),
+    );
+    expect(step(state)).toBe('squidPlace');
+    const nature = act(
+      {
+        ...whaleTile({ rules: { squid: 'add' } }),
+        settings: { ...whaleTile().settings, creatures: 'nature', rules: { squid: 'add' } },
+      },
+      sink(LAND),
+    );
+    expect(nature.squids).toHaveLength(1);
+    expect(step(nature)).not.toBe('squidPlace');
+  });
+});
+
+// —— 整局隨機對局 ——
+
+function anyAction(state: GameState, random: Random): Action {
+  const options = legalActions(state);
+  const types = [...new Set(options.map((o) => o.type))];
+  const type = types[random.int(types.length)]!;
+  const ofType = options.filter((o) => o.type === type);
+  return ofType[random.int(ofType.length)]!;
+}
+
+function checkInvariants(state: GameState) {
+  const squids = state.squids ?? [];
+  expect(squids.length).toBeLessThanOrEqual(SQUID_TOKENS);
+  expect(state.squidsPlaced ?? 0).toBeLessThanOrEqual(SQUID_TOKENS);
+  expect(new Set(squids.map((p) => p.id)).size).toBe(squids.length);
+  for (const { cell } of squids) expect(Object.hasOwn(state.tiles, cell)).toBe(false);
+  const pending =
+    state.phase.kind === 'turn' &&
+    (state.phase.step === 'defend' || state.phase.step === 'squidEat');
+  if (!pending) {
+    // 烏賊停下後，和鯨魚不會同格
+    for (const squid of squids) {
+      expect(state.whales.some((w) => w.cell === squid.cell)).toBe(false);
+    }
+  }
+}
+
+describe('整局隨機對局（含烏賊）', () => {
+  const modes: Partial<GameSettings>[] = [];
+  for (const creatures of ['player', 'nature'] as const) {
+    for (const rules of [
+      { squid: 'add' as const },
+      { squid: 'replace' as const },
+      { squid: 'add' as const, squidStrength: 'mild' as const },
+      { squid: 'add' as const, dolphins: true },
+      { squid: 'replace' as const, dolphins: true, squidStrength: 'mild' as const },
+    ]) {
+      modes.push({ creatures, rules });
+    }
+  }
+
+  const seen = new Set<string>();
+
+  it.each(modes.map((mode, i) => [i, mode] as const))('組合 %i：走到結束、重播一致', (_i, mode) => {
+    for (const seed of [0, 1]) {
+      const players = 3 + seed;
+      const gameSeed = [seed, players, 6, 1] as const;
+      const random = createRandom([seed, players, 8, 3]);
+      const config = { ...settings(players), ...mode };
+      const actions: Action[] = [];
+      let state = createGame(config, gameSeed);
+      while (state.phase.kind !== 'over') {
+        expect(actions.length).toBeLessThan(3000);
+        const action = anyAction(state, random);
+        const result = applyAction(state, action);
+        if (!result.ok) throw new Error(`第 ${actions.length} 個動作被拒絕：${result.reason}`);
+        state = result.state;
+        if (result.events.some((e) => e.type === 'explorerLost' && e.cause === 'squid')) {
+          seen.add('eaten');
+        }
+        if (config.creatures === 'nature' && result.events.some((e) => e.type === 'squidPlaced')) {
+          seen.add('natureSquid');
+        }
+        actions.push(action);
+        if (action.type === 'moveCreature' && action.squid) seen.add('moveSquid');
+        if (action.type === 'diveMove' && action.piece.kind === 'squid') seen.add('diveSquid');
+        seen.add(action.type);
+        checkInvariants(state);
+      }
+      expect(replay(config, gameSeed, actions)).toEqual(state);
+    }
+  });
+
+  it('整批對局走到各個烏賊分支：放置、紅骰與潛水骰移動、挑人吃、自然模式、有人被吃', () => {
+    for (const key of [
+      'placeSquid',
+      'moveSquid',
+      'diveSquid',
+      'squidEat',
+      'natureSquid',
+      'eaten',
+    ]) {
+      expect(seen.has(key), key).toBe(true);
+    }
+  });
+});

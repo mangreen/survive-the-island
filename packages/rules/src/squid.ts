@@ -21,7 +21,6 @@ import type {
   GameState,
   Phase,
   Piece,
-  PlayerId,
   RejectReason,
   Resume,
   TurnPhase,
@@ -43,9 +42,6 @@ type PlaceSquid = Extract<Action, { type: 'placeSquid' }>;
 type SquidEat = Extract<Action, { type: 'squidEat' }>;
 
 export const squidsOf = (state: GameState): readonly Piece[] => state.squids ?? [];
-
-const squidIn = (state: GameState, cell: CellKey): boolean =>
-  squidsOf(state).some((piece) => piece.cell === cell);
 
 const whalesIn = (state: GameState, cell: CellKey): Piece[] =>
   state.whales.filter((piece) => piece.cell === cell);
@@ -110,7 +106,11 @@ function eat(effects: Effects, explorer: number) {
   const state = effects.state();
   const { at } = state.explorers[explorer]!;
   const cell =
-    at.kind === 'tile' ? at.cell : at.kind === 'boat' ? state.boats.find((b) => b.id === at.boat)!.cell : '';
+    at.kind === 'tile'
+      ? at.cell
+      : at.kind === 'boat'
+        ? state.boats.find((b) => b.id === at.boat)!.cell
+        : '';
   effects.lose(explorer, 'squid', cell);
 }
 
@@ -246,7 +246,11 @@ export function declineSquid(state: GameState, phase: SquidDefend): ActionResult
   const effects = createEffects(state, phase.spent);
   effects.events.push({ type: 'defenseDeclined', cause: 'player', player: responder! });
   if (rest.length > 0) {
-    return { ok: true, state: { ...state, phase: { ...phase, ask: rest } }, events: effects.events };
+    return {
+      ok: true,
+      state: { ...state, phase: { ...phase, ask: rest } },
+      events: effects.events,
+    };
   }
   return resolveStrike(
     effects,
@@ -370,7 +374,13 @@ export function moveSquid(
   if (phase.die !== 'whale') return { ok: false, reason: 'unknown-creature' };
   const problem = squidMoveProblem(state, action.creature, action.path, SQUID_STEPS);
   if (problem) return { ok: false, reason: problem };
-  return advanceSquid(createEffects(state, phase.spent), phase, action.creature, action.path, 'nextTurn');
+  return advanceSquid(
+    createEffects(state, phase.spent),
+    phase,
+    action.creature,
+    action.path,
+    'nextTurn',
+  );
 }
 
 /** 紅骰的鯨魚面還有烏賊可以動時，player 模式多出來的走法 */
@@ -386,7 +396,11 @@ export function squidDieActions(state: GameState, phase: CreaturePhase): Action[
 }
 
 /** 鯨魚潛行板塊：把烏賊移到任一個沒有人物也沒有船的海格，然後結算攻擊 */
-export function playSquidDive(state: GameState, phase: TurnPhase, action: PlaySquidDive): ActionResult {
+export function playSquidDive(
+  state: GameState,
+  phase: TurnPhase,
+  action: PlaySquidDive,
+): ActionResult {
   const { player, creature: id, cell } = action;
   if (action.tile !== 'whaleDive' || !state.hands[player]!.includes('whaleDive')) {
     return { ok: false, reason: 'tile-not-in-hand' };
@@ -415,7 +429,14 @@ export function squidDiveActions(state: GameState, { player }: TurnPhase): Actio
   return squidsOf(state).flatMap(({ id, cell: from }) =>
     targets
       .filter((cell) => cell !== from)
-      .map((cell): Action => ({ type: 'playDive', player, tile: 'whaleDive', creature: id, cell, squid: true })),
+      .map((cell): Action => ({
+        type: 'playDive',
+        player,
+        tile: 'whaleDive',
+        creature: id,
+        cell,
+        squid: true,
+      })),
   );
 }
 
