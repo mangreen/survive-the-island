@@ -92,14 +92,16 @@ const BOAT_YAW_RANGE = 0.3;
 const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
 const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
 /** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
-const DOLPHIN_SPIN = 0.6;
+const DOLPHIN_YAW = { min: -0.45, range: 0.3 };
 const RIDER_AT = { along: 0.16, up: 0.34, scale: 1.1 };
 /** 和海上其他生物一樣往後仰，俯視鏡頭才看得到側面（同探頭、騎海豚演出） */
 export const DOLPHIN_LEAN = -0.42;
 /** 沒載人：和「海豚移動」選人時探頭的姿勢一樣——抬著頭、露出背，尾巴在水下 */
 const IDLE_POSE = { tilt: 0.4, lift: 0.04, size: 0.7 };
 /** 載人：繞著胸鰭接點抬頭，尾巴再沉進水裡一點 */
-const CARRY_TILT = 0.26;
+const CARRY_TILT = 0.5;
+/** 載人時整隻再往下沉一點（乘上大小） */
+const CARRY_SINK = 0.1;
 
 /** 模型座標的點，經縮放、抬頭、轉向、後仰之後，離中心點多遠 */
 function posed(
@@ -320,7 +322,8 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         boatSpots.set(item.index, boat);
         placed.push({ kind: 'boat', ...boat, key: boatKey(item.index) });
       } else if (item.type === 'dolphin') {
-        const yaw = swing(seed, DOLPHIN_SPIN * 2);
+        // 尾巴一律朝畫面裡側偏：往後仰時尾巴才會沉進水裡，不會有時露出尾鰭
+        const yaw = DOLPHIN_YAW.min + swing(seed, DOLPHIN_YAW.range) + DOLPHIN_YAW.range / 2;
         const key = item.id === undefined ? undefined : `dolphin:${item.id}`;
         if (!item.rider) {
           const scale = IDLE_POSE.size * size;
@@ -337,9 +340,10 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         } else {
           const scale = DOLPHIN_SIZE * size;
           const pivot = DOLPHIN_JOINT;
+          const sunk = { ...spot, y: spot.y - CARRY_SINK * scale };
           placed.push({
             kind: 'dolphin',
-            ...spot,
+            ...sunk,
             yaw,
             scale,
             lean: DOLPHIN_LEAN,
@@ -357,7 +361,7 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
             player: item.rider.player,
             habitat: 'land',
             x: spot.x + at.x,
-            y: spot.y + at.y,
+            y: sunk.y + at.y,
             z: spot.z + at.z,
             yaw: swing(seed, ON_TILE.yawRange * 2),
             scale: RIDER_AT.scale * size,

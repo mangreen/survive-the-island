@@ -255,7 +255,7 @@ export function diveMove(state: GameState, phase: DivePhase, action: DiveMove): 
     }
     return endTurn(effects, phase.player);
   }
-  return advance(effects, phase, piece.kind, piece.id, path);
+  return advance(effects, phase, piece.kind, piece.id, path, phase.reach === 'dive');
 }
 
 export function diveSwitch(state: GameState, phase: DivePhase, action: DiveSwitch): ActionResult {
@@ -290,7 +290,9 @@ export function diveRandom(state: GameState, phase: DivePhase): ActionResult {
   const choice = natureChoice(state, kind, random, reachOf(phase.reach));
   const effects = createEffects(state, phase.spent);
   effects.patch({ rng: random.state() });
-  if (choice) return advance(effects, phase, kind, choice.creature, choice.path);
+  if (choice) {
+    return advance(effects, phase, kind, choice.creature, choice.path, phase.reach === 'dive');
+  }
   effects.events.push({ type: 'creatureSkipped', cause: 'die', player: phase.player });
   return endTurn(effects, phase.player);
 }

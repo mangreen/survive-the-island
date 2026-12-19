@@ -75,7 +75,16 @@ export function confirmLabel(
       a.type === 'diveMove' && a.protect !== undefined ? [a.protect] : [],
     );
     const who = swimmerName(context.view, action.protect, context.name, [...new Set(among)]);
-    return t.game.confirm.protect(who);
+    return action.piece.kind === 'dolphin'
+      ? withSteps(t.game.confirm.dolphinProtect(who), null)
+      : t.game.confirm.protect(who);
+  }
+  if (action.type === 'diveMove' && action.piece.kind === 'dolphin' && context) {
+    // 移動有保護人的海豚：只有海豚動，人留在原地
+    const { id } = action.piece;
+    if (context.view.dolphins.find((d) => d.id === id)?.protects !== undefined) {
+      return t.game.confirm.dolphinOnly;
+    }
   }
   if (action.type === 'moveExplorer' && action.to.kind === 'sea' && action.dolphin === true) {
     return withSteps(t.game.confirm.withDolphin, steps);

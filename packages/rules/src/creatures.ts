@@ -224,6 +224,7 @@ export function advance(
   die: Creature,
   id: number,
   path: readonly CellKey[],
+  plunge = false,
 ): ActionResult {
   for (const cell of path) {
     const key = `${die}s` as const;
@@ -237,6 +238,7 @@ export function advance(
       id,
       from,
       to: cell,
+      ...(plunge ? { plunge: true as const } : {}),
     });
   }
 

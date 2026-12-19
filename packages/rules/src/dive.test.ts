@@ -229,6 +229,24 @@ describe('D4 潛水（D）', () => {
     expect(nextTurn(done)).toBe(true);
   });
 
+  it('D 的生物移動帶「潛入再浮出」記號（演出用）；一般距離的移動沒有', () => {
+    const result = applyAction(state(), {
+      type: 'diveMove',
+      player: 0,
+      piece: { kind: 'whale', id: 0 },
+      path: [FAR],
+    });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.events.find((e) => e.type === 'creatureMoved')).toMatchObject({ plunge: true });
+    const plain = diving({ ...state(), whales: [{ id: 0, cell: B }] } as GameState, 'whale', 2);
+    const step = moves(plain)[0]!;
+    const walked = applyAction(plain, step);
+    if (!walked.ok) throw new Error(walked.reason);
+    for (const e of walked.events) {
+      if (e.type === 'creatureMoved') expect(e.plunge).toBeUndefined();
+    }
+  });
+
   it('不合法的目的地被拒絕', () => {
     const base = state();
     const move = (path: string[]): Action => ({

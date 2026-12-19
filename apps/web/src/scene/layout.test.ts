@@ -62,6 +62,24 @@ describe('arrange', () => {
     expect(new Set([dolphin, free].map(spotKey)).size).toBe(2);
   });
 
+  it('海豚的方向一律讓尾巴朝裡側：不論載不載人、放在哪一格，尾鰭都不會翘出水面', () => {
+    for (let c = 0; c < 12; c++) {
+      const hex = { c, r: 2 };
+      const swimmer = { hex, player: 1, onTile: false, id: 7 };
+      const pieces = arrange(
+        {
+          ...EMPTY,
+          dolphins: [{ hex, id: c, ...(c % 2 ? { protects: 7 } : {}) }],
+          explorers: [swimmer],
+        },
+        HEIGHTS,
+      );
+      const { yaw } = pieces.find((p) => p.kind === 'dolphin')!;
+      expect(yaw).toBeGreaterThanOrEqual(-0.45);
+      expect(yaw).toBeLessThanOrEqual(-0.15);
+    }
+  });
+
   it('沒有保護誰的海豚單獨放在正中間；保護的人不在同一格時當作沒有', () => {
     const hex = { c: 3, r: 1 };
     const [alone] = arrange({ ...EMPTY, dolphins: [{ hex, id: 0 }] }, HEIGHTS);

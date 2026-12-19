@@ -514,6 +514,8 @@ export type GameEvent =
       readonly id: number;
       readonly from: CellKey;
       readonly to: CellKey;
+      /** 潛水骰擲出 D：潛下去再在別處浮上來（只影響演出） */
+      readonly plunge?: true;
     };
 
 export type ActionResult =
