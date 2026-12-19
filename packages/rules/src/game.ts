@@ -28,6 +28,19 @@ import {
   sinkTile,
 } from './sinking';
 import { ruleOptions } from './rules';
+import {
+  creatureRandomSquid,
+  declineSquid,
+  defendSquid,
+  moveSquid,
+  placeSquid,
+  placeSquidActions,
+  playSquidDive,
+  squidDiveActions,
+  squidDieActions,
+  squidEat,
+  squidEatActions,
+} from './squid';
 import { finalResult } from './scoring';
 import type {
   Action,
@@ -138,15 +151,26 @@ function applyRaw(state: GameState, action: Action): ActionResult {
     case 'diveRandom':
       return inStep('dive', (turn) => diveRandom(state, turn));
     case 'moveCreature':
-      return inStep('creature', (turn) => moveCreature(state, turn, action));
+      return inStep('creature', (turn) =>
+        action.squid ? moveSquid(state, turn, action) : moveCreature(state, turn, action),
+      );
     case 'skipCreature':
       return inStep('creature', (turn) => skipCreature(state, turn));
     case 'creatureRandom':
-      return inStep('creature', (turn) => creatureRandom(state, turn));
+      return inStep(
+        'creature',
+        (turn) => creatureRandomSquid(state, turn) ?? creatureRandom(state, turn),
+      );
     case 'defend':
-      return asked((turn) => defend(state, turn));
+      return asked((turn) => (turn.squid ? defendSquid(state, turn) : defend(state, turn)));
     case 'declineDefense':
-      return asked((turn) => declineDefense(state, turn));
+      return asked((turn) =>
+        turn.squid ? declineSquid(state, turn) : declineDefense(state, turn),
+      );
+    case 'placeSquid':
+      return inStep('squidPlace', (turn) => placeSquid(state, turn, action));
+    case 'squidEat':
+      return inStep('squidEat', (turn) => squidEat(state, turn, action));
     case 'placeExplorer':
       if (phase.kind !== 'placeExplorers') return wrongPhase;
       return phase.player === action.player ? placeExplorer(state, action) : notYours;
@@ -160,7 +184,9 @@ function applyRaw(state: GameState, action: Action): ActionResult {
     case 'playBoatMove':
       return inStep('play', (turn) => playBoatMove(state, turn, action));
     case 'playDive':
-      return inStep('play', (turn) => playDive(state, turn, action));
+      return inStep('play', (turn) =>
+        action.squid ? playSquidDive(state, turn, action) : playDive(state, turn, action),
+      );
     case 'moveExplorer':
       if (phase.kind === 'turn' && phase.step === 'mini') return miniMove(state, phase, action);
       return inStep('move', (turn) => moveExplorer(state, turn, action));
@@ -193,7 +219,7 @@ export function legalActions(state: GameState): Action[] {
   if (phase.kind !== 'turn') return setupActions(state);
   switch (phase.step) {
     case 'play':
-      return playActions(state, phase);
+      return [...playActions(state, phase), ...squidDiveActions(state, phase)];
     case 'move':
       return moveActions(state, phase);
     case 'sink':
@@ -211,7 +237,11 @@ export function legalActions(state: GameState): Action[] {
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':
-      return creatureActions(state, phase);
+      return [...creatureActions(state, phase), ...squidDieActions(state, phase)];
+    case 'squidPlace':
+      return placeSquidActions(state, phase);
+    case 'squidEat':
+      return squidEatActions(phase);
     case 'defend':
       return defendActions(state, phase);
   }
