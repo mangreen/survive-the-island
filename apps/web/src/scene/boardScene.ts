@@ -24,6 +24,7 @@ import {
   explorerForms,
   tile,
 } from '../paper/pieces';
+import { squid } from '../paper/squidBody';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
@@ -278,6 +279,7 @@ export function createBoardScene(
     whale: whale(),
     dolphin: dolphin(),
     ripple: dolphinRipple(),
+    squid: squid(),
     flame: flame(),
   };
 

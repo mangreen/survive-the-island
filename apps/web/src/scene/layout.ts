@@ -40,6 +40,8 @@ export interface BoardLayout {
   readonly serpents: readonly Hex[];
   readonly sharks: readonly Hex[];
   readonly whales: readonly Hex[];
+  /** 巨型烏賊（M8 擴充）；沒有就是沒開 */
+  readonly squids?: readonly Hex[];
   /** 海豚；protects 是正受保護的泳者（人物編號），他會騎在這隻海豚背上 */
   readonly dolphins?: readonly { hex: Hex; id?: number; protects?: number }[];
   /** 船和生物的引擎編號，順序和上面的清單相同 */
@@ -48,6 +50,7 @@ export interface BoardLayout {
     readonly serpents: readonly number[];
     readonly sharks: readonly number[];
     readonly whales: readonly number[];
+    readonly squids?: readonly number[];
   };
   /** 獲救者的紙色和上的是哪座島 */
   readonly rescued?: readonly { player: number; isle: number; id?: number }[];
@@ -72,7 +75,7 @@ export type PlacedPiece = Spot &
         readonly player: number;
         readonly habitat: 'land' | 'sea' | 'camp';
       }
-    | { readonly kind: 'boat' | 'flame' | 'dolphin' | 'ripple' | Creature }
+    | { readonly kind: 'boat' | 'flame' | 'dolphin' | 'ripple' | 'squid' | Creature }
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
@@ -97,8 +100,18 @@ export const SEA_PIECE_Y = 0.1;
 const BOAT_SEATS = [-0.42, 0.02, 0.46];
 const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
-const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.15, shark: 1.15, whale: 1.05 };
-const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
+  serpent: 1.15,
+  shark: 1.15,
+  whale: 1.05,
+  squid: 1.1,
+};
+const SEA_SPIN: Readonly<Record<Creature | 'squid', number>> = {
+  serpent: 0.7,
+  shark: 0.7,
+  whale: 0.7,
+  squid: 0.7,
+};
 /** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
 const DOLPHIN_YAW = { min: -0.45, range: 0.3 };
 const RIDER_AT = { along: 0.16, up: 0.34, scale: 1.1 };
@@ -284,7 +297,7 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
   // 海上：船、生物、泳者共用一格的空間
   type Afloat =
     | { type: 'boat'; hex: Hex; index: number }
-    | { type: Creature; hex: Hex; id: number | undefined }
+    | { type: Creature | 'squid'; hex: Hex; id: number | undefined }
     | { type: 'dolphin'; hex: Hex; id: number | undefined; rider: LayoutExplorer | undefined }
     | { type: 'swimmer'; hex: Hex; player: number; id: number | undefined };
   const boatKey = (index: number) => {
@@ -308,6 +321,11 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
     ...(['serpent', 'whale', 'shark'] as const).flatMap((type) =>
       layout[`${type}s`].map((hex, i): Afloat => ({ type, hex, id: layout.ids?.[`${type}s`][i] })),
     ),
+    ...(layout.squids ?? []).map((hex, i): Afloat => ({
+      type: 'squid',
+      hex,
+      id: layout.ids?.squids?.[i],
+    })),
     ...swimmers
       .filter((e) => !riding.has(e))
       .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player, id: e.id })),
@@ -410,7 +428,12 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
           ...spot,
           yaw: swing(seed, SEA_SPIN[item.type]),
           scale: SEA_SIZE[item.type] * size,
-          key: item.id === undefined ? undefined : `creature:${item.type}:${item.id}`,
+          key:
+            item.id === undefined
+              ? undefined
+              : item.type === 'squid'
+                ? `squid:${item.id}`
+                : `creature:${item.type}:${item.id}`,
         });
       }
     });

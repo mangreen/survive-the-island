@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
+import { squid } from './squidBody';
 import { boat, dolphinRipple, explorer, tile } from './pieces';
 import { SHARK_REST, shark } from './seaBodies';
 import { createRng } from './random';
@@ -76,6 +77,11 @@ describe('紙紋標記', () => {
     expect(used(explorer(PALETTE.cream))).toEqual([]);
     // 船身是素面；腳下的水紋圈用海的紙紋（和海上生物一樣）
     expect(used(boat())).toEqual(['water']);
+  });
+
+  it('烏賊的身體是素面紙，只有腳下的水紋圈用海的紙紋', () => {
+    expect(used(squid())).toEqual(['water']);
+    expect(used(squid(undefined, false))).toEqual([]);
   });
 
   it('停在海裡的海豚的水紋圈只有水的紙紋，而且整塊都用水的材質', () => {

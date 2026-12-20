@@ -11,6 +11,12 @@ export const TINTS = {
   serpent: '#b3121f',
   shark: '#0f7a35',
   whale: '#1b2fb0',
+  /**
+   * 烏賊本身是珊瑚紅，但珊瑚紅離玩家的橘色（差 7.5）和粉紅太近、過不了「差 17」的門檻；
+   * 在這條門檻下，離珊瑚紅最近的可用色是這個灰粉（差約 13）。只用在按鈕色帶與編號牌，
+   * 場上的烏賊紙偶仍是珊瑚紅。
+   */
+  squid: '#a87878',
   dolphin: '#050a18',
 } as const;
 
@@ -31,8 +37,7 @@ export function subjectTint(view: PlayerView, subject: Subject): string | null {
     case 'dolphin':
       return TINTS.dolphin;
     case 'squid':
-      // 暫用鯨魚色；M8-7 紙雕樣張定案後再給烏賊自己的顏色
-      return TINTS.whale;
+      return TINTS.squid;
     case 'cell':
       return null;
   }

@@ -58,6 +58,27 @@ describe('arrange', () => {
     }
   });
 
+  it('烏賊放在海裡，鍵與引擎編號一致；和其他海中棋子共用一格時不重疊', () => {
+    const hex = { c: 1, r: 1 };
+    const pieces = arrange(
+      {
+        ...EMPTY,
+        squids: [hex],
+        sharks: [hex],
+        ids: { boats: [], serpents: [], sharks: [4], whales: [], squids: [9] },
+      },
+      HEIGHTS,
+    );
+    const squid = pieces.find((p) => p.kind === 'squid')!;
+    expect(squid.key).toBe('squid:9');
+    const shark = pieces.find((p) => p.kind === 'shark')!;
+    expect(Math.hypot(squid.x - shark.x, squid.z - shark.z)).toBeGreaterThan(0.3);
+    // 沒開烏賊的局面不會多出棋子
+    expect(arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS).some((p) => p.kind === 'squid')).toBe(
+      false,
+    );
+  });
+
   it('沒有編號的海豚也有水紋圈，只是沒有鍵', () => {
     const [, ring] = arrange({ ...EMPTY, dolphins: [{ hex: { c: 2, r: 2 } }] }, HEIGHTS);
     expect(ring?.kind).toBe('ripple');

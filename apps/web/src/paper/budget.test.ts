@@ -21,6 +21,7 @@ import {
 import { volcano } from './spectacle';
 import { createRng } from './random';
 import { SHARK_REST, WHALE_REST, serpent, shark, whale } from './seaBodies';
+import { squid } from './squidBody';
 
 const triangles = (geometry: THREE.BufferGeometry): number =>
   (geometry.index ? geometry.index.count : geometry.getAttribute('position').count) / 3;
@@ -37,6 +38,7 @@ const FIGURES = {
   tree: { tris: triangles(tree(1, createRng(1))), cap: 380 },
   floatRing: { tris: triangles(floatRing()), cap: 140 },
   ripple: { tris: triangles(ripple(1, 1)), cap: 70 },
+  squid: { tris: triangles(squid()), cap: 1560 },
   dolphinRipple: { tris: triangles(dolphinRipple()), cap: 70 },
   shark: { tris: triangles(shark(0, SHARK_REST)), cap: 2700 },
   whale: { tris: triangles(whale(1, WHALE_REST)), cap: 2000 },
