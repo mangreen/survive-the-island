@@ -67,6 +67,8 @@ export const IMPLEMENTED_RULES: readonly RoomSettingId[] = [
   'sunkIsland',
   'crowding',
   'dolphins',
+  'squid',
+  'squidStrength',
 ];
 
 /** 一次開多個選項的快捷（全部恢復預設用 `DEFAULT_SELECTION`） */
