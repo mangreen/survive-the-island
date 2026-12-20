@@ -190,6 +190,10 @@ function placeShow(events: readonly GameEvent[]): Show | null {
     if (e.type === 'boatPlaced' && e.cause === 'setup') {
       return { kind: 'place', key: `boat:${e.boatId}`, cell: e.cell, onWater: true };
     }
+    // 巨型烏賊放上海面：和開局放船一樣從上方落下
+    if (e.type === 'squidPlaced') {
+      return { kind: 'place', key: `squid:${e.id}`, cell: e.cell, onWater: true };
+    }
   }
   return null;
 }
@@ -303,6 +307,19 @@ function travelShow(events: readonly GameEvent[], view: PlayerView): Show | null
         drafts.set(key, {
           role: 'dolphin',
           dive: e.plunge === true,
+          cells: [e.from, e.to],
+          from: 'sea',
+          to: 'sea',
+        });
+      }
+    } else if (e.type === 'squidMoved') {
+      const key = `squid:${e.id}`;
+      const draft = drafts.get(key);
+      if (draft) draft.cells.push(e.to);
+      else {
+        drafts.set(key, {
+          role: 'creature',
+          dive: e.cause === 'tile' || e.plunge === true,
           cells: [e.from, e.to],
           from: 'sea',
           to: 'sea',

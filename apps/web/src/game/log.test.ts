@@ -56,6 +56,35 @@ describe('遊戲紀錄', () => {
     ]);
   });
 
+  it('烏賊：出現、被擲骰移動、吃人、被趕走，各有一句', () => {
+    const cell = '1,1';
+    expect(
+      one(
+        { type: 'squidPlaced', cause: 'sink', id: 0, cell },
+        { type: 'squidMoved', cause: 'die', id: 0, from: cell, to: '2,1' },
+        { type: 'squidMoved', cause: 'die', id: 0, from: '2,1', to: '3,1' },
+        { type: 'explorerLost', cause: 'squid', explorerId: 2, cell: '3,1' },
+        { type: 'creatureRemoved', cause: 'squid', creature: 'whale', id: 1, cell: '3,1' },
+        { type: 'squidRemoved', cause: 'whale', id: 0, cell: '3,1' },
+      ),
+    ).toEqual([
+      '巨型烏賊出現在這一格。',
+      '烏賊移動 2 格。',
+      '玩家2號的 1 個人物被烏賊吃掉，出局。',
+      '鯨魚被烏賊趕走，離開棋盤。',
+      '烏賊被鯨魚撞走，離開棋盤。',
+    ]);
+    expect(one({ type: 'squidMoved', cause: 'tile', id: 0, from: cell, to: '2,1' })).toEqual([
+      '一隻烏賊潛到別的海格。',
+    ]);
+    expect(one({ type: 'squidRemoved', cause: 'defense', id: 0, cell })).toEqual([
+      '烏賊被鯨魚防禦趕走，離開棋盤。',
+    ]);
+    expect(one({ type: 'squidRemoved', cause: 'whirlpool', id: 0, cell })).toEqual([
+      '大漩渦捲走 1 隻烏賊。',
+    ]);
+  });
+
   it('挑戰 #2、#4：火山當作大漩渦時，紀錄說明這局不爆發', () => {
     const cell = '1,1';
     expect(
