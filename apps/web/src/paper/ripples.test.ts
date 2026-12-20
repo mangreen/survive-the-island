@@ -62,6 +62,7 @@ describe('水紋圈和身體都留在自己的格子裡（單獨一隻、各種�
     ['鯊魚', 'shark', shark()],
     ['鯨魚', 'whale', whale()],
     ['海蛇', 'serpent', serpent({})],
+    ['烏賊', 'squid', squid()],
   ] as const)('%s', (_, type, figure) => {
     const points = [...vertices(figure, 0, (p) => p.y > 0), ...vertices(figure, 1, () => true)];
     const size = SEA_SIZE[type];

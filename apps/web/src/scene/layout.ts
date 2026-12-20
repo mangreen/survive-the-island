@@ -104,7 +104,7 @@ export const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
   serpent: 1.02,
   shark: 1.15,
   whale: 0.86,
-  squid: 1.1,
+  squid: 0.98,
 };
 /** 生物連同水紋圈的整體中心不在棋子原點：整隻平移（世界座標，乘上和人共用一格時的縮放），讓圈和身體都留在格子內 */
 export const SEA_SHIFT: Readonly<
@@ -113,7 +113,7 @@ export const SEA_SHIFT: Readonly<
   serpent: { x: 0.12, z: 0 },
   shark: { x: 0.14, z: 0 },
   whale: { x: -0.12, z: 0 },
-  squid: { x: 0, z: 0 },
+  squid: { x: 0.1, z: 0 },
 };
 const SEA_SPIN: Readonly<Record<Creature | 'squid', number>> = {
   serpent: 0.7,

@@ -269,7 +269,7 @@ export interface SquidRing {
   readonly dx: number;
   readonly dz: number;
 }
-export const SQUID_RING: SquidRing = { rx: 0.9, rz: 0.36, dx: -0.06, dz: 0 };
+export const SQUID_RING: SquidRing = { rx: 0.9, rz: 0.36, dx: -0.2, dz: 0.08 };
 
 /** 縮到和其他海中生物差不多大、水平置中，再往後仰一點（俯視鏡頭才看得到紙片正面） */
 export function squid(
