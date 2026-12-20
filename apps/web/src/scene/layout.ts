@@ -97,7 +97,7 @@ export const SEA_PIECE_Y = 0.1;
 const BOAT_SEATS = [-0.42, 0.02, 0.46];
 const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
-const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
+const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.15, shark: 1.15, whale: 1.05 };
 const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
 /** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
 const DOLPHIN_YAW = { min: -0.45, range: 0.3 };
@@ -381,14 +381,16 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
 
         // 腳下的水紋圈（不論載不載人）：平放在水面，中心在身體中段，和海豚同一個起伏
         {
-          const along = DOLPHIN_RIPPLE.centerX * DOLPHIN_SIZE * size;
+          // 圈的中心（沿著身體、橫向）換成世界座標：身體朝 yaw 轉
+          const along = DOLPHIN_RIPPLE.centerX * size;
+          const side = DOLPHIN_RIPPLE.centerZ * size;
           placed.push({
             kind: 'ripple',
             ...spot,
-            x: spot.x + Math.cos(yaw) * along,
-            z: spot.z - Math.sin(yaw) * along,
+            x: spot.x + Math.cos(yaw) * along + Math.sin(yaw) * side,
+            z: spot.z - Math.sin(yaw) * along + Math.cos(yaw) * side,
             yaw,
-            scale: DOLPHIN_SIZE * size,
+            scale: size,
             key: key === undefined ? undefined : rippleKey(key),
           });
         }

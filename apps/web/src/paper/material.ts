@@ -134,9 +134,9 @@ export function createPaperMaterial(
 }
 
 /** 海面和水紋的不透明度：留一點透明，水面下的身體隱約看得到 */
-export const WATER_OPACITY = 0.9;
+export const WATER_OPACITY = 0.8;
 
-/** 水紋圈、水花的材質：跟紙一樣的霧面，但 90% 不透明，不寫深度（圈內的東西才不會被切掉） */
+/** 水紋圈、水花的材質：跟紙一樣的霧面，但 80% 不透明，不寫深度（圈內的東西才不會被切掉） */
 export function createWaterMaterial(
   grain: THREE.Texture,
   detail: SurfaceDetail,

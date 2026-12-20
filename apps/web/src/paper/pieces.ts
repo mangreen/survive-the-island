@@ -641,11 +641,12 @@ export function dolphin(): THREE.BufferGeometry {
 export const DOLPHIN_SIZE = 0.84;
 
 /**
- * 停在海裡的海豚腳下的水紋圈。海豚是歪著擺的，圈不能黏在身上，
+ * 停在海裡的海豚腳下的水紋圈（半徑與中心是世界座標、棋子倍率 = 格子裡的擁擠倍率；
+ * 照身體貼著水面的位置量：閒置和載人兩種姿勢都蓋得住露出水面的部分）。海豚是歪著擺的，圈不能黏在身上，
  * 所以單獨成一個棋子，平放在水面（見 layout 的 ripple）。
  * 圈的中心在身體中段：x 是模型座標、乘上海豚倍率後沿著身體方向偏移。
  */
-export const DOLPHIN_RIPPLE = { rx: 0.86, rz: 0.4, centerX: -0.2 } as const;
+export const DOLPHIN_RIPPLE = { rx: 0.66, rz: 0.31, centerX: -0.13, centerZ: -0.08 } as const;
 export function dolphinRipple(): THREE.BufferGeometry {
   const water = ripple(DOLPHIN_RIPPLE.rx, DOLPHIN_RIPPLE.rz);
   // 只有水的材質：groups 指向水那一層
