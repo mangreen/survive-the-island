@@ -57,7 +57,7 @@ function arm(center: readonly Point[], w0: number, w1: number, club = 0): Point[
   return [...left, ...right.reverse()];
 }
 
-interface Style {
+export interface Style {
   readonly coral: string;
   readonly coralDark: string;
   readonly coralLight: string;
@@ -66,6 +66,10 @@ interface Style {
   readonly eye: string;
   readonly spots?: string;
   readonly longTentacles?: boolean;
+  /** 腕的顏色（沒給就跟身體一樣）：磚紅褐／靛紫身體配珊瑚紅腕時用 */
+  readonly arm?: string;
+  readonly armAlt?: string;
+  readonly tentacle?: string;
 }
 
 /** 八隻腕：根在頭前方，往上扇開，最下面兩隻垂進水裡 */
@@ -161,7 +165,7 @@ function squid(style: Style): THREE.BufferGeometry {
   const arms = ARMS.map((center, i) =>
     card(
       arm(center, 0.115, 0.014),
-      i % 3 === 1 ? armDark : i % 2 === 0 ? coral : coralLight,
+      i % 3 === 1 ? armDark : i % 2 === 0 ? (style.arm ?? coral) : (style.armAlt ?? coralLight),
       0.1 + (i % 4) * 0.012,
     ),
   );
@@ -179,7 +183,7 @@ function squid(style: Style): THREE.BufferGeometry {
             0.02,
             0.1,
           ),
-          armDark,
+          style.tentacle ?? armDark,
           0.16,
         ),
         card(
@@ -194,7 +198,7 @@ function squid(style: Style): THREE.BufferGeometry {
             0.02,
             0.1,
           ),
-          armDark,
+          style.tentacle ?? armDark,
           0.15,
         ),
       ]
@@ -226,41 +230,64 @@ const fit = (style: Style) => () => {
   return g;
 };
 
-export const SQUID_VARIANTS: readonly Variant[] = [
-  {
-    name: 'A 照圖（珊瑚紅・洋紅領圈）',
-    build: fit({
-      coral: '#e8584a',
-      coralDark: '#c9404a',
-      coralLight: '#f4806a',
-      collar: '#b5266b',
-      armDark: '#a8324f',
-      eye: PALETTE.cream,
-    }),
+const SPOT = PALETTE.cream;
+const CORAL = '#ff6f5a';
+
+/** 所有方案都是使用者選的 B 形狀（十腕＋兩條長觸腕＋斑點），只換配色 */
+export const SQUID_SCHEMES: Record<string, Style> = {
+  現況: {
+    coral: '#b4533a',
+    coralDark: '#8a3b2a',
+    coralLight: '#d98563',
+    collar: '#6e2a22',
+    armDark: '#7a3226',
+    eye: PALETTE.cream,
+    spots: SPOT,
+    longTentacles: true,
   },
-  {
-    name: 'B 磚紅褐・奶油斑點・兩條長觸腕',
-    build: fit({
-      coral: '#b4533a',
-      coralDark: '#8a3b2a',
-      coralLight: '#d98563',
-      collar: '#6e2a22',
-      armDark: '#7a3226',
-      eye: PALETTE.cream,
-      spots: PALETTE.cream,
-      longTentacles: true,
-    }),
+  '1 磚紅褐底＋珊瑚紅腕': {
+    coral: '#a24a34',
+    coralDark: '#7a3426',
+    coralLight: '#c0674c',
+    collar: CORAL,
+    armDark: '#8c2f3a',
+    arm: CORAL,
+    armAlt: '#ff917c',
+    tentacle: CORAL,
+    eye: PALETTE.cream,
+    spots: SPOT,
+    longTentacles: true,
   },
-  {
-    name: 'C 深海靛紫・青色發光斑點',
-    build: fit({
-      coral: '#4b3b94',
-      coralDark: '#33266e',
-      coralLight: '#6a58b3',
-      collar: '#1f6f86',
-      armDark: '#2a2060',
-      eye: '#c9f2f6',
-      spots: '#8fe3f2',
-    }),
+  '2 靛紫底＋珊瑚紅腕': {
+    coral: '#4b3b94',
+    coralDark: '#33266e',
+    coralLight: '#6a58b3',
+    collar: CORAL,
+    armDark: '#c9404a',
+    arm: CORAL,
+    armAlt: '#ff917c',
+    tentacle: CORAL,
+    eye: PALETTE.cream,
+    spots: SPOT,
+    longTentacles: true,
   },
-];
+  '3 墨紫黑底＋珊瑚紅腕': {
+    coral: '#2c2450',
+    coralDark: '#1b1636',
+    coralLight: '#463a78',
+    collar: CORAL,
+    armDark: '#c9404a',
+    arm: CORAL,
+    armAlt: '#ff917c',
+    tentacle: CORAL,
+    eye: PALETTE.cream,
+    spots: SPOT,
+    longTentacles: true,
+  },
+};
+
+export const squidWith = (style: Style): THREE.BufferGeometry => squid(style);
+
+export const SQUID_VARIANTS: readonly Variant[] = Object.entries(SQUID_SCHEMES).map(
+  ([name, style]) => ({ name, build: fit(style) }),
+);

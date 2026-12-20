@@ -40,8 +40,24 @@ execFileSync(
 );
 
 /** 小件用近一點的鏡頭 */
-const DIST = { explorer: 2.6, tree: 4.2, boat: 4.6, dolphin: 5, squid: 4.3, volcano: 10 };
-const LOOK = { explorer: 0.3, tree: 0.5, boat: 0.1, dolphin: 0.1, squid: 0.15, volcano: 1 };
+const DIST = {
+  explorer: 2.6,
+  tree: 4.2,
+  boat: 4.6,
+  dolphin: 5,
+  squid: 4.3,
+  'squid-lineup': 5.6,
+  volcano: 10,
+};
+const LOOK = {
+  explorer: 0.3,
+  tree: 0.5,
+  boat: 0.1,
+  dolphin: 0.1,
+  squid: 0.15,
+  'squid-lineup': 0.1,
+  volcano: 1,
+};
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
@@ -68,7 +84,7 @@ for (const name of who) {
     ['-full', '&sea=0'],
   ]) {
     await page.goto(
-      `${origin}/?who=${name}${query}&dist=${DIST[name] ?? 5.2}&ly=${LOOK[name] ?? 0.12}`,
+      `${origin}/?who=${name}${query}&dist=${DIST[name] ?? 5.2}${name.endsWith('-lineup') ? '&cw=3.6' : ''}&ly=${LOOK[name] ?? 0.12}`,
     );
     await page.waitForFunction(() => document.title === 'ready', null, { timeout: 60_000 });
     const file = join(out, `${name}${suffix}.png`);
