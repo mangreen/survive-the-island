@@ -5,8 +5,9 @@
  * 朝 +x（腕朝前、外套膜在後）；水面在 y = 0。
  */
 import type * as THREE from 'three';
-import { card, ellipse, merge, type Point } from '../../apps/web/src/paper/cut';
+import { card, ellipse, merge, withWater, type Point } from '../../apps/web/src/paper/cut';
 import { PALETTE } from '../../apps/web/src/paper/palette';
+import { ripple } from '../../apps/web/src/paper/pieces';
 
 export interface Variant {
   readonly name: string;
@@ -70,6 +71,12 @@ export interface Style {
   readonly arm?: string;
   readonly armAlt?: string;
   readonly tentacle?: string;
+  /** 水下（較低）那條長觸腕的顏色；沒給就跟 tentacle 一樣 */
+  readonly tentacleLow?: string;
+  /** 腳下的水紋圈（和其他海中生物一樣） */
+  readonly ring?: boolean;
+  /** 身體上的亮白光澤（紙面反光的小色片） */
+  readonly sheen?: boolean;
 }
 
 /** 八隻腕：根在頭前方，往上扇開，最下面兩隻垂進水裡 */
@@ -169,46 +176,64 @@ function squid(style: Style): THREE.BufferGeometry {
       0.1 + (i % 4) * 0.012,
     ),
   );
+  const TENTACLES = [
+    {
+      center: [
+        [590, 545],
+        [740, 540],
+        [900, 440],
+        [1010, 360],
+      ] as Point[],
+      thickness: 0.16,
+      color: style.tentacle ?? armDark,
+    },
+    {
+      center: [
+        [585, 555],
+        [740, 580],
+        [920, 540],
+        [1040, 470],
+      ] as Point[],
+      thickness: 0.15,
+      color: style.tentacleLow ?? style.tentacle ?? armDark,
+    },
+  ];
   const tentacles = style.longTentacles
-    ? [
-        card(
-          arm(
-            [
-              [590, 545],
-              [740, 540],
-              [900, 440],
-              [1010, 360],
-            ],
-            0.06,
-            0.02,
-            0.1,
-          ),
-          style.tentacle ?? armDark,
-          0.16,
-        ),
-        card(
-          arm(
-            [
-              [585, 555],
-              [740, 580],
-              [920, 540],
-              [1040, 470],
-            ],
-            0.06,
-            0.02,
-            0.1,
-          ),
-          style.tentacle ?? armDark,
-          0.15,
-        ),
-      ]
+    ? TENTACLES.map(({ center, thickness, color }) =>
+        card(arm(center, 0.06, 0.02, 0.1), color, thickness),
+      )
     : [];
+  const SHEEN_T = '#fffaf2';
+  const tentacleGlints =
+    style.longTentacles && style.sheen
+      ? TENTACLES.map(({ center, thickness }) =>
+          card(arm(center, 0.022, 0.008), SHEEN_T, thickness + 0.008),
+        )
+      : [];
   const [ex, ey] = m([524, 568]);
   const eyes = [
     card(ellipse(ex, ey, 0.074, 0.074, 8), eye, 0.24),
     card(ellipse(ex + 0.004, ey - 0.002, 0.046, 0.046, 8), PALETTE.ink, 0.252),
   ];
-  return merge([
+  const SHEEN = '#fffaf2';
+  const glints = style.sheen
+    ? [
+        // 外套背脊的長亮線＋下方一小段（要在水面之上，所以貼著背脊的上緣）
+        card(
+          face([270, 586], [365, 538], [452, 505], [458, 514], [372, 551], [276, 597]),
+          SHEEN,
+          0.212,
+        ),
+        card(face([300, 604], [385, 566], [392, 574], [306, 612]), SHEEN, 0.212),
+        // 幾隻腕的中線也各補一條細亮線（厚度比該隻腕多一點，才不會被蓋住）
+        ...ARMS.flatMap((center, i) =>
+          i % 3 === 0 ? [card(arm(center, 0.03, 0.008), SHEEN, 0.1 + (i % 4) * 0.012 + 0.008)] : [],
+        ),
+        // 頭頂
+        card(face([522, 506], [566, 508], [592, 526], [578, 528], [556, 518]), SHEEN, 0.222),
+      ]
+    : [];
+  const body = merge([
     ...arms,
     ...tentacles,
     ...fins,
@@ -218,8 +243,12 @@ function squid(style: Style): THREE.BufferGeometry {
     band,
     head,
     ...spots,
+    ...glints,
+    ...tentacleGlints,
     ...eyes,
   ]);
+  const water = style.ring ? ripple(1.1, 0.46).translate(0.15, 0, 0) : null;
+  return water ? withWater(body, water) : body;
 }
 
 /** 縮到和海豚差不多大、水平置中 */
@@ -235,54 +264,21 @@ const CORAL = '#ff6f5a';
 
 /** 所有方案都是使用者選的 B 形狀（十腕＋兩條長觸腕＋斑點），只換配色 */
 export const SQUID_SCHEMES: Record<string, Style> = {
-  現況: {
-    coral: '#b4533a',
-    coralDark: '#8a3b2a',
-    coralLight: '#d98563',
-    collar: '#6e2a22',
-    armDark: '#7a3226',
-    eye: PALETTE.cream,
-    spots: SPOT,
-    longTentacles: true,
-  },
-  '1 磚紅褐底＋珊瑚紅腕': {
-    coral: '#a24a34',
-    coralDark: '#7a3426',
-    coralLight: '#c0674c',
-    collar: CORAL,
-    armDark: '#8c2f3a',
-    arm: CORAL,
+  '12 單色珊瑚紅（定案）': {
+    coral: '#f2644f',
+    coralDark: '#c9503e',
+    coralLight: '#ff917c',
+    collar: '#d4513f',
+    armDark: '#d4513f',
+    arm: '#ff6f5a',
     armAlt: '#ff917c',
-    tentacle: CORAL,
+    tentacle: '#ff7f6b',
+    tentacleLow: '#d9523f',
     eye: PALETTE.cream,
     spots: SPOT,
     longTentacles: true,
-  },
-  '2 靛紫底＋珊瑚紅腕': {
-    coral: '#4b3b94',
-    coralDark: '#33266e',
-    coralLight: '#6a58b3',
-    collar: CORAL,
-    armDark: '#c9404a',
-    arm: CORAL,
-    armAlt: '#ff917c',
-    tentacle: CORAL,
-    eye: PALETTE.cream,
-    spots: SPOT,
-    longTentacles: true,
-  },
-  '3 墨紫黑底＋珊瑚紅腕': {
-    coral: '#2c2450',
-    coralDark: '#1b1636',
-    coralLight: '#463a78',
-    collar: CORAL,
-    armDark: '#c9404a',
-    arm: CORAL,
-    armAlt: '#ff917c',
-    tentacle: CORAL,
-    eye: PALETTE.cream,
-    spots: SPOT,
-    longTentacles: true,
+    ring: true,
+    sheen: true,
   },
 };
 
