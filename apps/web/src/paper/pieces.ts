@@ -645,7 +645,7 @@ export const DOLPHIN_SIZE = 0.84;
  * 所以單獨成一個棋子，平放在水面（見 layout 的 ripple）。
  * 圈的中心在身體中段：x 是模型座標、乘上海豚倍率後沿著身體方向偏移。
  */
-export const DOLPHIN_RIPPLE = { rx: 1.15, rz: 0.52, centerX: -0.3 } as const;
+export const DOLPHIN_RIPPLE = { rx: 0.86, rz: 0.4, centerX: -0.2 } as const;
 export function dolphinRipple(): THREE.BufferGeometry {
   const water = ripple(DOLPHIN_RIPPLE.rx, DOLPHIN_RIPPLE.rz);
   // 只有水的材質：groups 指向水那一層

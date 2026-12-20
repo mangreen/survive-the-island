@@ -391,7 +391,7 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
       ),
     ),
   ];
-  return finish(merge(parts), pose, SHARK_SIZE, ripple(0.85, 0.42), SHARK_CENTER, 0.32);
+  return finish(merge(parts), pose, SHARK_SIZE, ripple(0.62, 0.31), SHARK_CENTER, 0.32);
 }
 
 /** 游動時只露出背鰭：朝 +x 游，鰭尖往後掠 */
