@@ -457,6 +457,8 @@ export const zhTW = {
     tilesLeft: (beach: number, forest: number, mountain: number) =>
       `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
     creatures: creatureNames,
+    /** 骰到鯨魚面時，場上有烏賊的叫法 */
+    whaleDie: { both: '鯨魚／烏賊', squid: '烏賊' },
     showBoard: '看棋盤',
     tabs: { label: '面板分頁', act: '行動', yourTurn: '輪到你', log: '紀錄', set: '設定' },
     moreNews: (n: number) => `還有 ${n} 件事，到「紀錄」分頁看全部。`,
