@@ -7,14 +7,15 @@ import { merge } from '../../apps/web/src/paper/cut';
 import { PLAYER_COLORS } from '../../apps/web/src/paper/palette';
 import { boat, dolphin, explorer } from '../../apps/web/src/paper/pieces';
 import { serpent, shark, whale } from '../../apps/web/src/paper/seaBodies';
-import { SQUID_SCHEMES, squidWith, type Style, type Variant } from './squid';
+import { squid } from '../../apps/web/src/paper/squidBody';
+import type { Variant } from './squid';
 
 const SLOT = 0.98;
 const SCALE = 0.4;
 
-function row(style: Style): THREE.BufferGeometry {
+function row(): THREE.BufferGeometry {
   const items: { g: THREE.BufferGeometry; shift?: number; k?: number }[] = [
-    { g: squidWith(style), shift: -0.22 },
+    { g: squid() },
     { g: serpent() },
     { g: shark() },
     { g: whale() },
@@ -35,6 +36,4 @@ function row(style: Style): THREE.BufferGeometry {
   );
 }
 
-export const SQUID_LINEUP: readonly Variant[] = Object.entries(SQUID_SCHEMES).map(
-  ([name, style]) => ({ name, build: () => row(style) }),
-);
+export const SQUID_LINEUP: readonly Variant[] = [{ name: '烏賊與其他棋子並排', build: row }];
