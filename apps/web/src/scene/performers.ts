@@ -8,6 +8,7 @@ import { PLAYER_COLORS } from '../paper/palette';
 import { DOLPHIN_SIZE, dolphin, explorer, splash, withMark, type Habitat } from '../paper/pieces';
 import { rippleKey } from './layout';
 import { serpent, shark, whale } from '../paper/seaBodies';
+import { SQUID_RING, SQUID_STYLE, squid } from '../paper/squidBody';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
   PEEK_RISE_MS,
@@ -88,6 +89,14 @@ function buildFrames(kind: string, color: number | undefined): Frames | null {
       return {
         perSecond: 9,
         geometries: [0.25, 0.6, 1, 1.3, 1.45, 1.35, 0.95, 0.55].map((spray) => whale(spray)),
+      };
+    case 'squid':
+      // 被選到：腕和長觸腕一路蠕動，身子保持不動
+      return {
+        perSecond: 10,
+        geometries: loop(12, (i) =>
+          squid(SQUID_STYLE, true, SQUID_RING, { wriggle: turn(i, 12), flare: 0.3 }),
+        ),
       };
     default:
       return null;

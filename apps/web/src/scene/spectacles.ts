@@ -24,6 +24,7 @@ import {
   whale,
   whaleCruise,
 } from '../paper/seaBodies';
+import { SQUID_RING, SQUID_STYLE, squid } from '../paper/squidBody';
 import {
   along,
   arc,
@@ -85,9 +86,13 @@ export const travelMillis = (plans: readonly TravelPlan[]) =>
   );
 
 /** travelPose 用的角色：海豚一躍而過，姿勢按「人一格一跳」算，弧線另外畫 */
+const isSquid = (plan: TravelPlan) => plan.role === 'creature' && plan.key.startsWith('squid:');
+
 const poseRole = (plan: TravelPlan) =>
   plan.role === 'creature' && !plan.dive
-    ? 'cruiser'
+    ? isSquid(plan)
+      ? 'explorer'
+      : 'cruiser'
     : plan.role === 'explorer' && plan.to === 'safe'
       ? 'rescue'
       : plan.role === 'dolphin'
@@ -463,6 +468,20 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             dry,
           }),
         );
+  };
+
+  /** 烏賊：腕的開合（−1 收攏、+1 張開）和蠕動相位（弧度），量化後記起來 */
+  const SQUID_WRIGGLES = 8;
+  const squidFrame = (flare: number, phase: number | undefined, dry = false) => {
+    const f = Math.max(-1, Math.min(1, quant(flare, 0.5)));
+    const w =
+      phase === undefined ? -1 : wrap((phase / (Math.PI * 2)) * SQUID_WRIGGLES, SQUID_WRIGGLES);
+    return remember(`squid:${f}:${w}:${dry}`, () =>
+      squid(SQUID_STYLE, !dry, SQUID_RING, {
+        flare: f,
+        ...(w >= 0 ? { wriggle: (w / SQUID_WRIGGLES) * Math.PI * 2 } : {}),
+      }),
+    );
   };
 
   type Standing = ReturnType<typeof stand>[number];
@@ -1018,7 +1037,31 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
           const move = times.lead + times.leg * legs;
           const at = { x: spot.x, y: base + pose.lift, z: spot.z };
 
-          if (plan.role === 'creature' && plan.creature && !plan.dive) {
+          if (isSquid(plan) && !plan.dive) {
+            // 烏賊在海面上：尾鰭在前、腕在後，噴射一格一格前進。每一格先收攏腕猛推一把，
+            // 滑行時慢慢減速、腕再張開，到下一格又收攏
+            const seconds = elapsed / 1000;
+            const moving = pose.phase === 'move';
+            const at2 = (elapsed - times.lead) / (times.leg * legs);
+            const leg = Math.min(legs - 1, Math.max(0, Math.floor(at2 * legs)));
+            const legPhase = moving ? clamp01(at2 * legs - leg) : 0;
+            const jet = moving ? (leg + (1 - (1 - legPhase) ** 2.6)) / legs : pose.progress;
+            const jetSpot = along(route, jet);
+            const baseYaw = Math.atan2(first.base.elements[8]!, first.base.elements[0]!);
+            const swing =
+              easeInOut(span(elapsed, 0, times.leg * 0.3)) *
+              (1 - easeInOut(span(elapsed, move, move + times.tail)));
+            const turn = angleDiff(bowHeading(route, jet) + Math.PI, baseYaw) * swing;
+            const flare = moving
+              ? legPhase < 0.45
+                ? -1
+                : legPhase < 0.8
+                  ? -1 + 2 * span(legPhase, 0.45, 0.8)
+                  : 1 - 2 * span(legPhase, 0.92, 1)
+              : 0.5 * (1 - span(elapsed, move, move + times.tail));
+            first.mesh.geometry = squidFrame(flare, seconds * 6);
+            moveGhost(first, { x: jetSpot.x, y: base, z: jetSpot.z }, turn, 0, 1);
+          } else if (plan.role === 'creature' && plan.creature && !plan.dive) {
             // 平常的移動：鯊魚只露背鰭、鯨魚不噴水露出背和尾鰭、海蛇照常蠕動
             const kind = plan.creature;
             const seconds = elapsed / 1000;
@@ -1031,6 +1074,19 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             const rock =
               kind === 'whale' ? Math.sin(seconds * WHALE_ROCK_SPEED - 0.8) * WHALE_ROCK : 0;
             moveGhost(first, at, spot.heading * (1 - easeInOut(tail)), rock, 1);
+          } else if (isSquid(plan) && plan.dive) {
+            // 潛行（潛水骰 D 或板塊）：和其他生物一樣潛下去、水下游過去再浮出；腕一路開合
+            const flare = Math.sin(pose.progress * legs * Math.PI * 2) * 0.8;
+            first.mesh.geometry = squidFrame(flare, (elapsed / 1000) * 6, true);
+            const swing =
+              pose.phase === 'lead'
+                ? easeInOut(span(elapsed, 0, times.lead))
+                : pose.phase === 'tail'
+                  ? 1 - easeInOut(span(elapsed, move, move + times.tail))
+                  : 1;
+            moveGhost(first, at, angleDiff(spot.heading + Math.PI, 0) * swing, pose.tilt, 1);
+            pulse(out, { x: start.x, z: start.z }, span(elapsed, 0, times.lead), 0.9);
+            pulse(land, { x: end.x, z: end.z }, span(elapsed, move, move + times.tail), 0.9);
           } else if (plan.role === 'creature' && plan.creature) {
             const kind = plan.creature;
             const wiggle = pose.phase === 'move' ? Math.sin(pose.progress * Math.PI * 6) * 0.3 : 0;

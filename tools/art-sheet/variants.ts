@@ -14,7 +14,12 @@ import {
 import { PLAYER_VARIANTS } from './players';
 import { FIGURES } from './figures';
 import { SQUID_VARIANTS } from './squid';
-import { SQUID_RING, squid, type SquidRing } from '../../apps/web/src/paper/squidBody';
+import {
+  SQUID_RING,
+  squid,
+  type SquidPose,
+  type SquidRing,
+} from '../../apps/web/src/paper/squidBody';
 import { SQUID_LINEUP } from './squidLineup';
 
 export interface Variant {
@@ -121,6 +126,19 @@ export const VARIANTS: Record<string, readonly Variant[]> = {
       build: () => squid(undefined, true, ring),
     };
   }),
+  'squid-poses': (
+    [
+      ['腕張開 +1', { flare: 1 }],
+      ['平常', {}],
+      ['收攏 −0.5', { flare: -0.5 }],
+      ['收攏 −1（噴射）', { flare: -1 }],
+      ['蠕動 0', { wriggle: 0 }],
+      ['蠕動 π', { wriggle: Math.PI }],
+    ] as const satisfies readonly (readonly [string, SquidPose])[]
+  ).map(([name, pose]): Variant => ({
+    name,
+    build: () => squid(undefined, true, SQUID_RING, pose),
+  })),
   'ring-shark': ringList(RINGS.shark, (r) => shark(0, SHARK_REST, r)),
   'ring-whale': ringList(RINGS.whale, (r) => whale(1, WHALE_REST, r)),
   'ring-serpent': ringList(RINGS.serpent, (r) => serpent({ ring: r })),

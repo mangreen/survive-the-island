@@ -271,13 +271,48 @@ export interface SquidRing {
 }
 export const SQUID_RING: SquidRing = { rx: 0.9, rz: 0.36, dx: -0.2, dz: 0.08 };
 
+/** 烏賊的動作：flare 是腕張開（+1）或收攏（−1），wriggle 是腕和觸腕蠕動的相位（弧度） */
+export interface SquidPose {
+  readonly flare?: number;
+  readonly wriggle?: number;
+}
+
+/** 腕的根部（紙偶座標）：張開、收攏都以這條水平線為中心 */
+const ARM_ROOT = { x: 0.2, y: 0.16 };
+
+/**
+ * 只動腕和觸腕（x 在頭前方的部分）：離根部越遠動得越多。
+ * 收攏：腕往中線併攏（噴水前進時腕收在一起）；張開：往上下扇開；蠕動：沿著腕一路起伏。
+ */
+function flexArms(figure: THREE.BufferGeometry, { flare = 0, wriggle }: SquidPose) {
+  if (flare === 0 && wriggle === undefined) return;
+  const position = figure.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const reach = (position.getX(i) - ARM_ROOT.x) / 0.3;
+    if (reach <= 0) continue;
+    const grow = Math.min(1, reach);
+    const y = position.getY(i);
+    // 收攏最多縮到 35%、張開最多放大到 125%
+    const scale = 1 + (flare < 0 ? flare * 0.65 : flare * 0.25) * grow;
+    let next = ARM_ROOT.y + (y - ARM_ROOT.y) * scale;
+    if (wriggle !== undefined) {
+      const far = Math.min(1, (position.getX(i) - ARM_ROOT.x) / 0.9);
+      next += Math.sin(wriggle - position.getX(i) * 7) * 0.11 * far;
+    }
+    position.setY(i, next);
+  }
+  position.needsUpdate = true;
+}
+
 /** 縮到和其他海中生物差不多大、水平置中，再往後仰一點（俯視鏡頭才看得到紙片正面） */
 export function squid(
   style: Style = SQUID_STYLE,
   withRing = true,
   ring: SquidRing = SQUID_RING,
+  pose: SquidPose = {},
 ): THREE.BufferGeometry {
   const figure = squidParts(style);
+  flexArms(figure, pose);
   figure.translate(-0.22, 0, 0);
   figure.scale(0.85, 0.85, 0.85);
   figure.rotateX(-0.42);

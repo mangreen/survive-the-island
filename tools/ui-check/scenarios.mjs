@@ -395,6 +395,8 @@ const TRAVELS = [
   'creature-shark',
   'creature-whale',
   'creature-serpent',
+  'squid-move',
+  'squid-dive',
   'dive-shark',
   'dive-whale',
   'boat-riders',
