@@ -35,8 +35,9 @@ describe('配色辨識度', () => {
     });
   });
 
+  // 橘色為了和烏賊的珊瑚紅拉開，往亮橘（#ff9500）走，離沙地近一些，所以門檻放寬到 8（使用者選定）
   it.each([...PLAYER_COLORS])('玩家色 %s 和地面、海面、船身分得開', (color) => {
-    expect(closest(color, GROUND)).toBeGreaterThanOrEqual(12);
+    expect(closest(color, GROUND)).toBeGreaterThanOrEqual(color === PLAYER_COLORS[0] ? 8 : 12);
   });
 
   it.each([...PLAYER_COLORS])('玩家色 %s 和船身差距夠大（人坐在船上看得出來）', (color) => {
