@@ -14,6 +14,7 @@ import {
 import { PLAYER_VARIANTS } from './players';
 import { FIGURES } from './figures';
 import { SQUID_VARIANTS } from './squid';
+import { SQUID_RING, squid, type SquidRing } from '../../apps/web/src/paper/squidBody';
 import { SQUID_LINEUP } from './squidLineup';
 
 export interface Variant {
@@ -99,6 +100,27 @@ export const VARIANTS: Record<string, readonly Variant[]> = {
         }),
     },
   ],
+  'ring-squid': (
+    [
+      ['現況', {}],
+      ['圈往後 −0.12', { dx: -0.12 }],
+      ['圈往鏡頭 +0.08', { dz: 0.08 }],
+      ['後 −0.10／鏡頭 +0.04', { dx: -0.1, dz: 0.04 }],
+      ['後 −0.16／鏡頭 +0.08', { dx: -0.16, dz: 0.08 }],
+      ['後 −0.22／鏡頭 +0.12', { dx: -0.22, dz: 0.12 }],
+    ] as const satisfies readonly (readonly [string, Partial<SquidRing>])[]
+  ).map(([name, d]): Variant => {
+    const ring: SquidRing = {
+      rx: SQUID_RING.rx,
+      rz: SQUID_RING.rz,
+      dx: Math.round((SQUID_RING.dx + (('dx' in d && d.dx) || 0)) * 1000) / 1000,
+      dz: Math.round((SQUID_RING.dz + (('dz' in d && d.dz) || 0)) * 1000) / 1000,
+    };
+    return {
+      name: `${name}（dx ${ring.dx}、dz ${ring.dz}）`,
+      build: () => squid(undefined, true, ring),
+    };
+  }),
   'ring-shark': ringList(RINGS.shark, (r) => shark(0, SHARK_REST, r)),
   'ring-whale': ringList(RINGS.whale, (r) => whale(1, WHALE_REST, r)),
   'ring-serpent': ringList(RINGS.serpent, (r) => serpent({ ring: r })),

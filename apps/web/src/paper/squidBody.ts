@@ -262,16 +262,27 @@ export const SQUID_STYLE: Style = {
 };
 
 /** 水紋圈：比露出水面的身體大一點就好（半徑是縮放、後仰之後的值） */
-export const SQUID_RIPPLE = { rx: 0.9, rz: 0.36, centerX: -0.06 } as const;
+export interface SquidRing {
+  readonly rx: number;
+  readonly rz: number;
+  /** 圈心偏移：+x 是烏賊前進（腕）的方向、+z 朝鏡頭 */
+  readonly dx: number;
+  readonly dz: number;
+}
+export const SQUID_RING: SquidRing = { rx: 0.9, rz: 0.36, dx: -0.2, dz: 0.08 };
 
 /** 縮到和其他海中生物差不多大、水平置中，再往後仰一點（俯視鏡頭才看得到紙片正面） */
-export function squid(style: Style = SQUID_STYLE, withRing = true): THREE.BufferGeometry {
+export function squid(
+  style: Style = SQUID_STYLE,
+  withRing = true,
+  ring: SquidRing = SQUID_RING,
+): THREE.BufferGeometry {
   const figure = squidParts(style);
   figure.translate(-0.22, 0, 0);
   figure.scale(0.85, 0.85, 0.85);
   figure.rotateX(-0.42);
   figure.translate(0, 0, 0.1);
   if (!withRing) return figure;
-  const water = ripple(SQUID_RIPPLE.rx, SQUID_RIPPLE.rz).translate(SQUID_RIPPLE.centerX, 0, 0);
+  const water = ripple(ring.rx, ring.rz).translate(ring.dx, 0, ring.dz);
   return withWater(figure, water);
 }
