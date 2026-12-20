@@ -260,7 +260,6 @@ const fit = (style: Style) => () => {
 };
 
 const SPOT = PALETTE.cream;
-const CORAL = '#ff6f5a';
 
 /** 所有方案都是使用者選的 B 形狀（十腕＋兩條長觸腕＋斑點），只換配色 */
 export const SQUID_SCHEMES: Record<string, Style> = {
