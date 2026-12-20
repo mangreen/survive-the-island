@@ -12,7 +12,12 @@ import {
   type Hex,
   type Terrain,
 } from '../board/atlantis';
-import { DOLPHIN_JOINT, DOLPHIN_SIZE, EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
+import {
+  DOLPHIN_JOINT,
+  DOLPHIN_RIPPLE,
+  DOLPHIN_SIZE,
+  EXPLORER_ON_TILE as ON_TILE,
+} from '../paper/pieces';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -67,7 +72,7 @@ export type PlacedPiece = Spot &
         readonly player: number;
         readonly habitat: 'land' | 'sea' | 'camp';
       }
-    | { readonly kind: 'boat' | 'flame' | 'dolphin' | Creature }
+    | { readonly kind: 'boat' | 'flame' | 'dolphin' | 'ripple' | Creature }
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
@@ -76,6 +81,9 @@ export type PlacedPiece = Spot &
     /** 站在哪塊板塊（tile:格子）或坐在哪艘船（boat:編號） */
     readonly on?: string | undefined;
   };
+
+/** 海豚腳下水紋圈的鍵：跟著海豚一起被演出藏起來 */
+export const rippleKey = (key: string) => `ripple:${key}`;
 
 const explorerKey = (id: number | undefined) => (id === undefined ? undefined : `explorer:${id}`);
 
@@ -368,6 +376,20 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
             bob: spot.bob,
             key: explorerKey(item.rider.id),
             on: key,
+          });
+        }
+
+        // 腳下的水紋圈（不論載不載人）：平放在水面，中心在身體中段，和海豚同一個起伏
+        {
+          const along = DOLPHIN_RIPPLE.centerX * DOLPHIN_SIZE * size;
+          placed.push({
+            kind: 'ripple',
+            ...spot,
+            x: spot.x + Math.cos(yaw) * along,
+            z: spot.z - Math.sin(yaw) * along,
+            yaw,
+            scale: DOLPHIN_SIZE * size,
+            key: key === undefined ? undefined : rippleKey(key),
           });
         }
       } else if (item.type === 'swimmer') {

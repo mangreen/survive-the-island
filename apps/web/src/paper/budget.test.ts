@@ -7,7 +7,17 @@
 import { ISLAND_CELLS } from '@sti/rules';
 import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { boat, dolphin, explorerForms, floatRing, fruitTree, ripple, tile, tree } from './pieces';
+import {
+  boat,
+  dolphin,
+  dolphinRipple,
+  explorerForms,
+  floatRing,
+  fruitTree,
+  ripple,
+  tile,
+  tree,
+} from './pieces';
 import { volcano } from './spectacle';
 import { createRng } from './random';
 import { SHARK_REST, WHALE_REST, serpent, shark, whale } from './seaBodies';
@@ -19,13 +29,15 @@ const forms = explorerForms('#d33', 0);
 const FIGURES = {
   explorerLand: { tris: triangles(forms.land), cap: 520 },
   explorerSea: { tris: triangles(forms.sea), cap: 520 },
-  boat: { tris: triangles(boat()), cap: 170 },
+  // 船連同腳下的水紋圈（約 34 面）：原本 170，加圈後量到 204，上限 235
+  boat: { tris: triangles(boat()), cap: 235 },
   dolphin: { tris: triangles(dolphin()), cap: 320 },
   fruitTree: { tris: triangles(fruitTree(1, createRng(1))), cap: 590 },
   volcano: { tris: triangles(volcano()), cap: 1200 },
   tree: { tris: triangles(tree(1, createRng(1))), cap: 380 },
   floatRing: { tris: triangles(floatRing()), cap: 140 },
   ripple: { tris: triangles(ripple(1, 1)), cap: 70 },
+  dolphinRipple: { tris: triangles(dolphinRipple()), cap: 70 },
   shark: { tris: triangles(shark(0, SHARK_REST)), cap: 2700 },
   whale: { tris: triangles(whale(1, WHALE_REST)), cap: 2000 },
   serpent: { tris: triangles(serpent({})), cap: 3250 },

@@ -14,7 +14,16 @@ import {
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
 import { setMarksEnabled } from '../paper/playerShapes';
-import { TILE_TOP, TILE_YAW, boat, dolphin, flame, explorerForms, tile } from '../paper/pieces';
+import {
+  TILE_TOP,
+  TILE_YAW,
+  boat,
+  dolphin,
+  dolphinRipple,
+  flame,
+  explorerForms,
+  tile,
+} from '../paper/pieces';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
@@ -268,6 +277,7 @@ export function createBoardScene(
     shark: shark(),
     whale: whale(),
     dolphin: dolphin(),
+    ripple: dolphinRipple(),
     flame: flame(),
   };
 
@@ -401,7 +411,10 @@ export function createBoardScene(
         const role = piece.habitat === 'camp' ? 'still' : piece.habitat;
         add(geometry, { ...piece, role, color: piece.player });
       } else {
-        add(geometry, { ...piece, role: piece.kind === 'flame' ? 'still' : piece.kind });
+        add(geometry, {
+          ...piece,
+          role: piece.kind === 'flame' || piece.kind === 'ripple' ? 'still' : piece.kind,
+        });
       }
     }
     for (const [geometry, spots] of batches) instances(geometry, spots);

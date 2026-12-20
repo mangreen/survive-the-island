@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
 import { DOLPHIN_SIZE, dolphin, explorer, splash, withMark, type Habitat } from '../paper/pieces';
+import { rippleKey } from './layout';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
@@ -98,6 +99,9 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
 };
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+/** 海豚腳下的水紋圈跟著海豚一起藏、一起放回 */
+const withRipples = (keys: readonly string[]) =>
+  keys.flatMap((key) => (key.startsWith('dolphin:') ? [key, rippleKey(key)] : [key]));
 /** 探頭的海豚比游動的再小一點，才放得進一格的後方 */
 const PEEK_SIZE = 0.7;
 const CELL_CENTERS = CELLS.map(toWorld);
@@ -205,7 +209,8 @@ export function createPerformers(
   const unseen = (key: string | undefined) =>
     key !== undefined && (concealed.has(key) || veiled.has(key));
 
-  function hide(extra: readonly string[]) {
+  function hide(more: readonly string[]) {
+    const extra = withRipples(more);
     if (concealed.size === 0 && veiled.size === 0 && extra.length === 0) return;
     for (const actor of actors) {
       if (actor.key === undefined) continue;
@@ -319,14 +324,14 @@ export function createPerformers(
       peeking = key === null ? null : { key, started: null };
     },
     conceal(keys: readonly string[]) {
-      concealed = new Set(keys);
+      concealed = new Set(withRipples(keys));
     },
     /**
      * 暫時藏起這些棋子（連被選到時的替身也藏），回傳「放回去」的函式。
      * 每段演出只放回自己藏的；兩段演出重疊時，不會把對方還在演的棋子提早放出來。
      */
     veil(keys: readonly string[]) {
-      const mine = [...new Set(keys)];
+      const mine = [...new Set(withRipples(keys))];
       for (const key of mine) veiled.set(key, (veiled.get(key) ?? 0) + 1);
       let released = false;
       return () => {
