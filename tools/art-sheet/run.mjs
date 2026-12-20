@@ -84,7 +84,7 @@ for (const name of who) {
     ['-full', '&sea=0'],
   ]) {
     await page.goto(
-      `${origin}/?who=${name}${query}&dist=${DIST[name] ?? 5.2}${name.endsWith('-lineup') ? '&cw=3.6' : ''}&ly=${LOOK[name] ?? 0.12}`,
+      `${origin}/?who=${name}${query}&dist=${DIST[name] ?? 5.2}${name.endsWith('-lineup') ? '&cw=3.6' : ''}&ly=${LOOK[name] ?? 0.12}${name.startsWith('ring-') ? '&yaw=-0.5' : ''}`,
     );
     await page.waitForFunction(() => document.title === 'ready', null, { timeout: 60_000 });
     const file = join(out, `${name}${suffix}.png`);

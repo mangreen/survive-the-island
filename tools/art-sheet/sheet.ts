@@ -23,6 +23,8 @@ const COLS = CW > CELL ? 1 : Math.min(3, Math.max(1, list.length));
 const ROWS = Math.max(1, Math.ceil(list.length / COLS));
 /** ?sea=0：拿掉海面，看整隻（含水下的部分） */
 const showSea = params.get('sea') !== '0';
+/** ?yaw=：繞著垂直軸轉幾弧度（棋盤上的生物都斜斜朝著鏡頭） */
+const yaw = Number(params.get('yaw') ?? 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -68,6 +70,7 @@ list.forEach((variant, i) => {
   const geometry = variant.build();
   if (!showSea) geometry.groups = geometry.groups.filter((g) => g.materialIndex === 0);
   const mesh = new THREE.Mesh(geometry, geometry.groups.length > 0 ? [paper, water] : paper);
+  mesh.rotation.y = yaw;
   scene.add(mesh);
   const [cx, cy] = [(i % COLS) * CW, (ROWS - 1 - Math.floor(i / COLS)) * CELL];
   renderer.setViewport(cx, cy, CW, CELL);
