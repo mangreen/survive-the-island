@@ -4,6 +4,7 @@ import { SHARK_REST, WHALE_REST, serpent, shark, whale } from '../../apps/web/sr
 import { PLAYER_VARIANTS } from './players';
 import { FIGURES } from './figures';
 import { SQUID_VARIANTS } from './squid';
+import { SQUID_LINEUP } from './squidLineup';
 
 export interface Variant {
   readonly name: string;
@@ -15,6 +16,7 @@ export const VARIANTS: Record<string, readonly Variant[]> = {
   players: PLAYER_VARIANTS,
   ...FIGURES,
   squid: SQUID_VARIANTS,
+  'squid-lineup': SQUID_LINEUP,
   shark: [
     { name: '新版（水面比例同現況）', build: () => shark() },
     { name: '新版・浮出一點', build: () => shark(0, { ...SHARK_REST, sink: -0.35 }) },
