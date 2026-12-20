@@ -105,6 +105,24 @@ function sentences(
         });
         break;
       }
+      case 'squidPlaced':
+        say('squidPlaced', () => text.squidPlaced);
+        break;
+      case 'squidMoved':
+        say(`squid ${event.id}`, (n) => {
+          if (event.cause === 'tile') return text.dived(text.squidName);
+          return creaturesSteered && roller !== null
+            ? text.steered(name(roller), text.squidName, n)
+            : text.crawled(text.squidName, n);
+        });
+        break;
+      case 'squidRemoved':
+        say(`squidGone ${event.cause} ${event.id}`, (n) =>
+          event.cause === 'whirlpool'
+            ? text.squidRemoved.whirlpool(n)
+            : text.squidRemoved[event.cause],
+        );
+        break;
       case 'tilePlayed':
         say(`card ${event.player} ${event.tile}`, () =>
           text.played(name(event.player), t.game.cards[event.tile].label),
@@ -157,7 +175,11 @@ function sentences(
       case 'creatureRemoved': {
         const kind = creatures[event.creature];
         say(`gone ${event.cause} ${event.creature}`, (n) =>
-          event.cause === 'defense' ? text.repelled(kind) : text.swept(kind, n),
+          event.cause === 'defense'
+            ? text.repelled(kind)
+            : event.cause === 'squid'
+              ? text.whaleEaten
+              : text.swept(kind, n),
         );
         break;
       }

@@ -209,6 +209,39 @@ describe('平常的移動', () => {
     });
   });
 
+  it('烏賊被骰子移動：在海面游；鯨魚潛行牌讓它潛行', () => {
+    const swim = showFor(
+      [{ type: 'squidMoved', cause: 'die', id: 2, from: '1,1', to: '2,1' }],
+      view,
+    );
+    expect(swim).toMatchObject({
+      kind: 'travel',
+      trips: [{ key: 'squid:2', role: 'creature' }],
+    });
+    // 在海面游就不標潛行
+    expect(JSON.stringify(swim)).not.toContain('"dive"');
+    const dive = showFor(
+      [{ type: 'squidMoved', cause: 'tile', id: 2, from: '1,1', to: '4,4' }],
+      view,
+    );
+    expect(dive).toMatchObject({ trips: [{ key: 'squid:2', role: 'creature', dive: true }] });
+    // 潛水骰 D：潛入再浮出
+    const plunge = showFor(
+      [{ type: 'squidMoved', cause: 'die', id: 2, from: '1,1', to: '4,4', plunge: true }],
+      view,
+    );
+    expect(plunge).toMatchObject({ trips: [{ key: 'squid:2', dive: true }] });
+  });
+
+  it('烏賊放上海面：和放船一樣從上方落下', () => {
+    expect(showFor([{ type: 'squidPlaced', cause: 'sink', id: 3, cell: '2,2' }], view)).toEqual({
+      kind: 'place',
+      key: 'squid:3',
+      cell: '2,2',
+      onWater: true,
+    });
+  });
+
   it('船一步一步航行，載著的人跟著走；中途經過的格子記下來', () => {
     const boatMoved = (from: string, to: string): GameEvent => ({
       type: 'boatMoved',
