@@ -23,7 +23,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../apps/web');
 
 const SIZES = ['390x844', '844x390', '768x1024', '1366x768', '1920x1080'];
-const FRAME_MS = 250;
+const FRAME_MS = Number(process.env.FRAME_MS ?? 250);
 /** 總覽圖裡每張截圖縮到這個高度 */
 const THUMB = 270;
 
@@ -151,11 +151,14 @@ async function run(name, size) {
     ? JSON.parse(readFileSync(join(here, 'positions', `${scenario.position}.json`), 'utf8'))
     : undefined;
   await page.addInitScript(
-    ([saved, ms]) => {
+    ([saved, ms, slow]) => {
       window.uiCheckPosition = saved;
-      window.requestAnimationFrame = (draw) => setTimeout(() => draw(performance.now()), ms);
+      // SLOW=0.15：畫面上的時間只走 15%，演出慢動作，截圖才抓得到每個階段
+      const start = performance.now();
+      const clock = () => start + (performance.now() - start) * slow;
+      window.requestAnimationFrame = (draw) => setTimeout(() => draw(clock()), ms);
     },
-    [position, FRAME_MS],
+    [position, FRAME_MS, Number(process.env.SLOW ?? 1)],
   );
 
   /** 用程式按按鈕：不必等軟體繪圖的畫面靜止 */
