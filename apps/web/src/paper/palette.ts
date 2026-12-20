@@ -2,8 +2,8 @@
 export const PALETTE = {
   ink: '#3a2a20',
   cream: '#f4ead2',
-  sea: '#4f8c99',
-  seaDeep: '#3f7787',
+  sea: '#478290',
+  seaDeep: '#376e7f',
   seaLight: '#79aeb1',
   seaFoam: '#cfe2d6',
   gridLine: '#d7e6da',

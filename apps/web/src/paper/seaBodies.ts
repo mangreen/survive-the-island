@@ -391,7 +391,14 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
       ),
     ),
   ];
-  return finish(merge(parts), pose, SHARK_SIZE, ripple(0.62, 0.31), SHARK_CENTER, 0.32);
+  return finish(
+    merge(parts),
+    pose,
+    SHARK_SIZE,
+    ripple(0.66, 0.32).translate(-0.28, 0, -0.03),
+    SHARK_CENTER,
+    0.32,
+  );
 }
 
 /** 游動時只露出背鰭：朝 +x 游，鰭尖往後掠 */
@@ -631,7 +638,15 @@ export function whale(spray = 1, pose: Dress = WHALE_REST): THREE.BufferGeometry
     // 背上噴水；spray 是 0 就不噴（游動時）
     ...(spray > 0 ? [spoutOf(spray, wh([505, 270]))] : []),
   ];
-  return finish(merge(parts), pose, WHALE_SIZE, ripple(0.9, 0.45), WHALE_CENTER, 0.53, -0.35);
+  return finish(
+    merge(parts),
+    pose,
+    WHALE_SIZE,
+    ripple(1.02, 0.42).translate(0.04, 0, -0.07),
+    WHALE_CENTER,
+    0.53,
+    -0.35,
+  );
 }
 
 /** 鯨魚在海中游動：不噴水，水面比例照參考線（約四分之一露出），頭微低、尾鰭翹起並上下拍（flap） */
@@ -890,7 +905,7 @@ export function serpent({
   bendGeometry(figure, { curl, pivot: SERPENT_PIVOT });
   figure.translate(-SERPENT_PIVOT, 0, 0);
   figure.scale(SERPENT_SIZE, SERPENT_SIZE, SERPENT_SIZE);
-  return withWater(leanBack(figure), dry ? null : ripple(0.82, 0.42));
+  return withWater(leanBack(figure), dry ? null : ripple(0.93, 0.42).translate(-0.04, 0, -0.06));
 }
 
 export { addBend };
