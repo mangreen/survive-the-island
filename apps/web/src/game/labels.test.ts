@@ -115,3 +115,34 @@ describe('海豚與潛水骰的文字', () => {
     expect(subjectLabel(view, subject, [subject])).toBe('海豚 1');
   });
 });
+
+describe('烏賊的提示文字', () => {
+  const turn = (phase: object, whales: number, squids: number) =>
+    ({
+      ...view,
+      whales: Array.from({ length: whales }, (_, id) => ({ id, cell: '0,0' })),
+      squids: Array.from({ length: squids }, (_, id) => ({ id, cell: '0,0' })),
+      phase: { kind: 'turn', player: 0, ...phase },
+    }) as unknown as PlayerView;
+  const pick = { step: 'creature', die: 'whale' };
+
+  it('骰到鯨魚：只有鯨魚說鯨魚、鯨魚和烏賊都在說「鯨魚／烏賊」、只剩烏賊說烏賊', () => {
+    expect(promptText(turn(pick, 2, 0), [])).toBe('選一隻鯨魚移動，也可以不移動。');
+    expect(promptText(turn(pick, 2, 1), [])).toBe('選一隻鯨魚／烏賊移動，也可以不移動。');
+    expect(promptText(turn(pick, 0, 1), [])).toBe('選一隻烏賊移動，也可以不移動。');
+  });
+
+  it('其他骰面不受烏賊影響', () => {
+    expect(promptText(turn({ step: 'creature', die: 'shark' }, 2, 1), [])).toBe(
+      '選一隻鯊魚移動，也可以不移動。',
+    );
+  });
+
+  it('防禦：烏賊在攻擊就說烏賊，鯨魚攻擊仍說鯨魚', () => {
+    const defend = (squid: boolean) =>
+      turn({ step: 'defend', die: 'whale', ask: [0], ...(squid && { squid: true }) }, 2, 1);
+    const tile: Action[] = [{ type: 'defend', player: 0 }];
+    expect(promptText(defend(true), tile)).toBe('烏賊要攻擊紅框那一格。要用防禦板塊趕走牠嗎？');
+    expect(promptText(defend(false), tile)).toBe('鯨魚要攻擊紅框那一格。要用防禦板塊趕走牠嗎？');
+  });
+});

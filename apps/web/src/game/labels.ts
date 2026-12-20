@@ -2,7 +2,7 @@
 import type { Action, HandKind, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 import type { Subject } from './choices';
-import type { NameOf } from './describe';
+import { dieName, type NameOf } from './describe';
 
 /** 人物現在在哪裡（地形、船上、海中） */
 export function explorerPlace(view: PlayerView, id: number): string {
@@ -201,11 +201,11 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
   const has = (type: Action['type']) => actions.some((a) => a.type === type);
   switch (phase.step) {
     case 'creature':
-      return has('creatureRandom')
-        ? text.creatureNature
-        : text.creature(t.game.creatures[phase.die]);
+      return has('creatureRandom') ? text.creatureNature : text.creature(dieName(view, phase.die));
     case 'defend':
-      return (has('defend') ? text.defend : text.defendNoTile)(t.game.creatures[phase.die]);
+      return (has('defend') ? text.defend : text.defendNoTile)(
+        dieName(view, phase.die, phase.squid === true),
+      );
     case 'sink':
       return has('sinkRandom') ? text.sinkNature : text.sink;
     case 'play':
