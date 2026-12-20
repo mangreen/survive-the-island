@@ -80,6 +80,18 @@ function flapTail(figure: THREE.BufferGeometry, flap: number, hinge: number, rea
  * 水面上下的比例照參考線：raise 是把身體往上抬多少（等於把水面往下移），
  * 彎好、縮到合適大小，平常在腳下接上水面的紙紋圈（水面不跟著彎，不透明，擋住水下的身體）。
  */
+/** 水紋圈的橢圓半徑與圓心偏移（模型座標，+x 是游的方向、+z 朝鏡頭） */
+export interface RingFit {
+  readonly rx: number;
+  readonly rz: number;
+  readonly dx: number;
+  readonly dz: number;
+}
+const ringOf = ({ rx, rz, dx, dz }: RingFit) => ripple(rx, rz).translate(dx, 0, dz);
+export const SHARK_RING: RingFit = { rx: 0.66, rz: 0.32, dx: -0.28, dz: -0.03 };
+export const WHALE_RING: RingFit = { rx: 1.02, rz: 0.42, dx: 0.04, dz: -0.07 };
+export const SERPENT_RING: RingFit = { rx: 0.93, rz: 0.42, dx: -0.04, dz: -0.06 };
+
 function finish(
   figure: THREE.BufferGeometry,
   { dry, sink = 0, flap = 0, ...bend }: Dress,
@@ -131,7 +143,11 @@ const mouthFront = (): Px[] => [
 ];
 
 /** bite 是下顎往上合的程度：0 張最開，0.62 合起來 */
-export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry {
+export function shark(
+  bite = 0,
+  pose: Dress = SHARK_REST,
+  ring: RingFit = SHARK_RING,
+): THREE.BufferGeometry {
   const gape = Math.max(0, 1 - bite / 0.62); // 1 全開、0 合起來
   const lip = (t: number): Px => mouthLip(t);
   const upperTeeth: Point[][] = Array.from({ length: 4 }, (_, i) => {
@@ -391,14 +407,7 @@ export function shark(bite = 0, pose: Dress = SHARK_REST): THREE.BufferGeometry 
       ),
     ),
   ];
-  return finish(
-    merge(parts),
-    pose,
-    SHARK_SIZE,
-    ripple(0.66, 0.32).translate(-0.28, 0, -0.03),
-    SHARK_CENTER,
-    0.32,
-  );
+  return finish(merge(parts), pose, SHARK_SIZE, ringOf(ring), SHARK_CENTER, 0.32);
 }
 
 /** 游動時只露出背鰭：朝 +x 游，鰭尖往後掠 */
@@ -537,7 +546,11 @@ function spoutOf(spray = 1, base: Point = [0.25, 0.52]): THREE.BufferGeometry {
 }
 
 /** spray 是水柱噴出的大小，1 是平常的樣子 */
-export function whale(spray = 1, pose: Dress = WHALE_REST): THREE.BufferGeometry {
+export function whale(
+  spray = 1,
+  pose: Dress = WHALE_REST,
+  ring: RingFit = WHALE_RING,
+): THREE.BufferGeometry {
   const pleats: Px[][] = [
     [
       [610, 415],
@@ -638,15 +651,7 @@ export function whale(spray = 1, pose: Dress = WHALE_REST): THREE.BufferGeometry
     // 背上噴水；spray 是 0 就不噴（游動時）
     ...(spray > 0 ? [spoutOf(spray, wh([505, 270]))] : []),
   ];
-  return finish(
-    merge(parts),
-    pose,
-    WHALE_SIZE,
-    ripple(1.02, 0.42).translate(0.04, 0, -0.07),
-    WHALE_CENTER,
-    0.53,
-    -0.35,
-  );
+  return finish(merge(parts), pose, WHALE_SIZE, ringOf(ring), WHALE_CENTER, 0.53, -0.35);
 }
 
 /** 鯨魚在海中游動：不噴水，水面比例照參考線（約四分之一露出），頭微低、尾鰭翹起並上下拍（flap） */
@@ -668,6 +673,8 @@ export interface SerpentPose {
   readonly curl?: number;
   /** 整隻離開水面時不墊水紋圈 */
   readonly dry?: boolean;
+  /** 水紋圈的大小與位置；樣張比較用 */
+  readonly ring?: RingFit;
 }
 
 export const SERPENT_REST_CURL = 0;
@@ -682,6 +689,7 @@ export function serpent({
   tongue = 0,
   curl = SERPENT_REST_CURL,
   dry = false,
+  ring = SERPENT_RING,
 }: SerpentPose = {}): THREE.BufferGeometry {
   const centre = smooth(
     seapeOf([
@@ -905,7 +913,7 @@ export function serpent({
   bendGeometry(figure, { curl, pivot: SERPENT_PIVOT });
   figure.translate(-SERPENT_PIVOT, 0, 0);
   figure.scale(SERPENT_SIZE, SERPENT_SIZE, SERPENT_SIZE);
-  return withWater(leanBack(figure), dry ? null : ripple(0.93, 0.42).translate(-0.04, 0, -0.06));
+  return withWater(leanBack(figure), dry ? null : ringOf(ring));
 }
 
 export { addBend };
