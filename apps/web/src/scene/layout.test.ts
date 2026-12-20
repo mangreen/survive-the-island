@@ -3,7 +3,7 @@ import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
 import { toWorld } from '../board/atlantis';
 import { demoLayout } from './demoLayout';
-import { arrange, jitter, shareCell, shareTile, type BoardLayout } from './layout';
+import { SEA_PIECE_Y, arrange, jitter, shareCell, shareTile, type BoardLayout } from './layout';
 import { CAMPS, CAMP_RADIUS, CELLS, HEX_RADIUS, hexKey } from '../board/atlantis';
 import { cellAtPoint, isleAtPoint } from './layout';
 import { viewLayout } from './viewLayout';
@@ -37,6 +37,31 @@ describe('arrange', () => {
     const hex = { c: 3, r: 1 };
     const [piece] = arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS);
     expect(spotKey(piece!)).toBe(spotKey(toWorld(hex)));
+  });
+
+  it('停在海裡的海豚腳下有平放的水紋圈：載人、不載人都有，並跟著海豚的鍵與起伏', () => {
+    const hex = { c: 2, r: 2 };
+    const swimmer = { hex, player: 1, onTile: false, id: 7 };
+    for (const dolphins of [[{ hex, id: 3 }], [{ hex, id: 3, protects: 7 }]]) {
+      const pieces = arrange({ ...EMPTY, dolphins, explorers: [swimmer] }, HEIGHTS);
+      const dolphin = pieces.find((p) => p.kind === 'dolphin')!;
+      const rings = pieces.filter((p) => p.kind === 'ripple');
+      expect(rings).toHaveLength(1);
+      const ring = rings[0]!;
+      expect(ring.key).toBe('ripple:dolphin:3');
+      expect(ring.bob).toBe(dolphin.bob);
+      expect(ring.yaw).toBe(dolphin.yaw);
+      // 平放：不抬頭、不後仰；高度在水面，不跟著海豚下沉或抬高
+      expect(ring.tilt).toBeUndefined();
+      expect(ring.lean).toBeUndefined();
+      expect(ring.y).toBeCloseTo(SEA_PIECE_Y, 6);
+    }
+  });
+
+  it('沒有編號的海豚也有水紋圈，只是沒有鍵', () => {
+    const [, ring] = arrange({ ...EMPTY, dolphins: [{ hex: { c: 2, r: 2 } }] }, HEIGHTS);
+    expect(ring?.kind).toBe('ripple');
+    expect(ring?.key).toBeUndefined();
   });
 
   it('海豚放在格子裡；受保護的泳者騎在牠背上，跟著一起起伏、不另外占位', () => {

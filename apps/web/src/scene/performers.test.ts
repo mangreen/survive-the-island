@@ -76,4 +76,36 @@ describe('演出時藏起真的棋子', () => {
     expect(stands().some((stand) => stand.visible)).toBe(false);
     second();
   });
+
+  it('海豚被藏起來時，腳下的水紋圈跟著藏；放回去一起露面', () => {
+    const paper = new THREE.MeshBasicMaterial();
+    const performers = createPerformers(paper, paper, []);
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), paper, 2);
+    const base = new THREE.Matrix4().makeTranslation(1, 0, 1);
+    mesh.setMatrixAt(0, base);
+    mesh.setMatrixAt(1, base);
+    const make = (index: number, key: string, kind: Actor['kind']): Actor => ({
+      mesh,
+      index,
+      base,
+      bob: undefined,
+      key,
+      on: undefined,
+      kind,
+      color: undefined,
+    });
+    performers.place([make(0, 'dolphin:4', 'dolphin'), make(1, 'ripple:dolphin:4', 'still')]);
+    const shown = (index: number) => {
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(index, matrix);
+      return matrix.elements[0] !== 0;
+    };
+    const release = performers.veil(['dolphin:4']);
+    performers.update(1, true);
+    expect(shown(0)).toBe(false);
+    expect(shown(1)).toBe(false);
+    release();
+    expect(shown(0)).toBe(true);
+    expect(shown(1)).toBe(true);
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
-import { boat, explorer, tile } from './pieces';
+import { boat, dolphinRipple, explorer, tile } from './pieces';
 import { SHARK_REST, shark } from './seaBodies';
 import { createRng } from './random';
 import { SURFACES, createSurfaceData, type Surface } from './surfaces';
@@ -74,7 +74,15 @@ describe('紙紋標記', () => {
 
   it('棋子和船維持素面，才能從地面跳出來', () => {
     expect(used(explorer(PALETTE.cream))).toEqual([]);
-    expect(used(boat())).toEqual([]);
+    // 船身是素面；腳下的水紋圈用海的紙紋（和海上生物一樣）
+    expect(used(boat())).toEqual(['water']);
+  });
+
+  it('停在海裡的海豚的水紋圈只有水的紙紋，而且整塊都用水的材質', () => {
+    const ring = dolphinRipple();
+    expect(used(ring)).toEqual(['water']);
+    expect(ring.groups.length).toBeGreaterThan(0);
+    expect(ring.groups.every((g) => g.materialIndex === 1)).toBe(true);
   });
 
   it('生物腳下的水面跟海用同一種紙紋；離水（躍出）時不墊水紋圈', () => {
