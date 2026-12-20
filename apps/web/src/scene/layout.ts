@@ -100,11 +100,20 @@ export const SEA_PIECE_Y = 0.1;
 const BOAT_SEATS = [-0.42, 0.02, 0.46];
 const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
-const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
-  serpent: 1.15,
+export const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
+  serpent: 1.02,
   shark: 1.15,
-  whale: 1.05,
+  whale: 0.86,
   squid: 1.1,
+};
+/** 生物連同水紋圈的整體中心不在棋子原點：整隻平移（世界座標，乘上和人共用一格時的縮放），讓圈和身體都留在格子內 */
+export const SEA_SHIFT: Readonly<
+  Record<Creature | 'squid', { readonly x: number; readonly z: number }>
+> = {
+  serpent: { x: 0.12, z: 0 },
+  shark: { x: 0.14, z: 0 },
+  whale: { x: -0.12, z: 0 },
+  squid: { x: 0, z: 0 },
 };
 const SEA_SPIN: Readonly<Record<Creature | 'squid', number>> = {
   serpent: 0.7,
@@ -423,9 +432,12 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
           key: explorerKey(item.id),
         });
       } else {
+        const shift = SEA_SHIFT[item.type];
         placed.push({
           kind: item.type,
           ...spot,
+          x: spot.x + shift.x * size,
+          z: spot.z + shift.z * size,
           yaw: swing(seed, SEA_SPIN[item.type]),
           scale: SEA_SIZE[item.type] * size,
           key:
