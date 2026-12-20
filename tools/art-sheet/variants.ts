@@ -77,6 +77,28 @@ export const VARIANTS: Record<string, readonly Variant[]> = {
   players: PLAYER_VARIANTS,
   ...FIGURES,
   squid: SQUID_VARIANTS,
+  'ring-pick': [
+    { name: '鯊魚 現況', build: () => shark() },
+    { name: '鯨魚 現況', build: () => whale() },
+    { name: '海蛇 現況', build: () => serpent() },
+    {
+      name: '鯊魚 前+0.10／鏡頭+0.10',
+      build: () =>
+        shark(0, SHARK_REST, { ...SHARK_RING, dx: SHARK_RING.dx + 0.1, dz: SHARK_RING.dz + 0.1 }),
+    },
+    {
+      name: '鯨魚 前+0.20／鏡頭+0.14',
+      build: () =>
+        whale(1, WHALE_REST, { ...WHALE_RING, dx: WHALE_RING.dx + 0.2, dz: WHALE_RING.dz + 0.14 }),
+    },
+    {
+      name: '海蛇 後-0.10／鏡頭+0.14',
+      build: () =>
+        serpent({
+          ring: { ...SERPENT_RING, dx: SERPENT_RING.dx - 0.1, dz: SERPENT_RING.dz + 0.14 },
+        }),
+    },
+  ],
   'ring-shark': ringList(RINGS.shark, (r) => shark(0, SHARK_REST, r)),
   'ring-whale': ringList(RINGS.whale, (r) => whale(1, WHALE_REST, r)),
   'ring-serpent': ringList(RINGS.serpent, (r) => serpent({ ring: r })),
