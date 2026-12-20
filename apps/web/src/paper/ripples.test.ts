@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { SEA_SHIFT, SEA_SIZE } from '../scene/layout';
 import { serpent, shark, whale } from './seaBodies';
 import { squid } from './squidBody';
 
@@ -39,22 +40,42 @@ describe('水紋圈要像游泳圈：蓋得住露出水面的身體', () => {
     expect(ring.length).toBeGreaterThan(0);
     for (const axis of ['x', 'z'] as const) {
       const [a, r] = [range(body, axis), range(ring, axis)];
-      // 允許尾鰭、背鰭尖端少量出圈
-      expect(r.min, `${axis} 左`).toBeLessThanOrEqual(a.min + 0.06);
-      expect(r.max, `${axis} 右`).toBeGreaterThanOrEqual(a.max - 0.06);
+      // 圈位置是使用者挑的：尾鰭、背鰭尖端可以出圈（x 方向最多 0.3），側向只容許一點點
+      const slack = axis === 'x' ? 0.3 : 0.06;
+      expect(r.min, `${axis} 左`).toBeLessThanOrEqual(a.min + slack);
+      expect(r.max, `${axis} 右`).toBeGreaterThanOrEqual(a.max - slack);
     }
   });
+});
 
-  it('圈不超過一格太多：長半徑乘上棋子倍率不超過外接圓半徑的 1.0 倍', () => {
-    // 六角格外接圓半徑 1.155；圈的長邊中心偏移 + 半徑，乘上 layout 的 SEA_SIZE
-    const reach = (figure: THREE.BufferGeometry, size: number) => {
-      const ring = vertices(figure, 1, () => true);
-      const x = range(ring, 'x');
-      return Math.max(Math.abs(x.min), Math.abs(x.max)) * size;
-    };
-    expect(reach(serpent({}), 1.15)).toBeLessThanOrEqual(1.155);
-    expect(reach(whale(), 1.05)).toBeLessThanOrEqual(1.155);
-    expect(reach(shark(), 1.15)).toBeLessThanOrEqual(1.155);
-    expect(reach(squid(), 1.1)).toBeLessThanOrEqual(1.155);
+describe('水紋圈和身體都留在自己的格子裡（單獨一隻、各種朝向）', () => {
+  // 尖頂六角格：左右是平邊（內切圓半徑 1），上下是尖角
+  const slack = (x: number, z: number) =>
+    Math.min(
+      ...[
+        [1, 0],
+        [0.5, Math.sqrt(3) / 2],
+        [0.5, -Math.sqrt(3) / 2],
+      ].map(([a, b]) => 1 - Math.abs(a! * x + b! * z)),
+    );
+  it.each([
+    ['鯊魚', 'shark', shark()],
+    ['鯨魚', 'whale', whale()],
+    ['海蛇', 'serpent', serpent({})],
+  ] as const)('%s', (_, type, figure) => {
+    const points = [...vertices(figure, 0, (p) => p.y > 0), ...vertices(figure, 1, () => true)];
+    const size = SEA_SIZE[type];
+    const shift = SEA_SHIFT[type];
+    let worst = Infinity;
+    // layout 的朝向在 ±0.35 弧度內
+    for (const yaw of [-0.35, -0.17, 0, 0.17, 0.35]) {
+      const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+      for (const p of points) {
+        const x = (c * p.x + s * p.z) * size + shift.x;
+        const z = (-s * p.x + c * p.z) * size + shift.z;
+        worst = Math.min(worst, slack(x, z));
+      }
+    }
+    expect(worst).toBeGreaterThanOrEqual(0);
   });
 });

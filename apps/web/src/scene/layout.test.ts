@@ -3,7 +3,15 @@ import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
 import { toWorld } from '../board/atlantis';
 import { demoLayout } from './demoLayout';
-import { SEA_PIECE_Y, arrange, jitter, shareCell, shareTile, type BoardLayout } from './layout';
+import {
+  SEA_PIECE_Y,
+  SEA_SHIFT,
+  arrange,
+  jitter,
+  shareCell,
+  shareTile,
+  type BoardLayout,
+} from './layout';
 import { CAMPS, CAMP_RADIUS, CELLS, HEX_RADIUS, hexKey } from '../board/atlantis';
 import { cellAtPoint, isleAtPoint } from './layout';
 import { viewLayout } from './viewLayout';
@@ -33,10 +41,13 @@ describe('arrange', () => {
     }
   });
 
-  it('單獨一個海上棋子放在格子正中間', () => {
+  it('單獨一個海上棋子放在格子正中間（生物只多一個固定的平移，讓圈和身體都在格內）', () => {
     const hex = { c: 3, r: 1 };
     const [piece] = arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS);
-    expect(spotKey(piece!)).toBe(spotKey(toWorld(hex)));
+    const { x, z } = toWorld(hex);
+    expect(spotKey(piece!)).toBe(spotKey({ x: x + SEA_SHIFT.shark.x, z: z + SEA_SHIFT.shark.z }));
+    const [boat] = arrange({ ...EMPTY, boats: [hex] }, HEIGHTS);
+    expect(spotKey(boat!)).toBe(spotKey({ x, z }));
   });
 
   it('停在海裡的海豚腳下有平放的水紋圈：載人、不載人都有，並跟著海豚的鍵與起伏', () => {
