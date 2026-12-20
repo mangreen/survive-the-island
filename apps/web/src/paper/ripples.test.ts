@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { serpent, shark, whale } from './seaBodies';
+import { squid } from './squidBody';
 
 /** 把幾何裡某一層材質（0 = 紙、1 = 水）的頂點抓出來 */
 function vertices(
@@ -30,6 +31,7 @@ describe('水紋圈要像游泳圈：蓋得住露出水面的身體', () => {
     ['鯊魚', shark()],
     ['鯨魚', whale()],
     ['海蛇', serpent({})],
+    ['烏賊', squid()],
   ])('%s', (_, figure) => {
     const body = vertices(figure, 0, (p) => p.y > 0);
     const ring = vertices(figure, 1, () => true);
@@ -53,5 +55,6 @@ describe('水紋圈要像游泳圈：蓋得住露出水面的身體', () => {
     expect(reach(serpent({}), 1.15)).toBeLessThanOrEqual(1.155);
     expect(reach(whale(), 1.05)).toBeLessThanOrEqual(1.155);
     expect(reach(shark(), 1.15)).toBeLessThanOrEqual(1.155);
+    expect(reach(squid(), 1.1)).toBeLessThanOrEqual(1.155);
   });
 });

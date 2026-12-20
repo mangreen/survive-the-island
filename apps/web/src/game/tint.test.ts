@@ -14,6 +14,12 @@ describe('subjectTint', () => {
     expect(subjectTint(view, subject)).toBe(PLAYER_COLORS[2]);
   });
 
+  it('烏賊有自己的代表色，不和鯨魚共用', () => {
+    const subject: Subject = { key: 'squid:2', kind: 'squid', id: 2, cell: null };
+    expect(subjectTint(view, subject)).toBe(TINTS.squid);
+    expect(TINTS.squid).not.toBe(TINTS.whale);
+  });
+
   it('三種生物各有自己的代表色，船是棕色，選格子沒有', () => {
     const tints = (['serpent', 'shark', 'whale'] as const).map((creature) =>
       subjectTint(view, { key: creature, kind: 'creature', creature, id: 0, cell: null }),
@@ -45,7 +51,7 @@ describe('代表色的辨識度（OKLab ×100）', () => {
 
   it('海蛇紅和目標框線的紅至少差 10、其他代表色和框線色至少差 17', () => {
     expect(distance(TINTS.serpent, MARK_COLORS.target)).toBeGreaterThanOrEqual(10);
-    for (const tint of [TINTS.boat, TINTS.shark, TINTS.whale]) {
+    for (const tint of [TINTS.boat, TINTS.shark, TINTS.whale, TINTS.squid]) {
       expect(distance(tint, MARK_COLORS.target)).toBeGreaterThanOrEqual(17);
       expect(distance(tint, MARK_COLORS.selected)).toBeGreaterThanOrEqual(17);
     }
