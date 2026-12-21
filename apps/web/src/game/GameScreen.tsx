@@ -29,7 +29,7 @@ import {
   type Selection,
   type Subject,
 } from './choices';
-import { playerToAct, spaced, statusText, type NameOf } from './describe';
+import { cardText, playerToAct, spaced, squidModeOf, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
@@ -205,10 +205,12 @@ export function GameScreen({
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
   const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
 
+  const squidMode = squidModeOf(view.settings);
   const items = logItems(history, {
     name,
     ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
     creaturesSteered: view.settings.creatures === 'player',
+    squid: squidMode,
   });
   const news = items
     .filter((item): item is LogItem & { kind: 'news' } => item.kind === 'news')
@@ -382,7 +384,10 @@ export function GameScreen({
   const cardMessage =
     deciding && !picking && !target
       ? chosenTool
-        ? text.cardChosen(text.cards[chosenTool].label, text.cards[chosenTool].effect)
+        ? text.cardChosen(
+            cardText(chosenTool, squidMode).label,
+            cardText(chosenTool, squidMode).effect,
+          )
         : promptText(view, actions)
       : null;
   const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
@@ -525,6 +530,7 @@ export function GameScreen({
             key={step}
             roller={inline(show.player)}
             die={show.die}
+            squid={squidMode}
             wasted={show.wasted}
             rolling={busy}
             rollMs={dieTimes(showFast).roll}
@@ -536,6 +542,7 @@ export function GameScreen({
             key={step}
             roller={inline(show.player)}
             face={show.face}
+            squid={squidMode}
             reach={show.reach}
             wasted={show.wasted}
             rolling={busy}
@@ -640,7 +647,7 @@ export function GameScreen({
                   aria-pressed={chosenTool === tool}
                   onClick={() => select({ ...NOTHING, tool: chosenTool === tool ? null : tool })}
                 >
-                  {text.cards[tool].label}
+                  {cardText(tool, squidMode).label}
                 </button>
               ))}
             {[...dockButtons].map(([label, action]) => (

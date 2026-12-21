@@ -1,5 +1,5 @@
 /** 把畫面資料換成給人看的文字。 */
-import type { Creature, PlayerId, PlayerView } from '@sti/rules';
+import { ruleOptions, type Creature, type PlayerId, type PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 
 /** 骰面的生物名：鯨魚面也能動烏賊，所以場上有烏賊時要說清楚（防禦烏賊就直接說烏賊） */
@@ -10,6 +10,29 @@ export function dieName(view: PlayerView, die: Creature, squidAttack?: boolean):
   const squids = (view.squids?.length ?? 0) > 0;
   if (!squids) return t.game.creatures.whale;
   return view.whales.length > 0 ? whaleDie.both : whaleDie.squid;
+}
+
+export type SquidMode = 'off' | 'add' | 'replace';
+
+/** 這局的烏賊模式 */
+export const squidModeOf = (settings: PlayerView['settings']): SquidMode =>
+  ruleOptions(settings).squid;
+
+/** 鯨魚面（紅骰和潛水骰都有）依烏賊模式叫什麼：加入時兩種都會動，取代時只剩烏賊 */
+export function whaleFaceName(mode: SquidMode): string {
+  const whaleDie = t.game.whaleDie;
+  return mode === 'off' ? t.game.creatures.whale : mode === 'add' ? whaleDie.both : whaleDie.squid;
+}
+
+/** 手牌的名稱與說明：鯨魚防禦、鯨魚潛行在烏賊加入或取代鯨魚時有不同說法 */
+export function cardText(
+  card: keyof typeof t.game.cards,
+  mode: SquidMode,
+): { readonly label: string; readonly effect: string } {
+  if (mode !== 'off' && (card === 'whaleDefense' || card === 'whaleDive')) {
+    return t.game.squidCards[mode][card];
+  }
+  return t.game.cards[card];
 }
 
 export type NameOf = (player: PlayerId) => string;

@@ -4,7 +4,7 @@
  */
 import type { GameEvent, HandKind, PlayerId } from '@sti/rules';
 import { t } from '../i18n';
-import { spaced, type NameOf } from './describe';
+import { cardText, spaced, whaleFaceName, type NameOf, type SquidMode } from './describe';
 
 export interface LogStep {
   /** 第幾步發生的 */
@@ -30,6 +30,8 @@ export interface LogNames {
   readonly ownerOf: (explorer: number) => PlayerId;
   /** 生物由擲骰的人移動（不是自然模式） */
   readonly creaturesSteered: boolean;
+  /** 烏賊模式；沒給就當作沒開烏賊 */
+  readonly squid?: SquidMode;
 }
 
 /** 玩家需要停下來看清楚的事 */
@@ -56,11 +58,14 @@ interface Clause {
 /** roller 是最近一次擲生物骰的人；移動生物的事件本身沒有記是誰 */
 function sentences(
   { events, gained }: LogStep,
-  { name, ownerOf, creaturesSteered }: LogNames,
+  { name, ownerOf, creaturesSteered, squid = 'off' }: LogNames,
   roller: PlayerId | null,
 ): string[] {
   const text = t.game.log;
   const creatures = t.game.creatures;
+  /** 擲到的骰面叫什麼：鯨魚面依烏賊模式 */
+  const dieLabel = (die: keyof typeof creatures) =>
+    die === 'whale' ? whaleFaceName(squid) : creatures[die];
   const clauses = new Map<string, Clause>();
   const say = (key: string, render: Clause['text'], times = 1) => {
     const count = (clauses.get(key)?.count ?? 0) + times;
@@ -125,7 +130,7 @@ function sentences(
         break;
       case 'tilePlayed':
         say(`card ${event.player} ${event.tile}`, () =>
-          text.played(name(event.player), t.game.cards[event.tile].label),
+          text.played(name(event.player), cardText(event.tile, squid).label),
         );
         break;
       case 'tileSunk':
@@ -133,12 +138,18 @@ function sentences(
         break;
       case 'tileKept':
         say('kept', () =>
-          gained ? text.keptMine(t.game.cards[gained].label) : text.keptSecret(name(event.player)),
+          gained
+            ? text.keptMine(cardText(gained, squid).label)
+            : text.keptSecret(name(event.player)),
         );
         break;
       case 'tileRevealed':
         say('revealed', () =>
-          event.asWhirlpool ? text.revealed.volcanoWhirlpool : text.revealed[event.back],
+          event.asWhirlpool
+            ? text.revealed.volcanoWhirlpool
+            : event.back === 'whale' && squid !== 'off'
+              ? t.game.revealedWhale[squid]
+              : text.revealed[event.back],
         );
         break;
       case 'boatMissing':
@@ -187,7 +198,7 @@ function sentences(
         say('die', () =>
           text.diveRolled(
             name(event.player),
-            text.diveFaces[event.face],
+            event.face === 'whale' ? whaleFaceName(squid) : text.diveFaces[event.face],
             text.diveReaches[event.reach],
           ),
         );
@@ -196,10 +207,10 @@ function sentences(
         }
         break;
       case 'dieRolled':
-        say('die', () => text.rolled(name(event.player), creatures[event.die]));
+        say('die', () => text.rolled(name(event.player), dieLabel(event.die)));
         // 場上沒有那種生物時，擲完直接換人
         if (events.some((e) => e.type === 'turnStarted')) {
-          say('wasted', () => text.wasted(creatures[event.die]));
+          say('wasted', () => text.wasted(dieLabel(event.die)));
         }
         break;
       case 'creatureSkipped':

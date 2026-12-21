@@ -2,7 +2,7 @@
 import type { Action, HandKind, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 import type { Subject } from './choices';
-import { dieName, type NameOf } from './describe';
+import { dieName, squidModeOf, whaleFaceName, type NameOf } from './describe';
 
 /** 人物現在在哪裡（地形、船上、海中） */
 export function explorerPlace(view: PlayerView, id: number): string {
@@ -154,7 +154,11 @@ function confirmVerb(action: Action): string {
 export function cardStatus(view: PlayerView, card: HandKind, usable: boolean): string {
   const text = t.game.cardStatus;
   if (usable) return text.usable;
-  if (card === 'sharkDefense' || card === 'whaleDefense') return text[card];
+  if (card === 'whaleDefense') {
+    const mode = squidModeOf(view.settings);
+    return mode === 'off' ? text.whaleDefense : t.game.squidCardStatus[mode];
+  }
+  if (card === 'sharkDefense') return text[card];
   const { phase } = view;
   const myPlay = phase.kind === 'turn' && phase.step === 'play' && phase.player === view.you;
   if (!myPlay) return text.notNow;
@@ -215,7 +219,12 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
     case 'protect':
       return text.protect(phase.slots);
     case 'dive':
-      return text.dive(t.game.log.diveFaces[phase.face], text.diveReaches[phase.reach]);
+      return text.dive(
+        phase.face === 'whale'
+          ? whaleFaceName(squidModeOf(view.settings))
+          : t.game.log.diveFaces[phase.face],
+        text.diveReaches[phase.reach],
+      );
     default:
       return text[phase.step];
   }

@@ -483,3 +483,20 @@ SCENARIOS['squid-eat-choose'] = {
     await shot('chosen');
   },
 };
+
+/** 骰子的鯨魚面：烏賊取代＝整面烏賊；加入＝對角切成鯨魚、烏賊。凍結翻滾動畫，直接看停下的那一面 */
+for (const name of ['addDie', 'replaceDie', 'addDive', 'replaceDive']) {
+  SCENARIOS[`die-${name}`] = {
+    position: `die-${name}`,
+    async run({ page, shot, note }) {
+      await page.addStyleTag({ content: '.die{animation:none !important}' });
+      await page.locator('.dice-show').waitFor({ timeout: 20_000 });
+      const box = await page.locator('.dice-show .die-view').first().boundingBox();
+      note(`說明文字：${await page.locator('.dice-caption').innerText()}`);
+      // 骰子的位置會浮動：以第一顆骰子為準，往旁邊與下方多截一些
+      await shot('face', {
+        clip: { x: box.x - 20, y: box.y - 20, width: box.width * 3.2, height: box.height + 110 },
+      });
+    },
+  };
+}

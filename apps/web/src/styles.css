@@ -1517,6 +1517,32 @@ button:disabled {
   width: 76%;
 }
 
+/* 烏賊加入時的鯨魚面：對角切成兩個三角形，左上鯨魚、右下烏賊 */
+.die-face .half {
+  position: absolute;
+  display: block;
+}
+
+.die-face .half.whale {
+  top: 8%;
+  left: 5%;
+  width: 54%;
+}
+
+.die-face .half.squid {
+  right: 2%;
+  bottom: 3%;
+  width: 62%;
+}
+
+.die-face > svg[data-creature='squid'] {
+  width: 100%;
+}
+
+.die-face .half svg {
+  width: 100%;
+}
+
 @keyframes tumble {
   from {
     transform: rotateX(-720deg) rotateY(-900deg);

@@ -3,7 +3,8 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { DIVE_FACES, DIVE_REACHES, type DiveFace, type DiveReach } from '@sti/rules';
 import { t } from '../i18n';
 import { PALETTE } from '../paper/palette';
-import { Silhouette } from './DiceRoll';
+import { faceLook, Silhouette, SplitArt } from './DiceRoll';
+import { whaleFaceName, type SquidMode } from './describe';
 
 /** 六個面的位置；第 i 個面朝前時要轉到 FORWARD[i]。寫法和翻滾動畫的起點一致 */
 const PLACES = [
@@ -35,8 +36,15 @@ const FACE_FILL: Readonly<Record<DiveFace, string>> = {
 /** 淺底的面用深色字 */
 const DARK_TEXT: ReadonlySet<DiveFace> = new Set(['shark', 'boat', 'starfish']);
 
-function Glyph({ face }: { readonly face: DiveFace }): ReactNode {
-  if (face === 'serpent' || face === 'shark' || face === 'whale' || face === 'dolphin') {
+function Glyph({ face, squid }: { readonly face: DiveFace; readonly squid: SquidMode }): ReactNode {
+  if (face === 'whale') {
+    return squid === 'add' ? (
+      <SplitArt />
+    ) : (
+      <Silhouette creature={squid === 'replace' ? 'squid' : 'whale'} />
+    );
+  }
+  if (face === 'serpent' || face === 'shark' || face === 'dolphin') {
     return <Silhouette creature={face} />;
   }
   return (
@@ -64,6 +72,8 @@ interface CubeProps {
     readonly key: string;
     readonly fill: string;
     readonly dark: boolean;
+    /** 額外的樣式名（對切面用 split） */
+    readonly extra?: string;
     readonly body: ReactNode;
     readonly label: string;
   }[];
@@ -77,7 +87,9 @@ function Cube({ slot, rollMs, faces }: CubeProps) {
         {faces.map((face, i) => (
           <div
             key={face.key}
-            className={face.dark ? 'die-face light' : 'die-face'}
+            className={['die-face', face.dark ? 'light' : '', face.extra ?? '']
+              .filter(Boolean)
+              .join(' ')}
             style={{
               transform: `${PLACES[i]} translateZ(calc(var(--die) / 2))`,
               background: face.fill,
@@ -95,6 +107,7 @@ function Cube({ slot, rollMs, faces }: CubeProps) {
 interface Props {
   readonly roller: string;
   readonly face: DiveFace;
+  readonly squid: SquidMode;
   readonly reach: DiveReach;
   /** 場上沒有能動的棋子 */
   readonly wasted: boolean;
@@ -105,7 +118,7 @@ interface Props {
   readonly holdMs: number;
 }
 
-export function DiveRoll({ roller, face, reach, wasted, rolling, rollMs, holdMs }: Props) {
+export function DiveRoll({ roller, face, squid, reach, wasted, rolling, rollMs, holdMs }: Props) {
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (rolling) return;
@@ -114,13 +127,27 @@ export function DiveRoll({ roller, face, reach, wasted, rolling, rollMs, holdMs 
   }, [rolling, holdMs]);
   if (gone) return null;
   const show = t.game.show;
-  const faces = DIVE_FACES.map((f) => ({
-    key: f,
-    fill: FACE_FILL[f],
-    dark: DARK_TEXT.has(f),
-    body: <Glyph face={f} />,
-    label: show.diveFaceShort[f],
-  }));
+  const faces = DIVE_FACES.map((f) => {
+    if (f === 'whale' && squid !== 'off') {
+      // 烏賊取代：整面換成烏賊；加入：對切成鯨魚、烏賊兩個三角形
+      const look = faceLook('whale', squid);
+      return {
+        key: f,
+        fill: look.background,
+        dark: squid === 'replace',
+        extra: squid === 'add' ? 'split' : '',
+        body: <Glyph face={f} squid={squid} />,
+        label: squid === 'replace' ? t.game.whaleDie.squid : '',
+      };
+    }
+    return {
+      key: f,
+      fill: FACE_FILL[f],
+      dark: DARK_TEXT.has(f),
+      body: <Glyph face={f} squid={squid} />,
+      label: show.diveFaceShort[f],
+    };
+  });
   const reaches = DIVE_REACHES.map((r, i) => ({
     key: `${r}-${i}`,
     fill: PALETTE.cream,
@@ -138,7 +165,11 @@ export function DiveRoll({ roller, face, reach, wasted, rolling, rollMs, holdMs 
       <p className="dice-caption" role="status">
         {rolling
           ? show.rollingDive(roller)
-          : show.rolledDive(roller, log.diveFaces[face], log.diveReaches[reach])}
+          : show.rolledDive(
+              roller,
+              face === 'whale' ? whaleFaceName(squid) : log.diveFaces[face],
+              log.diveReaches[reach],
+            )}
         {!rolling && wasted && <small>{show.wastedDive}</small>}
       </p>
     </div>

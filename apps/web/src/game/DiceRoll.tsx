@@ -3,6 +3,11 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { Creature } from '@sti/rules';
 import { t } from '../i18n';
 import { PALETTE } from '../paper/palette';
+import { whaleFaceName, type SquidMode } from './describe';
+import { TINTS } from './tint';
+
+/** 烏賊面的底色：烏賊代表色 */
+export const SQUID_FACE = TINTS.squid;
 
 /** 六個面各在哪裡、各畫什麼：每種生物兩面，位置相對 */
 const FACES: readonly { readonly place: string; readonly creature: Creature }[] = [
@@ -21,10 +26,10 @@ export const FACE_FORWARD: Readonly<Record<Creature, string>> = {
   serpent: 'rotateX(-90deg) rotateY(0deg)',
 };
 
-export function Silhouette({ creature }: { readonly creature: Creature | 'dolphin' }) {
+export function Silhouette({ creature }: { readonly creature: Creature | 'dolphin' | 'squid' }) {
   const paper = PALETTE.cream;
   return (
-    <svg viewBox="0 0 64 40" aria-hidden="true">
+    <svg viewBox="0 0 64 40" aria-hidden="true" data-creature={creature}>
       {creature === 'serpent' && (
         <g fill="none" stroke={paper} strokeLinecap="round">
           <path d="M6 30 C14 8 22 8 28 24 S42 40 48 16" strokeWidth="7" />
@@ -59,6 +64,26 @@ export function Silhouette({ creature }: { readonly creature: Creature | 'dolphi
           <circle cx="17" cy="25" r="1.8" fill={PALETTE.ink} />
         </g>
       )}
+      {creature === 'squid' && (
+        // 使用者自己畫的烏賊（原始 512×512 座標，照原路徑縮放置中）；亮線用烏賊面的底色
+        <g transform="translate(11.9 -1.2) scale(0.0785)">
+          <path
+            fill={paper}
+            d="M256 28 C244 28 232 34 222 44 L114 140 C96 156 98 182 122 195 C132 200 140 202 148 202 C158 175 170 150 184 128 C160 175 142 238 134 300 C131 322 144 338 166 346 C196 356 226 361 256 361 C286 361 316 356 346 346 C368 338 381 322 378 300 C370 238 352 175 328 128 C342 150 354 175 364 202 C372 202 380 200 390 195 C414 182 416 156 398 140 L290 44 C280 34 268 28 256 28 Z"
+          />
+          <path
+            fill={paper}
+            d="M136 352 C136 352 120 378 94 378 C80 378 72 370 68 360 C63 350 48 354 48 368 C48 394 72 414 102 414 C128 414 148 402 160 388 C158 416 136 436 114 436 C100 436 94 446 96 456 C99 468 114 472 130 468 C166 460 198 432 210 398 C212 428 200 458 184 476 C176 485 178 498 190 502 C202 506 214 498 224 484 C240 462 250 430 256 398 C262 430 272 462 288 484 C298 498 310 506 322 502 C334 498 336 485 328 476 C312 458 300 428 302 398 C314 432 346 460 382 468 C398 472 413 468 416 456 C418 446 412 436 398 436 C376 436 354 416 352 388 C364 402 384 414 410 414 C440 414 464 394 464 368 C464 354 449 350 444 360 C440 370 432 378 418 378 C392 378 376 352 376 352 C338 369 298 378 256 378 C214 378 174 369 136 352 Z"
+          />
+          <path
+            d="M222 152 C208 188 198 228 192 264"
+            fill="none"
+            stroke={SQUID_FACE}
+            strokeWidth="18"
+            strokeLinecap="round"
+          />
+        </g>
+      )}
       {creature === 'dolphin' && (
         // 使用者自己畫的海豚（原始 1000×1000 座標，照原路徑縮放置中）
         <path
@@ -71,9 +96,61 @@ export function Silhouette({ creature }: { readonly creature: Creature | 'dolphi
   );
 }
 
+/**
+ * 骰面上的圖案。鯨魚面依烏賊模式：取代時整面換成烏賊；
+ * 加入時對角切成兩個三角形，左上鯨魚、右下烏賊。
+ */
+export function SplitArt() {
+  return (
+    <>
+      <span className="half whale">
+        <Silhouette creature="whale" />
+      </span>
+      <span className="half squid">
+        <Silhouette creature="squid" />
+      </span>
+    </>
+  );
+}
+
+export function FaceArt({
+  creature,
+  squid,
+}: {
+  readonly creature: Creature;
+  readonly squid: SquidMode;
+}) {
+  if (creature === 'whale' && squid === 'add') return <SplitArt />;
+  const shown = creature === 'whale' && squid === 'replace' ? 'squid' : creature;
+  return (
+    <>
+      <Silhouette creature={shown} />
+      <span>{shown === 'squid' ? t.game.whaleDie.squid : t.game.creatures[creature]}</span>
+    </>
+  );
+}
+
+/** 這一面的外觀（底色、淺底用深字、是否對切） */
+export function faceLook(
+  creature: Creature,
+  squid: SquidMode,
+): { readonly background: string; readonly className: string } {
+  if (creature === 'whale' && squid === 'replace') {
+    return { background: SQUID_FACE, className: 'light' };
+  }
+  if (creature === 'whale' && squid === 'add') {
+    return {
+      background: `linear-gradient(135deg, ${PALETTE.whale} 0 50%, ${SQUID_FACE} 50% 100%)`,
+      className: 'split',
+    };
+  }
+  return { background: PALETTE[creature], className: creature };
+}
+
 interface Props {
   readonly roller: string;
   readonly die: Creature;
+  readonly squid: SquidMode;
   /** 場上沒有這種生物 */
   readonly wasted: boolean;
   /** 還在翻滾，不能先講結果 */
@@ -83,7 +160,7 @@ interface Props {
   readonly holdMs: number;
 }
 
-export function DiceRoll({ roller, die, wasted, rolling, rollMs, holdMs }: Props) {
+export function DiceRoll({ roller, die, squid, wasted, rolling, rollMs, holdMs }: Props) {
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (rolling) return;
@@ -91,25 +168,27 @@ export function DiceRoll({ roller, die, wasted, rolling, rollMs, holdMs }: Props
     return () => clearTimeout(timer);
   }, [rolling, holdMs]);
   if (gone) return null;
-  const creature = t.game.creatures[die];
+  const creature = die === 'whale' ? whaleFaceName(squid) : t.game.creatures[die];
   const style = { '--end': FACE_FORWARD[die], '--roll': `${rollMs}ms` } as CSSProperties;
   return (
     <div className="dice-show">
       <div className="die-view" aria-hidden="true">
         <div className="die" style={style}>
-          {FACES.map((face) => (
-            <div
-              key={face.place}
-              className={`die-face ${face.creature}`}
-              style={{
-                transform: `${face.place} translateZ(calc(var(--die) / 2))`,
-                background: PALETTE[face.creature],
-              }}
-            >
-              <Silhouette creature={face.creature} />
-              <span>{t.game.creatures[face.creature]}</span>
-            </div>
-          ))}
+          {FACES.map((face) => {
+            const look = faceLook(face.creature, squid);
+            return (
+              <div
+                key={face.place}
+                className={`die-face ${look.className}`}
+                style={{
+                  transform: `${face.place} translateZ(calc(var(--die) / 2))`,
+                  background: look.background,
+                }}
+              >
+                <FaceArt creature={face.creature} squid={squid} />
+              </div>
+            );
+          })}
         </div>
       </div>
       <p className="dice-caption" role="status">

@@ -383,6 +383,21 @@ export const zhTW = {
       noBoat: '現在用不了：沒有由你控制、又開得動的船。',
       noDive: '現在用不了：場上沒有可以移動的那種生物。',
     },
+    /** 烏賊加入（add）或取代鯨魚（replace）時，鯨魚防禦、鯨魚潛行兩張牌的說法 */
+    squidCards: {
+      add: {
+        whaleDefense: { label: '鯨魚防禦', effect: '趕走一隻正要攻擊你的鯨魚或烏賊。' },
+        whaleDive: { label: '鯨魚潛行', effect: '把一隻鯨魚或烏賊移到任一個空海格。' },
+      },
+      replace: {
+        whaleDefense: { label: '烏賊防禦', effect: '趕走一隻正要攻擊你的烏賊。' },
+        whaleDive: { label: '烏賊潛行', effect: '把一隻烏賊移到任一個空海格。' },
+      },
+    },
+    squidCardStatus: {
+      add: '防禦牌：鯨魚或烏賊要攻擊你時，才會問你要不要用。',
+      replace: '防禦牌：烏賊要攻擊你時，才會問你要不要用。',
+    },
     cards: {
       sharkDefense: { label: '鯊魚防禦', effect: '趕走一條正要攻擊你的鯊魚。' },
       whaleDefense: { label: '鯨魚防禦', effect: '趕走一隻正要撞你的船的鯨魚。' },
@@ -460,6 +475,11 @@ export const zhTW = {
     creatures: creatureNames,
     /** 骰到鯨魚面時，場上有烏賊的叫法 */
     whaleDie: { both: '鯨魚／烏賊', squid: '烏賊' },
+    /** 翻開鯨魚板塊時，依烏賊模式的說法 */
+    revealedWhale: {
+      add: '翻開「鯨魚」：這一格出現一隻鯨魚，烏賊另外放。',
+      replace: '翻開「烏賊」：烏賊取代鯨魚，不放鯨魚。',
+    },
     showBoard: '看棋盤',
     tabs: { label: '面板分頁', act: '行動', yourTurn: '輪到你', log: '紀錄', set: '設定' },
     moreNews: (n: number) => `還有 ${n} 件事，到「紀錄」分頁看全部。`,
