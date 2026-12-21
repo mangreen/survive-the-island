@@ -514,3 +514,16 @@ SCENARIOS['squid-defend'] = {
     await shot('later');
   },
 };
+
+/** 詢問卡（dock-card）：說明自己一排、按鈕放在下面；潛水骰海星（任選）場上的烏賊也要能選 */
+SCENARIOS['dock-card'] = {
+  position: 'dock-card-starfish',
+  async run({ page, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(1500);
+    const card = page.locator('.dock-card');
+    note(`卡片說明：${(await card.locator('p').allInnerTexts()).join('')}`);
+    note(`卡片按鈕：${(await card.locator('.dock-actions button').allInnerTexts()).join('／')}`);
+    await shot('card');
+  },
+};
