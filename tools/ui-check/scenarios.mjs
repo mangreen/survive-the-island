@@ -397,6 +397,8 @@ const TRAVELS = [
   'creature-serpent',
   'squid-move',
   'squid-dive',
+  'squid-move-defend',
+  'squid-move-defend2',
   'dive-shark',
   'dive-whale',
   'boat-riders',
@@ -500,3 +502,15 @@ for (const name of ['addDie', 'replaceDie', 'addDive', 'replaceDive']) {
     },
   };
 }
+
+/** 烏賊移動後問真人要不要防禦：被攻擊的那一格上要看得到烏賊 */
+SCENARIOS['squid-defend'] = {
+  position: 'squid-defend-human',
+  async run({ page, shot }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(1500);
+    await shot('ask');
+    await page.waitForTimeout(3000);
+    await shot('later');
+  },
+};

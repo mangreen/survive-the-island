@@ -77,9 +77,20 @@ describe('遊戲紀錄', () => {
     expect(one({ type: 'squidMoved', cause: 'tile', id: 0, from: cell, to: '2,1' })).toEqual([
       '一隻烏賊潛到別的海格。',
     ]);
-    expect(one({ type: 'squidRemoved', cause: 'defense', id: 0, cell })).toEqual([
-      '烏賊被鯨魚防禦趕走，離開棋盤。',
-    ]);
+    // 文字跟著牌的說法：取代鯨魚時那張牌叫「烏賊防禦」，不能寫成鯨魚
+    for (const [mode, label] of [
+      ['replace', '烏賊防禦'],
+      ['add', '鯨魚防禦'],
+    ] as const) {
+      const said = lines(
+        [{ step: 1, events: [{ type: 'squidRemoved', cause: 'defense', id: 0, cell }] }],
+        {
+          ...names,
+          squid: mode,
+        },
+      );
+      expect(said).toEqual([`烏賊被「${label}」牌趕走，離開棋盤。`]);
+    }
     expect(one({ type: 'squidRemoved', cause: 'whirlpool', id: 0, cell })).toEqual([
       '大漩渦捲走 1 隻烏賊。',
     ]);

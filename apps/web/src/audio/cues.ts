@@ -1,5 +1,6 @@
 /** 每一段演出對應哪些音效、什麼時候響（毫秒，從演出開始算）。純函式，只看演出資料。 */
 import {
+  attackMoves,
   attackTimes,
   dieTimes,
   repelTimes,
@@ -112,7 +113,7 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
       ];
     }
     case 'attack': {
-      const { approach, strike } = attackTimes(fast, show.path.length > 1, show.creature);
+      const { approach, strike } = attackTimes(fast, attackMoves(show), show.creature);
       const hit = approach + strike * 0.45;
       return [
         ...(approach > 0 ? [{ cue: 'swim' as const, at: 0 }] : []),

@@ -15,6 +15,14 @@ import type {
 /** safe：上安全島（獲救） */
 export type Footing = 'land' | 'sea' | 'boat' | 'safe';
 
+/** 自己走進生物那一格的人物 */
+export interface Arrival {
+  /** explorer:3 */
+  readonly key: string;
+  /** 從原本的格子到終點，每一格都列（起點不一定是海格：可能從陸地跳下去） */
+  readonly path: readonly CellKey[];
+}
+
 /** 一個棋子從這裡走到那裡 */
 export interface Trip {
   /** explorer:3、boat:1、creature:shark:0 */
@@ -101,6 +109,8 @@ export type Show =
       readonly fallen: readonly string[];
       /** 海蛇吃了泳者，同一格的空船留著沒事（空船不受影響） */
       readonly spared: boolean;
+      /** 這一步自己游（跳）進這一格才被吃的人：先演他走過去，再演攻擊。路徑從原本的格子到攻擊的格子 */
+      readonly arrivals: readonly Arrival[];
     }
   | {
       /** 防禦成功，生物被擊退離場 */
@@ -249,8 +259,24 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
     wrecked.length === 0 &&
     eaten.length > 0 &&
     view.boats.some((boat) => boat.cell === cell);
-  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen, spared };
+  const arrivals = [...eaten, ...fallen].flatMap((key): Arrival[] => {
+    const walked = events.filter(
+      (e): e is Extract<GameEvent, { type: 'explorerMoved' }> =>
+        e.type === 'explorerMoved' && `explorer:${e.explorerId}` === key,
+    );
+    const first = walked[0];
+    if (!first) return [];
+    const cells = [first.from, ...walked.map((move) => move.to)].flatMap((at) =>
+      at.kind === 'tile' || at.kind === 'sea' ? [at.cell] : [],
+    );
+    return cells.length > 1 ? [{ key, path: cells }] : [];
+  });
+  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen, spared, arrivals };
 }
+
+/** 攻擊前有沒有誰在游過去：生物自己移動，或有人自己游進來 */
+export const attackMoves = (show: Extract<Show, { kind: 'attack' }>) =>
+  show.path.length > 1 || show.arrivals.length > 0;
 
 const footing = (at: ExplorerAt | Destination): Footing =>
   at.kind === 'sea' ? 'sea' : at.kind === 'boat' ? 'boat' : at.kind === 'safe' ? 'safe' : 'land';
@@ -369,7 +395,9 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   for (const event of events) {
     if (event.type === 'dieRolled') {
       const { player, die } = event;
-      return { kind: 'die', player, die, wasted: view[`${die}s`].length === 0 };
+      // 烏賊取代或加入鯨魚時，鯨魚骰也能動場上的烏賊：鯨魚和烏賊都沒有才算白擲
+      const squids = die === 'whale' ? (view.squids?.length ?? 0) : 0;
+      return { kind: 'die', player, die, wasted: view[`${die}s`].length + squids === 0 };
     }
     if (event.type === 'diveRolled') {
       const { player, face, reach } = event;
@@ -589,7 +617,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'volcano':
       return sum(volcanoTimes(fast));
     case 'attack':
-      return sum(attackTimes(fast, show.path.length > 1, show.creature));
+      return sum(attackTimes(fast, attackMoves(show), show.creature));
     case 'repel':
       return sum(repelTimes(fast));
     case 'surface':

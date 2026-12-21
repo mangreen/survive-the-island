@@ -125,7 +125,9 @@ function sentences(
         say(`squidGone ${event.cause} ${event.id}`, (n) =>
           event.cause === 'whirlpool'
             ? text.squidRemoved.whirlpool(n)
-            : text.squidRemoved[event.cause],
+            : event.cause === 'defense'
+              ? text.squidRemoved.defense(cardText('whaleDefense', squid).label)
+              : text.squidRemoved.whale,
         );
         break;
       case 'tilePlayed':

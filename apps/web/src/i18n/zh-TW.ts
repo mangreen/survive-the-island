@@ -508,7 +508,7 @@ export const zhTW = {
       squidPlaced: '巨型烏賊出現在這一格。',
       squidRemoved: {
         whirlpool: (n: number) => `大漩渦捲走 ${n} 隻烏賊。`,
-        defense: '烏賊被鯨魚防禦趕走，離開棋盤。',
+        defense: (card: string) => `烏賊被「${card}」牌趕走，離開棋盤。`,
         whale: '烏賊被鯨魚撞走，離開棋盤。',
       },
       whaleEaten: '鯨魚被烏賊趕走，離開棋盤。',

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { neighbors } from './board';
 import { applyAction, legalActions } from './game';
+import { divePieces } from './dive';
 import { createRandom } from './random';
 import { act, scenario, type Scenario } from './testing';
 import type {
@@ -139,6 +140,27 @@ describe('D2 D11 能動的棋子', () => {
     expect(kinds('shark')).toEqual(new Set(['shark']));
     expect(kinds('whale')).toEqual(new Set());
     expect(kinds('starfish')).toEqual(new Set(['serpent', 'shark', 'dolphin', 'boat']));
+  });
+});
+
+describe('海星任選也含烏賊（12-21 使用者回報：擲出海星卻選不到烏賊）', () => {
+  const base = withDolphins({ explorers: [[1, inSea(FAR)]], sharks: [C], squids: [B] }, [
+    { cell: FAR },
+  ]);
+  const kinds = (state: GameState, face: DiveFace) =>
+    new Set(moves(diving(state, face, 1)).map((m) => m.piece.kind));
+
+  it('場上有烏賊：海星可以選烏賊；場上沒有烏賊就沒有這個選項', () => {
+    expect(kinds(base, 'starfish').has('squid')).toBe(true);
+    expect(kinds({ ...base, squids: [] }, 'starfish').has('squid')).toBe(false);
+  });
+
+  it('自然模式也一樣：海星由電腦從場上的生物（含烏賊）挑一種', () => {
+    const nature = { ...base, settings: { ...base.settings, creatures: 'nature' as const } };
+    const state = diving(nature, 'starfish', 1);
+    const pieces = divePieces(state, 'starfish');
+    expect(pieces.some((p) => p.kind === 'squid')).toBe(true);
+    expect(pieces.some((p) => p.kind === 'dolphin' || p.kind === 'boat')).toBe(false);
   });
 });
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
 import {
+  attackMoves,
   attackTimes,
   dieTimes,
   dolphinTimes,
@@ -422,11 +423,48 @@ describe('生物的場面', () => {
       eaten: ['explorer:3'],
       fallen: [],
       spared: false,
+      arrivals: [],
     });
     // 有游過去才多一段時間
     expect(showMillis(show, false)).toBeGreaterThan(
       showMillis({ ...show!, path: [] } as typeof show, false),
     );
+  });
+
+  it('人物自己游進鯊魚那一格被吃：記下他的路徑，先演他游過去、再演攻擊（不是吃到隔壁格的人）', () => {
+    const swim = (from: string, to: string): GameEvent => ({
+      type: 'explorerMoved',
+      cause: 'move',
+      player: 0,
+      explorerId: 3,
+      from: { kind: 'sea', cell: from },
+      to: { kind: 'sea', cell: to },
+    });
+    const events: GameEvent[] = [
+      swim('2,0', '3,0'),
+      swim('3,0', '5,5'),
+      { type: 'explorerLost', cause: 'shark', explorerId: 3, cell: '5,5' },
+    ];
+    const show = showFor(events, view);
+    expect(show).toMatchObject({
+      kind: 'attack',
+      id: 0,
+      path: [],
+      eaten: ['explorer:3'],
+      arrivals: [{ key: 'explorer:3', path: ['2,0', '3,0', '5,5'] }],
+    });
+    // 游過去要多留時間；人沒移動就不用
+    const still = showFor([events[2]!], view)!;
+    expect(showMillis(show, false)).toBeGreaterThan(showMillis(still, false));
+    expect(attackMoves(show as Extract<typeof show, { kind: 'attack' }>)).toBe(true);
+  });
+
+  it('擲到鯨魚骰：場上沒有鯨魚但有烏賊，不算白擲', () => {
+    const roll = rolled('whale' as never);
+    const none = { ...view, whales: [], squids: [] } as unknown as PlayerView;
+    const squidOnly = { ...none, squids: [{ id: 0, cell: '4,4' }] } as unknown as PlayerView;
+    expect(showFor([roll], none)).toMatchObject({ kind: 'die', wasted: true });
+    expect(showFor([roll], squidOnly)).toMatchObject({ kind: 'die', wasted: false });
   });
 
   it('海蛇吃泳者、同格空船留下：標記 spared（橫幅說明空船不受影響）', () => {
