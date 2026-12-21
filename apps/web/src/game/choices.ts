@@ -118,6 +118,7 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
       return make({ key, kind: 'value', color, value, cell: null }, action.cell);
     }
     case 'placeBoat':
+    case 'placeSquid':
     case 'sinkTile':
       return make(CELL_SUBJECT, action.cell);
     case 'moveExplorer': {
@@ -155,13 +156,21 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
               : creatureSubject(piece.kind, piece.id);
       return make(subject, action.path.at(-1) ?? subject.cell!);
     }
+    case 'squidEat': {
+      // 烏賊吃哪個人物：點那個人物（同格好幾個會跳出選單），再確認
+      const subject = explorerSubject(action.explorer);
+      return make(subject, subject.cell!);
+    }
     case 'playDolphin':
       return make(explorerSubject(action.explorer), action.path.at(-1)!, 'dolphin');
     case 'playBoatMove':
       return make(boatSubject(action.boat), action.path.at(-1)!, 'boatMove');
     case 'playDive':
+      // 鯨魚潛行也能移烏賊（烏賊取代鯨魚時鯨魚不存在）：棋子是烏賊
       return make(
-        creatureSubject(DIVE_CREATURE[action.tile], action.creature),
+        action.squid
+          ? squidSubject(action.creature)
+          : creatureSubject(DIVE_CREATURE[action.tile], action.creature),
         action.cell,
         action.tile,
       );

@@ -140,6 +140,8 @@ function confirmVerb(action: Action): string {
           : text.creature;
     case 'sinkTile':
       return text.sink;
+    case 'squidEat':
+      return text.eat;
     case 'moveCreature':
     case 'playDive':
       return text.creature;

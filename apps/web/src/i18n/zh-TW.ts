@@ -418,6 +418,7 @@ export const zhTW = {
       rescue: '確認上安全島',
       sail: '確認開過去',
       sink: '確認沉掉',
+      eat: '確認讓烏賊吃這個',
       creature: '確認移過去',
       protect: (who: string) => `確認移過去，保護${who}`,
       dolphinProtect: (who: string) => `確認改保護${who}`,
