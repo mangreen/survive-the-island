@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { HandKind, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 import type { Tool } from './choices';
+import { cardText, squidModeOf } from './describe';
 import { cardStatus } from './labels';
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
 export function HandRow({ view, usable, chosen, onChoose }: Props) {
   const text = t.game;
   const [looking, setLooking] = useState<HandKind | null>(null);
+  const mode = squidModeOf(view.settings);
   const shown = chosen ?? (looking && view.hand.includes(looking) ? looking : null);
 
   return (
@@ -38,14 +40,14 @@ export function HandRow({ view, usable, chosen, onChoose }: Props) {
                 else if (chosen) onChoose(null);
               }}
             >
-              {text.cards[card].label}
+              {cardText(card, mode).label}
             </button>
           );
         })}
       </div>
       {shown && (
         <p className="hint" role="status">
-          {text.cards[shown].effect}
+          {cardText(shown, mode).effect}
           {cardStatus(
             view,
             shown,
