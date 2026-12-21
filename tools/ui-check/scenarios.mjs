@@ -446,3 +446,40 @@ for (const name of [
     },
   };
 }
+
+/** 翻板放上巨型烏賊：綠框海格、選格、確認按鈕有字；放下後烏賊一直在場上 */
+SCENARIOS['squid-place'] = {
+  position: 'squid-place-human',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(800);
+    await shot('prompt');
+    await press(target(page, '下'));
+    await page.waitForTimeout(400);
+    const confirms = page.locator('.popup .primary');
+    note(`確認按鈕：${(await confirms.allInnerTexts()).join('／')}`);
+    await shot('chosen');
+    await press(confirms.first());
+    await page.waitForTimeout(1500);
+    await shot('placing');
+    await page.waitForTimeout(4000);
+    await shot('after');
+  },
+};
+
+/** 烏賊要吃人時，玩家自己選吃哪一個 */
+SCENARIOS['squid-eat-choose'] = {
+  position: 'squid-eat-human',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(800);
+    await shot('prompt');
+    const pieces = page.locator('.actions .piece-list button');
+    note(`可選的人物：${(await pieces.allInnerTexts()).join('／')}`);
+    await press(pieces.first());
+    await press(target(page, '下'));
+    await page.waitForTimeout(400);
+    note(`確認按鈕：${(await page.locator('.popup .primary').allInnerTexts()).join('／')}`);
+    await shot('chosen');
+  },
+};
