@@ -132,6 +132,8 @@ export interface BoardScene {
     wrecked: readonly string[];
     eaten: readonly string[];
     fallen: readonly string[];
+    /** 自己游進這一格才被吃的人：先沿路走過去 */
+    arrivals: readonly { key: string; path: readonly string[] }[];
     times: ClashTimes;
   }): void;
   /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
@@ -159,6 +161,10 @@ export interface BoardScene {
       readonly creature?: SeaCreature;
     })[];
   }): void;
+  /** 場景裡有演出在跑（或等著開演）。電腦下一步、玩家的選擇都要等它演完 */
+  busy(): boolean;
+  /** 忙或閒有變就通知（不是每一格畫面）；回傳取消訂閱 */
+  onBusy(listener: (busy: boolean) => void): () => void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -535,6 +541,19 @@ export function createBoardScene(
     }
   }
 
+  /** 場景裡還有演出在跑，或等著重排後開演。畫面用它決定什麼時候才算演完、才能開放操作 */
+  const busy = () => spectacles.active() || pendingSurface !== null;
+  const busyListeners = new Set<(busy: boolean) => void>();
+  let wasBusy = false;
+  /** 每一格畫面收尾：演出都收場了就不該還有棋子被藏著；忙或閒有變就通知畫面 */
+  function settle() {
+    const now = busy();
+    if (!now && performers.hasVeil()) performers.unveilAll();
+    if (now === wasBusy) return;
+    wasBusy = now;
+    for (const listener of busyListeners) listener(now);
+  }
+
   let sampler: ((frameMs: number) => void) | null = null;
   let recent: number[] = [];
   let last = 0;
@@ -548,6 +567,7 @@ export function createBoardScene(
     animate(now / 1000);
     markLayer.follow(performers.update(now / 1000, motion));
     spectacles.update(now / 1000, motion);
+    settle();
     controls.update();
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -607,14 +627,20 @@ export function createBoardScene(
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
     },
-    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, times }) {
+    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, arrivals, times }) {
       if (!motion) return;
       const hunter = id === null ? [] : [`creature:${creature}:${id}`];
       const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
       // 真的那隻和落水的人先藏起來，演完才露面
       const release = performers.veil([...hunter, ...fallen]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
-      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release);
+      const coming = new Map(
+        arrivals.map(({ key, path: walked }) => [
+          key,
+          walked.slice(1).map((c) => toWorld(toHex(c))),
+        ]),
+      );
+      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release, coming);
     },
     playRepel({ creature, id, cell, times }) {
       if (!motion) return;
@@ -696,6 +722,11 @@ export function createBoardScene(
         const ghosts = [...old, ...ghostsOf([key])];
         spectacles.surface('boat', toWorld(toHex(cell)), ghosts, ghostsOf(caught), times, release);
       }, release);
+    },
+    busy,
+    onBusy(listener) {
+      busyListeners.add(listener);
+      return () => void busyListeners.delete(listener);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;

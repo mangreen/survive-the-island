@@ -345,6 +345,22 @@ export function createPerformers(
     conceal(keys: readonly string[]) {
       concealed = new Set(withRipples(keys));
     },
+    /** 有棋子正被演出藏著 */
+    hasVeil: () => veiled.size > 0,
+    /**
+     * 全部放回去。演出都收場了還藏著的棋子（演出被打斷、沒人來放回去）用這個救回來，
+     * 不然那隻會一直消失，直到下一次剛好重排。
+     */
+    unveilAll() {
+      if (veiled.size === 0) return;
+      const keys = new Set(veiled.keys());
+      veiled.clear();
+      for (const actor of actors) {
+        if (actor.key === undefined || !keys.has(actor.key) || concealed.has(actor.key)) continue;
+        actor.mesh.setMatrixAt(actor.index, actor.base);
+        actor.mesh.instanceMatrix.needsUpdate = true;
+      }
+    },
     /**
      * 暫時藏起這些棋子（連被選到時的替身也藏），回傳「放回去」的函式。
      * 每段演出只放回自己藏的；兩段演出重疊時，不會把對方還在演的棋子提早放出來。

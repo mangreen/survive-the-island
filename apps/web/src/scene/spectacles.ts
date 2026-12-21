@@ -523,6 +523,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     ghosts: readonly Ghost[],
     fallen: ReadonlySet<string>,
     times: ClashTimes,
+    arrivals: ReadonlyMap<string, readonly Center[]>,
   ): Act {
     const own = new THREE.Group();
     const { hunter, boats, people } = cast(ghosts, own);
@@ -541,12 +542,32 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     const dropped = people.filter((g) => fallen.has(g.key));
     const coil0 = Math.atan2(rest.z - target.z, rest.x - target.x);
     const unit = hunter ? new THREE.Vector3().setFromMatrixScale(hunter.base).x : 1;
+    // 自己游進生物那一格的人：先沿路游過去，下口時才在那一格（不然看起來像吃到隔壁格的人）
+    const landing = (person: (typeof people)[number], i: number) => {
+      const a = i * 2.4 + 0.8;
+      return {
+        x: target.x + Math.cos(a) * 0.26,
+        y: person.start.y,
+        z: target.z + Math.sin(a) * 0.26,
+      };
+    };
+    const lands = new Map(people.map((person, i) => [person, landing(person, i)]));
 
     return {
       group: own,
       update(elapsed) {
         const pose = clashPose(elapsed, times);
         const s = pose.strike;
+        /** 這個人此刻的「原位」：游過來的人先沿路走到那一格，其他人原地不動 */
+        const spot = (person: (typeof people)[number]) => {
+          const land = lands.get(person)!;
+          const via = arrivals.get(person.key);
+          if (!via) return person.start;
+          const u = easeInOut(pose.glide);
+          const trail = [{ x: person.start.x, z: person.start.z }, ...via.slice(0, -1), land];
+          const here = along(trail, u);
+          return { x: here.x, y: person.start.y + arc(u) * 0.3, z: here.z };
+        };
         const glide = kind === 'shark' ? pose.glide ** 1.8 : easeInOut(pose.glide);
 
         // 攻擊的生物
@@ -671,9 +692,10 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         dropped.forEach((person) => {
           const u = span(s, wreckAt, 0.85);
           const down = span(u, 0.85, 1) * (person.start.y - 0.08);
+          const at0 = spot(person);
           moveGhost(
             person,
-            { x: person.start.x, y: person.start.y + arc(u) * 1.1 - down, z: person.start.z },
+            { x: at0.x, y: at0.y + arc(u) * 1.1 - down, z: at0.z },
             0,
             Math.sin(u * Math.PI * 4) * 0.4 * (1 - u),
             1,
@@ -682,9 +704,10 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
 
         // 被吃掉或拖下水的人
         eaten.forEach((person, i) => {
+          const at0 = spot(person);
           if (kind === 'serpent') {
             const t = span(s, 0.35, 0.95);
-            const swirled = swirl(person.start, target, t);
+            const swirled = swirl(at0, target, t);
             moveGhost(
               person,
               swirled,
@@ -701,9 +724,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             moveGhost(
               person,
               {
-                x: person.start.x + (mouth.x - person.start.x) * pull,
-                y: person.start.y + (mouth.y - person.start.y) * pull,
-                z: person.start.z + (mouth.z - person.start.z) * pull,
+                x: at0.x + (mouth.x - at0.x) * pull,
+                y: at0.y + (mouth.y - at0.y) * pull,
+                z: at0.z + (mouth.z - at0.z) * pull,
               },
               pull * 2,
               Math.sin(s * 40 + i) * 0.25 * (1 - pull),
@@ -1266,9 +1289,10 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       fallen: ReadonlySet<string>,
       times: ClashTimes,
       onEnd: () => void,
+      arrivals: ReadonlyMap<string, readonly Center[]> = new Map(),
     ) {
       start(
-        attackAct(kind, route, ghosts, fallen, times),
+        attackAct(kind, route, ghosts, fallen, times, arrivals),
         times.approach + times.strike + times.after,
         onEnd,
       );
@@ -1323,6 +1347,8 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       start(travelAct(plans, olds, news), travelMillis(plans), onEnd);
     },
     clear,
+    /** 有一場演出正在演（或剛演完、還沒收掉） */
+    active: () => running !== null,
     /** motion 關掉時直接跳到最後的樣子；演完之後不再更新 */
     update(seconds: number, motion: boolean) {
       if (!running || running.ended) return;

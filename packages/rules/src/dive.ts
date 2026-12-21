@@ -63,13 +63,15 @@ const reachOf = (reach: DiveReach): Reach => reach;
 
 /** 這個點數現在有哪些棋子能動（D2：船只能是空船；D11：沒有就什麼都不發生） */
 export function divePieces(state: GameState, face: DiveFace): DivePiece[] {
+  // 海星是「任選」：烏賊也是海裡的生物，場上有烏賊就能選（使用者 12-21 回報，推翻 S8）
+  const squid: DivePiece['kind'][] = squidsOf(state).length > 0 ? ['squid'] : [];
   const kinds: DivePiece['kind'][] =
     face === 'starfish'
       ? state.settings.creatures === 'nature'
-        ? [...CREATURES]
-        : [...CREATURES, 'dolphin', 'boat']
+        ? [...CREATURES, ...squid]
+        : [...CREATURES, ...squid, 'dolphin', 'boat']
       : face === 'whale'
-        ? ['whale', ...(squidsOf(state).length > 0 ? (['squid'] as const) : [])]
+        ? ['whale', ...squid]
         : [face];
   return kinds.flatMap((kind): DivePiece[] => {
     if (kind === 'dolphin') return dolphinsOf(state).map(({ id }) => ({ kind, id }));

@@ -43,6 +43,7 @@ import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from 
 import type { Session } from './session';
 import {
   dolphinTimes,
+  attackMoves,
   attackTimes,
   dieTimes,
   repelTimes,
@@ -58,6 +59,7 @@ import {
   type Show,
 } from './shows';
 import { ColorGlyph } from './ColorGlyph';
+import { useSceneBusy } from './useSceneBusy';
 import { useShow } from './useShow';
 import { sound } from '../audio';
 import { SettingsPanel } from './SettingsPanel';
@@ -203,7 +205,11 @@ export function GameScreen({
   };
   const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
-  const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
+  const ticking = useShow(showFor(events, view), step, fast);
+  const { show, fast: showFast } = ticking;
+  // 計時走完還不夠：場景裡的演出真的收場了才開放（沒有演出的下一步，也要等上一場演完）
+  const sceneBusy = useSceneBusy(scene);
+  const busy = ticking.busy || sceneBusy;
 
   const squidMode = squidModeOf(view.settings);
   const items = logItems(history, {
@@ -291,7 +297,7 @@ export function GameScreen({
     } else if (show.kind === 'volcano') {
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
     } else if (show.kind === 'attack') {
-      const times = attackTimes(showFast, show.path.length > 1, show.creature);
+      const times = attackTimes(showFast, attackMoves(show), show.creature);
       scene.playAttack({ ...show, times });
     } else if (show.kind === 'repel') {
       scene.playRepel({ ...show, times: repelTimes(showFast) });

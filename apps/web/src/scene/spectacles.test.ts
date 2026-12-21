@@ -256,3 +256,58 @@ describe('板塊單純沉下去', () => {
     expect(ended).toBe(1);
   });
 });
+
+describe('人物自己游進生物那格再被吃', () => {
+  const times = { approach: 1000, strike: 1000, after: 200 };
+  for (const kind of ['shark', 'serpent', 'whale'] as const) {
+    it(`${kind}：先游到那一格，再下口；演完通知放回`, () => {
+      const paper = new THREE.MeshBasicMaterial();
+      const spectacles = createSpectacles(paper, paper);
+      let ended = 0;
+      // 人在 x=-3 的隔壁格，生物和攻擊目標在原點
+      const hunter = ghost(`creature:${kind}:0`, 0);
+      const person = ghost('explorer:3', -3);
+      spectacles.attack(
+        kind,
+        [{ x: 0, z: 0 }],
+        [hunter, person],
+        new Set(),
+        times,
+        () => ended++,
+        new Map([
+          [
+            'explorer:3',
+            [
+              { x: -1.5, z: 0 },
+              { x: 0, z: 0 },
+            ],
+          ],
+        ]),
+      );
+      const personAt = () => {
+        const mesh = spectacles.group.children[0]!.children.find(
+          (child) => child instanceof THREE.Mesh && child.matrixAutoUpdate === false,
+        );
+        return mesh;
+      };
+      spectacles.update(100, true);
+      const x = (ms: number) => {
+        spectacles.update(100 + ms / 1000, true);
+        const meshes = spectacles.group.children[0]!.children.filter(
+          (child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.matrixAutoUpdate,
+        );
+        // 第二個是人
+        return new THREE.Vector3().setFromMatrixPosition(meshes[1]!.matrix).x;
+      };
+      expect(personAt()).toBeDefined();
+      const start = x(0);
+      const middle = x(500);
+      const landed = x(1000);
+      expect(start).toBeCloseTo(-3, 1);
+      expect(middle).toBeGreaterThan(start);
+      expect(Math.abs(landed)).toBeLessThan(0.5);
+      spectacles.update(100 + 2.3, true);
+      expect(ended).toBe(1);
+    });
+  }
+});
