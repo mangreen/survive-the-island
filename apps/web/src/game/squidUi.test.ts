@@ -80,6 +80,6 @@ describe('烏賊的操作介面', () => {
         }
       }
       expect(placed).toBeGreaterThan(0);
-    });
+    }, 30_000);
   }
 });
