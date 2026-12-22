@@ -316,7 +316,7 @@ describe('平常的移動', () => {
       [{ type: 'creatureMoved', cause: 'tile', creature: 'shark', id: 0, from: '1,1', to: '4,4' }],
       view,
     )!;
-    expect(showMillis(swim, false)).toBe(550 + 380 + 650);
+    expect(showMillis(swim, false)).toBe(750 + 380 + 850);
     expect(showMillis(swim, true)).toBeLessThan(showMillis(swim, false));
   });
 });
