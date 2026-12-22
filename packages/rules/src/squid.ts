@@ -150,29 +150,73 @@ function banishWhales(effects: Effects, cell: CellKey) {
   }
 }
 
-/** 防禦詢問、吃人都決定好了之後的結算：趕走鯨魚，吃一個人，再接下去 */
+/** 防禦也問完了之後的結算：趕走鯨魚，吃掉選定的那個人物（沒有人可吃就只趕鯨魚），再接下去 */
 function resolveStrike(
   effects: Effects,
   turn: TurnInfo,
   cell: CellKey,
   resume: Resume,
-  squid: number,
+  victim: number | undefined,
   placed: boolean,
 ): ActionResult {
   if (!placed) banishWhales(effects, cell);
+  if (victim !== undefined) eat(effects, victim);
+  return resumeTo(effects, turn, resume);
+}
+
+/** 受害者定了：只問這位人物的主人要不要用鯨魚防禦（12-22 使用者：不問不相干的人） */
+function askDefense(
+  effects: Effects,
+  turn: TurnInfo,
+  squid: number,
+  cell: CellKey,
+  resume: Resume,
+  victim: number,
+  placed: boolean,
+): ActionResult {
+  const state = effects.state();
+  const { player, movesLeft, spent } = turn;
+  const phase: SquidDefend = {
+    kind: 'turn',
+    player,
+    step: 'defend',
+    die: 'whale',
+    creature: squid,
+    cell,
+    ask: [state.explorers[victim]!.owner],
+    resume,
+    squid: true,
+    victim,
+    movesLeft,
+    spent,
+    ...(placed && { placed: true as const }),
+  };
+  return { ok: true, state: { ...state, phase }, events: effects.events };
+}
+
+/**
+ * 烏賊要發動攻擊：先決定吃誰（只有一個可吃就是他；自然模式電腦挑；否則由移動烏賊的人挑，S5），
+ * 再問被選中的人物的主人要不要用鯨魚防禦板塊（S4）。用了：烏賊離場、攻擊取消；不用才結算。
+ */
+export function strike(
+  effects: Effects,
+  turn: TurnInfo,
+  squid: number,
+  cell: CellKey,
+  resume: Resume,
+  placed = false,
+): ActionResult {
   const state = effects.state();
   const candidates = victimsAt(state, cell);
-  if (candidates.length === 0) return resumeTo(effects, turn, resume);
+  if (candidates.length === 0) return resolveStrike(effects, turn, cell, resume, undefined, placed);
   if (candidates.length === 1) {
-    eat(effects, candidates[0]!);
-    return resumeTo(effects, turn, resume);
+    return askDefense(effects, turn, squid, cell, resume, candidates[0]!, placed);
   }
   if (state.settings.creatures === 'nature') {
     const random = createRandom.resume(state.rng);
     const victim = natureVictim(state, candidates, random);
     effects.patch({ rng: random.state() });
-    eat(effects, victim);
-    return resumeTo(effects, turn, resume);
+    return askDefense(effects, turn, squid, cell, resume, victim, placed);
   }
   const { player, movesLeft, spent } = turn;
   return {
@@ -194,43 +238,6 @@ function resolveStrike(
     },
     events: effects.events,
   };
-}
-
-/**
- * S4：烏賊要發動攻擊前，依序問「可能被選為受害者」的人要不要用鯨魚防禦板塊；
- * 第一個打出的人生效，烏賊離場、攻擊取消。都不用就結算。
- */
-export function strike(
-  effects: Effects,
-  turn: TurnInfo,
-  squid: number,
-  cell: CellKey,
-  resume: Resume,
-  placed = false,
-): ActionResult {
-  const state = effects.state();
-  const owners = new Set(victimsAt(state, cell).map((id) => state.explorers[id]!.owner));
-  const count = state.settings.playerCount;
-  const ask = Array.from({ length: count }, (_, i) => (turn.player + i) % count).filter((p) =>
-    owners.has(p),
-  );
-  if (ask.length === 0) return resolveStrike(effects, turn, cell, resume, squid, placed);
-  const { player, movesLeft, spent } = turn;
-  const phase: SquidDefend = {
-    kind: 'turn',
-    player,
-    step: 'defend',
-    die: 'whale',
-    creature: squid,
-    cell,
-    ask,
-    resume,
-    squid: true,
-    movesLeft,
-    spent,
-    ...(placed && { placed: true as const }),
-  };
-  return { ok: true, state: { ...state, phase }, events: effects.events };
 }
 
 /** 防禦板塊擋下烏賊 */
@@ -268,17 +275,24 @@ export function declineSquid(state: GameState, phase: SquidDefend): ActionResult
     phase,
     phase.cell,
     phase.resume,
-    phase.creature,
+    phase.victim,
     phase.placed === true,
   );
 }
 
-/** S5：移動烏賊（或翻板）的人挑被吃的人物 */
+/** S5：移動烏賊（或翻板）的人挑被吃的人物；挑完才問那位人物的主人要不要防禦 */
 export function squidEat(state: GameState, phase: SquidEatPhase, action: SquidEat): ActionResult {
   if (!phase.candidates.includes(action.explorer)) return { ok: false, reason: 'bad-squid-victim' };
   const effects = createEffects(state, phase.spent);
-  eat(effects, action.explorer);
-  return resumeTo(effects, phase, phase.resume);
+  return askDefense(
+    effects,
+    phase,
+    phase.squid,
+    phase.cell,
+    phase.resume,
+    action.explorer,
+    phase.placed === true,
+  );
 }
 
 export function squidEatActions(phase: SquidEatPhase): Action[] {
