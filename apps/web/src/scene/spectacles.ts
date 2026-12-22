@@ -763,6 +763,55 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     };
   }
 
+  /** 一條紙片接成的長觸手：從身下伸出去，捲住人再收回來 */
+  const TENTACLE_SEGMENTS = 12;
+  function tentacleOf(parent: THREE.Group) {
+    // 觸手自己用一般的紙色材質：共用的紙材質要頂點帶 surface 權重，一條素色的紙帶用不到
+    const strip = new THREE.MeshLambertMaterial({ color: SQUID_STYLE.armAlt ?? '#ff917c' });
+    const geometry = new THREE.BoxGeometry(1, 0.1, 0.12);
+    const segments = Array.from({ length: TENTACLE_SEGMENTS }, () => {
+      const mesh = new THREE.Mesh(geometry, strip);
+      mesh.castShadow = true;
+      mesh.rotation.order = 'YZX';
+      mesh.visible = false;
+      parent.add(mesh);
+      return mesh;
+    });
+    type Point = { x: number; y: number; z: number };
+    return {
+      hide() {
+        for (const mesh of segments) mesh.visible = false;
+      },
+      /** from 是根（烏賊身下），tip 是伸到的位置；wiggle 是扭動的時間 */
+      lay(from: Point, tip: Point, wiggle: number, slack: number) {
+        const dx = tip.x - from.x;
+        const dz = tip.z - from.z;
+        const flat = Math.hypot(dx, dz) || 1;
+        const side = { x: -dz / flat, z: dx / flat };
+        const at = (u: number): Point => {
+          const bend = Math.sin(u * Math.PI) * slack * flat * Math.sin(wiggle * 9 + u * 5);
+          return {
+            x: from.x + dx * u + side.x * bend,
+            y: from.y + (tip.y - from.y) * u + Math.sin(u * Math.PI) * 0.3,
+            z: from.z + dz * u + side.z * bend,
+          };
+        };
+        segments.forEach((mesh, i) => {
+          const a = at(i / TENTACLE_SEGMENTS);
+          const b = at((i + 1) / TENTACLE_SEGMENTS);
+          const sx = b.x - a.x;
+          const sz = b.z - a.z;
+          const length = Math.hypot(sx, sz, b.y - a.y);
+          mesh.visible = length > 0.001;
+          mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+          mesh.rotation.set(0, -Math.atan2(sz, sx), Math.atan2(b.y - a.y, Math.hypot(sx, sz)));
+          const thin = 1 - 0.6 * (i / TENTACLE_SEGMENTS);
+          mesh.scale.set(length * 1.08, thin, thin);
+        });
+      },
+    };
+  }
+
   /**
    * 烏賊抓人：腕那一面朝向獵物，噴射游過去，腕猛地張開，把人一個個拉到身下吞掉，
    * 吞一口身體就鼓一下、腕收攏。獵物不一定在烏賊那一格（相鄰的陸地也抓得到）。
@@ -800,6 +849,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     const arrive = lunge ? angleDiff(bowHeading(trail, 1) + Math.PI, baseYaw) : 0;
     const grab = aim === null ? arrive : angleDiff(aim, baseYaw);
     const gone = (i: number) => 0.25 + (0.65 * (i + 1)) / people.length;
+    // 每個被抓的人各有一條長觸手：伸過去、捲住、拉回來
+    const reachers = people.map(() => tentacleOf(own));
+    const REACH_LEAD = 0.38;
 
     return {
       group: own,
@@ -859,17 +911,35 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
           const done = gone(i);
           const pull = easeInOut(span(s, done - 0.2, done));
           const mouth = { x: at.x, y: home.y + 0.1, z: at.z };
+          const now = {
+            x: person.start.x + (mouth.x - person.start.x) * pull,
+            y: person.start.y + (mouth.y - person.start.y) * pull + arc(pull) * 0.5,
+            z: person.start.z + (mouth.z - person.start.z) * pull,
+          };
           moveGhost(
             person,
-            {
-              x: person.start.x + (mouth.x - person.start.x) * pull,
-              y: person.start.y + (mouth.y - person.start.y) * pull + arc(pull) * 0.5,
-              z: person.start.z + (mouth.z - person.start.z) * pull,
-            },
+            now,
             pull * 2.5,
             Math.sin(s * 40 + i) * 0.3 * (1 - pull),
             s >= done ? 0 : 1 - 0.7 * pull,
           );
+          // 觸手：從身下伸向人，抓住後尖端跟著人被拉回來
+          const w = span(s, done - REACH_LEAD, done);
+          const out = 1 - (1 - span(w, 0, 0.4)) ** 3;
+          if (hunter && s > done - REACH_LEAD && s < done) {
+            const tip = {
+              x: mouth.x + (now.x - mouth.x) * out,
+              y: mouth.y + (now.y - mouth.y) * out,
+              z: mouth.z + (now.z - mouth.z) * out,
+            };
+            // 觸手從腕的根部（朝獵物那一側）長出來，才不會被腕蓋住
+            const root = {
+              x: mouth.x + (lean?.x ?? 0) * 0.25,
+              y: mouth.y + 0.05,
+              z: mouth.z + (lean?.z ?? 0) * 0.25,
+            };
+            reachers[i]!.lay(root, tip, seconds + i, 0.16 * (1 - 0.7 * span(w, 0.35, 0.6)));
+          } else reachers[i]!.hide();
         });
 
         rippleAt(
@@ -905,18 +975,19 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       update(elapsed) {
         const pose = clashPose(elapsed, { approach: 0, ...times });
         const s = pose.strike;
-        const pop = span(s, 0, 0.35);
-        burst.visible = s < 0.4;
-        burst.position.y = 0.2;
+        // 星星先在生物身上爆開，縮掉之後生物才被打飛：不然星星蓋住生物，只看到一顆星
+        const pop = span(s, 0, 0.18);
+        burst.visible = s < 0.34;
+        burst.position.y = 0.45;
         burst.scale.setScalar(
-          Math.max(0.001, (0.3 + 1.6 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.25, 0.4))),
+          Math.max(0.001, (0.3 + 1.3 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.2, 0.34))),
         );
         burst.rotation.y = pop * 1.5;
 
         if (hunter) {
-          const u = span(s, 0.08, 1);
+          const u = span(s, 0.22, 1);
           const from = hunter.start;
-          const reel = u === 0 ? Math.sin(s * 120) * 0.2 : 0;
+          const reel = u === 0 ? Math.sin(s * 90) * 0.25 : 0;
           const index =
             kind === 'serpent'
               ? (elapsed / 1000) * 12
@@ -943,12 +1014,13 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             hunter,
             {
               x: from.x + dir.x * DISTANCE * easeInOut(u),
-              y: from.y + arc(u) * 2.2,
+              y: from.y + arc(u) * 1.7,
               z: from.z + dir.z * DISTANCE * easeInOut(u),
             },
             -Math.atan2(dir.z, dir.x) + reel,
             flying ? climb * 0.8 : 0,
-            1 - span(u, 0.75, 1),
+            // 飛起來時放大一點，從遠處也看得到被打飛；快落水才縮回去
+            (1 + 0.45 * arc(u)) * (1 - span(u, 0.8, 1)),
           );
           const landing = { x: from.x + dir.x * DISTANCE, z: from.z + dir.z * DISTANCE };
           splash.forEach((wave, i) => {
