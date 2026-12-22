@@ -7,7 +7,7 @@
  * 需要環境裡已經裝好的 playwright 與 Chromium（不是本專案的依賴，CI 不跑）。
  * 為了讓軟體繪圖的環境跑得動，畫面每 250ms 才畫一次，所以不能用來量幀率或看動畫順不順。
  */
-/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle */
+/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle, localStorage */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -176,7 +176,12 @@ async function run(name, size) {
   // 要試斷網的情境用自己的伺服器，關掉它就是真的連不到
   const own = scenario.ownServer ? await serve() : null;
   try {
-    await page.goto((own ?? shared).url);
+    // QUALITY=low|medium|high：先把畫質存進這台裝置再開頁面
+    if (process.env.QUALITY)
+      await page.addInitScript((choice) => {
+        localStorage.setItem('sti.quality', JSON.stringify({ choice, cap: 'high' }));
+      }, process.env.QUALITY);
+    await page.goto((own ?? shared).url + (process.env.QUERY ?? ''));
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
     const note = (text) => notes.push(text);
