@@ -112,6 +112,29 @@ describe('每一步的演出不漏掉任何一段', () => {
     expect(seen).toBeGreaterThan(20);
   });
 
+  it('烏賊吃人、被防禦牌趕走、趕走鯨魚：都有各自的演出，不再直接消失', () => {
+    const seen = new Set<string>();
+    for (const { events, view } of all) {
+      const show = showFor(events, view);
+      if (events.some((e) => e.type === 'explorerLost' && e.cause === 'squid')) {
+        seen.add('eat');
+        expect(show, JSON.stringify(events)).toMatchObject({ kind: 'attack', creature: 'squid' });
+        expect(holdMillis(show, false)).toBeGreaterThan(0);
+      } else if (events.some((e) => e.type === 'squidRemoved' && e.cause === 'defense')) {
+        seen.add('defend');
+        expect(show).toMatchObject({ kind: 'repel', creature: 'squid' });
+      } else if (events.some((e) => e.type === 'squidRemoved' && e.cause === 'whale')) {
+        seen.add('rammed');
+        expect(show, JSON.stringify(events)).toMatchObject({ kind: 'attack', creature: 'whale' });
+        if (show?.kind === 'attack') expect(show.expelled.length).toBeGreaterThan(0);
+      } else if (events.some((e) => e.type === 'creatureRemoved' && e.cause === 'squid')) {
+        seen.add('expel');
+        expect(show).toMatchObject({ kind: 'repel', by: 'squid' });
+      }
+    }
+    expect(seen.has('eat') && seen.has('defend')).toBe(true);
+  });
+
   it('電腦下一步的等待時間不短於這一步的演出', () => {
     for (const { events, view } of all) {
       for (const fast of [false, true]) {

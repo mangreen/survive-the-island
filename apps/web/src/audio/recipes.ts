@@ -21,6 +21,8 @@ export type CueName =
   | 'snap'
   | 'whaleCall'
   | 'hiss'
+  | 'squelch'
+  | 'jet'
   | 'ping'
   | 'chime'
   | 'guard'
@@ -119,6 +121,17 @@ export const RECIPES: Readonly<Record<CueName, readonly Voice[]>> = {
   snap: [noise('highpass', 1800, 900, 0.8, 0, 110, 0.55), tone('square', 180, 90, 0, 120, 0.18)],
   whaleCall: [tone('sine', 90, 140, 0, 700, 0.5), tone('sine', 140, 70, 700, 1100, 0.45)],
   hiss: [noise('highpass', 3500, 5500, 0.8, 0, 900, 0.28)],
+  // 烏賊抓住東西：濕濕黏黏的「啵啾」，低頻的吸盤聲加一點泡泡
+  squelch: [
+    noise('bandpass', 500, 160, 4, 0, 260, 0.4),
+    tone('sine', 240, 90, 0, 200, 0.26),
+    tone('sine', 420, 180, 110, 150, 0.14),
+  ],
+  // 烏賊噴射一格：水被猛地擠出去的「咻」，先衝後散
+  jet: [
+    noise('bandpass', 400, 1600, 1.2, 0, 140, 0.3),
+    noise('lowpass', 1400, 250, 0.8, 120, 340, 0.2),
+  ],
   ping: [tone('triangle', 1320, 1320, 0, 380, 0.3), tone('triangle', 1980, 1980, 60, 300, 0.14)],
   chime: [
     tone('triangle', 523, 523, 0, 420, 0.3),

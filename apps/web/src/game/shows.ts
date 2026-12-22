@@ -1,4 +1,5 @@
 /** 這一步有哪些事情要演給玩家看，以及要演多久。只讀事件和畫面資料。 */
+import { neighbors } from '@sti/rules';
 import type {
   CellKey,
   Creature,
@@ -10,6 +11,9 @@ import type {
   PlayerId,
   PlayerView,
 } from '@sti/rules';
+
+/** 攻擊、被擊退的演出主角：三種海中生物，或巨型烏賊 */
+export type Hunter = Creature | 'squid';
 
 /** 出發和抵達時的樣子：決定是跳、是游、是潛 */
 /** safe：上安全島（獲救） */
@@ -95,7 +99,7 @@ export type Show =
   | {
       /** 生物咬船、撞船、纏人：破壞或吃掉東西 */
       readonly kind: 'attack';
-      readonly creature: Creature;
+      readonly creature: Hunter;
       /** 這隻生物是誰；找不到時是 null（只演攻擊，不演游過去） */
       readonly id: number | null;
       readonly cell: CellKey;
@@ -107,6 +111,8 @@ export type Show =
       readonly eaten: readonly string[];
       /** 船毀了落水、但還活著的人物 */
       readonly fallen: readonly string[];
+      /** 被鯨魚撞走的烏賊（squid:2） */
+      readonly expelled: readonly string[];
       /** 海蛇吃了泳者，同一格的空船留著沒事（空船不受影響） */
       readonly spared: boolean;
       /** 這一步自己游（跳）進這一格才被吃的人：先演他走過去，再演攻擊。路徑從原本的格子到攻擊的格子 */
@@ -115,9 +121,11 @@ export type Show =
   | {
       /** 防禦成功，生物被擊退離場 */
       readonly kind: 'repel';
-      readonly creature: Creature;
+      readonly creature: Hunter;
       readonly id: number;
       readonly cell: CellKey;
+      /** 不是防禦牌：被烏賊趕走的鯨魚 */
+      readonly by?: 'squid';
     }
   | {
       /** 沉掉的板塊翻出鯊魚或鯨魚，從水裡冒出來 */
@@ -229,11 +237,20 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
     const { creature, id, cell } = repelled;
     return { kind: 'repel', creature, id, cell };
   }
+  const banished = events.find(
+    (e): e is Extract<GameEvent, { type: 'squidRemoved' }> =>
+      e.type === 'squidRemoved' && e.cause === 'defense',
+  );
+  if (banished) return { kind: 'repel', creature: 'squid', id: banished.id, cell: banished.cell };
   const wrecked: string[] = [];
   const eaten: string[] = [];
   const fallen: string[] = [];
   let creature: Creature | null = null;
   let cell: CellKey | null = null;
+  // 鯨魚走進烏賊的格子：烏賊被撞走（船照樣被撞毀）
+  const expelled = events.flatMap((e) =>
+    e.type === 'squidRemoved' && e.cause === 'whale' ? [`squid:${e.id}`] : [],
+  );
   for (const e of events) {
     if (e.type === 'boatDestroyed' && e.cause !== 'whirlpool') {
       wrecked.push(`boat:${e.boatId}`);
@@ -246,7 +263,23 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
       [creature, cell] = [e.cause, e.cell];
     }
   }
-  if (!creature || !cell) return null;
+  const rammed = events.find((e) => e.type === 'squidRemoved' && e.cause === 'whale');
+  if ((!creature || !cell) && rammed?.type === 'squidRemoved') {
+    [creature, cell] = ['whale', rammed.cell];
+  }
+  if (!creature || !cell) {
+    // 烏賊走進鯨魚的格子，把鯨魚趕走（同一步有人被吃時，演吃人那一段）
+    const expelled = events.find(
+      (e): e is Extract<GameEvent, { type: 'creatureRemoved' }> =>
+        e.type === 'creatureRemoved' && e.cause === 'squid',
+    );
+    const eating = events.some((e) => e.type === 'explorerLost' && e.cause === 'squid');
+    if (expelled && !eating) {
+      const { creature: kind, id, cell: where } = expelled;
+      return { kind: 'repel', creature: kind, id, cell: where, by: 'squid' };
+    }
+    return squidShow(events, view);
+  }
   // 攻擊的那隻：這一步有移動就用移動的，否則是停在那一格的
   const moves = events.filter(
     (e) => e.type === 'creatureMoved' && e.creature === creature,
@@ -271,12 +304,74 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
     );
     return cells.length > 1 ? [{ key, path: cells }] : [];
   });
-  return { kind: 'attack', creature, id, cell, path, wrecked, eaten, fallen, spared, arrivals };
+  return {
+    kind: 'attack',
+    creature,
+    id,
+    cell,
+    path,
+    wrecked,
+    eaten,
+    fallen,
+    expelled,
+    spared,
+    arrivals,
+  };
 }
 
 /** 攻擊前有沒有誰在游過去：生物自己移動，或有人自己游進來 */
 export const attackMoves = (show: Extract<Show, { kind: 'attack' }>) =>
   show.path.length > 1 || show.arrivals.length > 0;
+
+/**
+ * 烏賊抓人吃掉：被吃的人在烏賊同一格（船上）或相鄰的陸地。
+ * 烏賊是誰、在哪一格，從這一步的移動或畫面上離那個人最近的烏賊找
+ */
+function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null {
+  const lost = events.filter(
+    (e): e is Extract<GameEvent, { type: 'explorerLost' }> =>
+      e.type === 'explorerLost' && e.cause === 'squid',
+  );
+  const victim = lost[0];
+  if (!victim) return null;
+  const moves = events.filter(
+    (e): e is Extract<GameEvent, { type: 'squidMoved' }> => e.type === 'squidMoved',
+  );
+  const near = new Set<CellKey>([victim.cell, ...neighbors(victim.cell)]);
+  const candidates = (view.squids ?? []).filter((piece) => near.has(piece.cell));
+  const squid = candidates.find((piece) => moves.some((m) => m.id === piece.id)) ?? candidates[0];
+  if (!squid) {
+    const eaten = lost.map((e) => `explorer:${e.explorerId}`);
+    return {
+      kind: 'attack',
+      creature: 'squid',
+      id: null,
+      cell: victim.cell,
+      path: [],
+      wrecked: [],
+      eaten,
+      fallen: [],
+      expelled: [],
+      spared: false,
+      arrivals: [],
+    };
+  }
+  const own = moves.filter((m) => m.id === squid.id);
+  const path = own.length > 0 ? [own[0]!.from, ...own.map((m) => m.to)] : [];
+  return {
+    kind: 'attack',
+    creature: 'squid',
+    id: squid.id,
+    cell: squid.cell,
+    path,
+    wrecked: [],
+    eaten: lost.map((e) => `explorer:${e.explorerId}`),
+    fallen: [],
+    expelled: [],
+    spared: false,
+    arrivals: [],
+  };
+}
 
 const footing = (at: ExplorerAt | Destination): Footing =>
   at.kind === 'sea' ? 'sea' : at.kind === 'boat' ? 'boat' : at.kind === 'safe' ? 'safe' : 'land';
@@ -508,7 +603,7 @@ const PACE = {
   sharkLeap: 0.75,
 } as const;
 
-export function attackTimes(fast: boolean, moved: boolean, creature?: Creature) {
+export function attackTimes(fast: boolean, moved: boolean, creature?: Hunter) {
   const { approach, strike, after } = SHOW_TIMES.attack;
   const rate = (fast ? FAST_RATE : 1) * (creature === 'serpent' ? PACE.serpentAttack : 1);
   return { approach: moved ? approach * rate : 0, strike: strike * rate, after: after * rate };

@@ -27,6 +27,9 @@ const MAX_LEG_SOUNDS = 8;
 
 function legSound(trip: Trip, index: number, last: boolean): CueName {
   if (trip.role === 'boat') return 'boat';
+  if (trip.role === 'creature' && trip.key.startsWith('squid:')) {
+    return trip.dive && (index === 0 || last) ? 'splash' : trip.dive ? 'swim' : 'jet';
+  }
   if (trip.role === 'creature') return trip.dive && (index === 0 || last) ? 'splash' : 'swim';
   const footing = last ? trip.to : trip.from;
   if (footing === 'sea') return 'swim';
@@ -64,8 +67,14 @@ function tripCues(trip: Trip, fast: boolean): Timed[] {
   return cues;
 }
 
-const creatureCall = (creature: 'shark' | 'whale' | 'serpent'): CueName[] =>
-  creature === 'shark' ? ['snap'] : creature === 'whale' ? ['whaleCall'] : ['hiss', 'snap'];
+const creatureCall = (creature: 'shark' | 'whale' | 'serpent' | 'squid'): CueName[] =>
+  creature === 'shark'
+    ? ['snap']
+    : creature === 'whale'
+      ? ['whaleCall']
+      : creature === 'squid'
+        ? ['squelch']
+        : ['hiss', 'snap'];
 
 export function cuesFor(show: Show, fast: boolean): Timed[] {
   switch (show.kind) {
@@ -115,6 +124,25 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
     case 'attack': {
       const { approach, strike } = attackTimes(fast, attackMoves(show), show.creature);
       const hit = approach + strike * 0.45;
+      if (show.creature === 'squid') {
+        // 噴射過去（一格一聲），腕一張開抓人，每吞一個人再一聲，最後水花
+        const legs = Math.max(1, show.path.length - 1);
+        const people = Math.max(1, show.eaten.length);
+        return [
+          ...(approach > 0
+            ? Array.from({ length: Math.min(legs, 8) }, (_, i) => ({
+                cue: 'jet' as const,
+                at: (approach * i) / legs,
+              }))
+            : []),
+          { cue: 'squelch', at: approach + strike * 0.2 },
+          ...Array.from({ length: people }, (_, i) => ({
+            cue: 'squelch' as const,
+            at: approach + strike * (0.25 + (0.65 * (i + 1)) / people),
+          })),
+          { cue: 'splash', at: approach + strike * 0.9 },
+        ];
+      }
       return [
         ...(approach > 0 ? [{ cue: 'swim' as const, at: 0 }] : []),
         ...creatureCall(show.creature).map((cue) => ({ cue, at: hit })),
@@ -128,6 +156,7 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
       const { strike } = repelTimes(fast);
       return [
         { cue: 'ping', at: strike * 0.35 },
+        ...(show.creature === 'squid' ? [{ cue: 'jet' as const, at: strike * 0.5 }] : []),
         { cue: 'splash', at: strike * 0.7 },
       ];
     }
