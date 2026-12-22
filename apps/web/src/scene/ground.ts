@@ -13,6 +13,7 @@ import {
 import { hexagon } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
 import { between, createRng } from '../paper/random';
+import { SEA_GRID, paintSea, seaStyleFrom, type SeaStyle } from './seaStyles';
 
 /** 底紙邊長（世界單位）。要大到任何畫面比例都看不到邊。 */
 export const GROUND_SIZE = 60;
@@ -43,9 +44,15 @@ function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   return texture;
 }
 
-export function createSeaTexture(): THREE.CanvasTexture {
+export function createSeaTexture(
+  style: SeaStyle = seaStyleFrom(typeof location === 'undefined' ? '' : location.search),
+): THREE.CanvasTexture {
   const [canvas, ctx] = canvas2d();
   const half = GROUND_SIZE / 2;
+  if (style !== 'classic') {
+    paintSea(ctx, half, style);
+    return withShallowsAndGrid(canvas, ctx, SEA_GRID[style]);
+  }
   ctx.fillStyle = PALETTE.seaDeep;
   ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
 
@@ -70,16 +77,27 @@ export function createSeaTexture(): THREE.CanvasTexture {
   }
   ctx.shadowColor = 'transparent';
   ctx.globalAlpha = 1;
+  return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
+}
 
-  // 島嶼區的淺灘：板塊沉掉後仍看得出原本的範圍
+/** 島嶼區的淺灘（板塊沉掉後仍看得出原本的範圍）和格線，疊在畫好的海面上 */
+function withShallowsAndGrid(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  grid: { readonly color: string; readonly alpha: number },
+): THREE.CanvasTexture {
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.globalAlpha = 1;
   ctx.fillStyle = 'rgba(207,226,214,0.14)';
   for (const hex of ISLAND_CELLS) {
     hexPath(ctx, hex, HEX_RADIUS);
     ctx.fill();
   }
 
-  ctx.strokeStyle = PALETTE.gridLine;
-  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = grid.color;
+  ctx.globalAlpha = grid.alpha;
   ctx.lineWidth = 0.065;
   for (const hex of CELLS) {
     hexPath(ctx, hex, HEX_RADIUS);

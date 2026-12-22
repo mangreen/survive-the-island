@@ -176,7 +176,12 @@ async function run(name, size) {
   // 要試斷網的情境用自己的伺服器，關掉它就是真的連不到
   const own = scenario.ownServer ? await serve() : null;
   try {
-    await page.goto((own ?? shared).url);
+    // QUALITY=low|medium|high：先把畫質存進這台裝置再開頁面
+    if (process.env.QUALITY)
+      await page.addInitScript((choice) => {
+        localStorage.setItem('sti.quality', JSON.stringify({ choice, cap: 'high' }));
+      }, process.env.QUALITY);
+    await page.goto((own ?? shared).url + (process.env.QUERY ?? ''));
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
     const note = (text) => notes.push(text);
