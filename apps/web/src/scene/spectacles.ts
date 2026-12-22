@@ -975,18 +975,19 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       update(elapsed) {
         const pose = clashPose(elapsed, { approach: 0, ...times });
         const s = pose.strike;
-        const pop = span(s, 0, 0.35);
-        burst.visible = s < 0.4;
-        burst.position.y = 0.2;
+        // 星星先在生物身上爆開，縮掉之後生物才被打飛：不然星星蓋住生物，只看到一顆星
+        const pop = span(s, 0, 0.18);
+        burst.visible = s < 0.34;
+        burst.position.y = 0.45;
         burst.scale.setScalar(
-          Math.max(0.001, (0.3 + 1.6 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.25, 0.4))),
+          Math.max(0.001, (0.3 + 1.3 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.2, 0.34))),
         );
         burst.rotation.y = pop * 1.5;
 
         if (hunter) {
-          const u = span(s, 0.08, 1);
+          const u = span(s, 0.22, 1);
           const from = hunter.start;
-          const reel = u === 0 ? Math.sin(s * 120) * 0.2 : 0;
+          const reel = u === 0 ? Math.sin(s * 90) * 0.25 : 0;
           const index =
             kind === 'serpent'
               ? (elapsed / 1000) * 12
@@ -1013,12 +1014,13 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             hunter,
             {
               x: from.x + dir.x * DISTANCE * easeInOut(u),
-              y: from.y + arc(u) * 2.2,
+              y: from.y + arc(u) * 1.7,
               z: from.z + dir.z * DISTANCE * easeInOut(u),
             },
             -Math.atan2(dir.z, dir.x) + reel,
             flying ? climb * 0.8 : 0,
-            1 - span(u, 0.75, 1),
+            // 飛起來時放大一點，從遠處也看得到被打飛；快落水才縮回去
+            (1 + 0.45 * arc(u)) * (1 - span(u, 0.8, 1)),
           );
           const landing = { x: from.x + dir.x * DISTANCE, z: from.z + dir.z * DISTANCE };
           splash.forEach((wave, i) => {
