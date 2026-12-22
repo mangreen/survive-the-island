@@ -262,6 +262,22 @@ export function boardChoices(
   return { tools, subjects, selected, targets, costs, pending, buttons };
 }
 
+/**
+ * 烏賊吃人：選到人物就直接問要不要吃（紅框確認），不先停在黃框。
+ * 其他動作原樣回傳。
+ */
+export function settleSelection(
+  view: PlayerView,
+  actions: readonly Action[],
+  next: Selection,
+  routes: readonly Route[] = [],
+): Selection {
+  if (next.subject === null || next.target !== null) return next;
+  if (!actions.some((a) => a.type === 'squidEat')) return next;
+  const { targets } = boardChoices(view, actions, next, routes);
+  return targets.length === 1 ? { ...next, target: targets[0]! } : next;
+}
+
 export type TapResult =
   | { readonly kind: 'select'; readonly selection: Selection }
   | { readonly kind: 'submit'; readonly move: Move }

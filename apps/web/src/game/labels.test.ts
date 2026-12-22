@@ -145,4 +145,14 @@ describe('烏賊的提示文字', () => {
     expect(promptText(defend(true), tile)).toBe('烏賊要攻擊紅框那一格。要用防禦板塊趕走牠嗎？');
     expect(promptText(defend(false), tile)).toBe('鯨魚要攻擊紅框那一格。要用防禦板塊趕走牠嗎？');
   });
+
+  it('烏賊已選定被吃的人物：只問那個人物的主人，並說明是你的人物', () => {
+    const chosen = turn({ step: 'defend', die: 'whale', ask: [0], squid: true, victim: 3 }, 2, 1);
+    expect(promptText(chosen, [{ type: 'defend', player: 0 }])).toBe(
+      '烏賊選定要吃紅框那一格你的人物。要用防禦板塊趕走牠嗎？',
+    );
+    expect(promptText(chosen, [{ type: 'declineDefense', player: 0 }])).toBe(
+      '烏賊選定要吃紅框那一格你的人物。你沒有能用的防禦板塊。',
+    );
+  });
 });

@@ -364,6 +364,10 @@ export const zhTW = {
       sinkNature: '這局沉哪一塊由電腦決定。',
       defend: (die: string) => `${die}要攻擊紅框那一格。要用防禦板塊趕走牠嗎？`,
       defendNoTile: (die: string) => `${die}要攻擊紅框那一格。你沒有能用的防禦板塊。`,
+      /** 烏賊已選定要吃你的某個人物 */
+      defendVictim: (die: string) => `${die}選定要吃紅框那一格你的人物。要用防禦板塊趕走牠嗎？`,
+      defendVictimNoTile: (die: string) =>
+        `${die}選定要吃紅框那一格你的人物。你沒有能用的防禦板塊。`,
       board: '船坐不下所有人，選誰上船。',
       mini: '落水的人物可以免費移動 1 步（也可以不動）。',
       drift: '船都用完了：選一艘空船，移到剛沉的那一格。',
@@ -467,8 +471,10 @@ export const zhTW = {
     protecting: (names: string) => `受保護：${names}`,
     switchProtect: (n: number, who: string) => `海豚 ${n} 改保護${who}`,
     you: '你',
-    rescued: (n: number) => `上岸 ${n}`,
-    hand: (n: number) => `手牌 ${n}`,
+    rescued: (n: number) => `岸 ${n}`,
+    hand: (n: number) => `牌 ${n}`,
+    /** 場上剩下的人物：還在海上或板塊上、還沒上岸也沒出局 */
+    left: (n: number) => `剩 ${n}`,
     waiting: (n: number) => `未放 ${n}`,
     tilesLeft: (beach: number, forest: number, mountain: number) =>
       `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
