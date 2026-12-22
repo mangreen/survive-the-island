@@ -409,6 +409,11 @@ const TRAVELS = [
   'explorer-safe',
 ];
 
+const LIVE_CLICK = {
+  'attack-squid-eat': '知道了',
+  'repel-squid': '使用防禦',
+};
+
 for (const name of [
   ...TRAVELS.map((travel) => `travel-${travel}`),
   'attack-whale-boat',
@@ -431,6 +436,9 @@ for (const name of [
       await page.locator('.game').waitFor();
       // PAUSE=1：先按暫停，電腦不會往下走蓋掉這一步的演出（SLOW 只放慢畫面時間，不放慢電腦的計時）
       if (process.env.PAUSE) await page.getByRole('button', { name: '暫停' }).click();
+      // 有些局面停在真人的決定上（要不要防禦），按下去才現場演出這一步，棋子都還在盤面上
+      const press = LIVE_CLICK[name];
+      if (press) await page.getByRole('button', { name: press }).click();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
       const clip =
         process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
