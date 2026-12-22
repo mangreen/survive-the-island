@@ -1,7 +1,7 @@
 import type { Action } from '@sti/rules';
 import { createRoom, type RoomSetup } from '@sti/room';
 import { describe, expect, it } from 'vitest';
-import { boardChoices, NOTHING, tapCell } from './choices';
+import { boardChoices, NOTHING, settleSelection, tapCell } from './choices';
 import { buttonLabel, promptText } from './labels';
 
 /** 烏賊的每一步，操作介面都要接得上：能選、有字、不崩潰（M8 實機回報的兩個 bug） */
@@ -69,8 +69,20 @@ describe('烏賊的操作介面', () => {
               const result = tapCell(now, selection, cell!);
               if (result.kind === 'submit')
                 sent = (special as readonly Action[]).includes(result.move.action);
-              else if (result.kind === 'select') selection = result.selection;
-              else selection = { ...selection, subject: result.subjects[0]!.key };
+              else if (result.kind === 'select')
+                selection = settleSelection(view, actions, result.selection, room.routes(actor));
+              else
+                selection = settleSelection(
+                  view,
+                  actions,
+                  { ...selection, subject: result.subjects[0]!.key },
+                  room.routes(actor),
+                );
+              // 烏賊吃人：第一下點到人物就直接是紅框確認，不停在黃框
+              if (tap === 0 && special.some((x) => x.type === 'squidEat') && !sent) {
+                expect(selection.subject).not.toBeNull();
+                expect(selection.target).not.toBeNull();
+              }
             }
             expect(sent).toBe(true);
             if (special.some((x) => x.type === 'placeSquid')) placed++;

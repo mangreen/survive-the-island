@@ -349,6 +349,35 @@ describe('烏賊的場面', () => {
     expect(ended()).toBe(1);
   });
 
+  it('烏賊吃人：長觸手伸出去、跟著人拉回來，吞下後收起來', () => {
+    const { spectacles, ended } = sample((s, onEnd) =>
+      s.attack(
+        'squid',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('squid:1', -2), ghost('explorer:3', 1)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    const visible = () =>
+      spectacles.group.children[0]!.children.filter(
+        (child) => child instanceof THREE.Mesh && child.visible,
+      ).length;
+    let most = 0;
+    for (let ms = 0; ms <= 1800; ms += 50) {
+      spectacles.update(100 + ms / 1000, true);
+      most = Math.max(most, visible());
+    }
+    // 兩個替身以外，還有一條 12 節的觸手
+    expect(most).toBeGreaterThanOrEqual(2 + 12);
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+
   it('烏賊被防禦趕走、鯨魚被烏賊趕走：矩陣有限、演完通知放回', () => {
     for (const [kind, key] of [
       ['squid', 'squid:1'],

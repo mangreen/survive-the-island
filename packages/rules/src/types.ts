@@ -56,6 +56,8 @@ export type TurnPhase = {
       readonly squid?: true;
       /** 烏賊剛放上場（不是移動）：不會吃鯨魚 */
       readonly placed?: true;
+      /** 烏賊要吃的人物（已經選定；只問這個人物的主人要不要防禦，12-22 使用者） */
+      readonly victim?: number;
     }
   /** 巨型烏賊（擴充）：翻出鯨魚板塊，翻板的人選一格放烏賊（相鄰陸地、沒有人物也沒有船的海格） */
   | { readonly step: 'squidPlace' }

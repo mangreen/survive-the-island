@@ -12,6 +12,7 @@ import type { Action, CellKey, PlayerId, PlayerScore, PlayerView, Terrain } from
 import { t } from '../i18n';
 import { describeLink, type LinkInfo } from '../online/linkInfo';
 import { edgeStyle } from './edge';
+import { standingOf } from './standing';
 import { Stage } from '../scene/Stage';
 import type { BoardScene } from '../scene/boardScene';
 import { NO_MARKS, type Marks } from '../scene/marks';
@@ -24,6 +25,7 @@ import {
   NOTHING,
   cancelSelection,
   boardChoices,
+  settleSelection,
   tapCell,
   type Board,
   type Selection,
@@ -79,7 +81,20 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   const { phase } = view;
   // 防禦和上船的詢問要指出是哪一格
   let asking: CellKey | null = null;
-  if (phase.kind === 'turn' && phase.step === 'defend') asking = phase.cell;
+  if (phase.kind === 'turn' && phase.step === 'defend') {
+    asking = phase.cell;
+    // 烏賊已選定要吃誰：紅框標在那個人物所在的格子
+    const victim = phase.squid === true ? view.explorers.find((e) => e.id === phase.victim) : null;
+    if (victim) {
+      const { at } = victim;
+      asking =
+        at.kind === 'tile' || at.kind === 'sea'
+          ? at.cell
+          : at.kind === 'boat'
+            ? (view.boats.find((b) => b.id === at.boat)?.cell ?? asking)
+            : asking;
+    }
+  }
   if (phase.kind === 'turn' && phase.step === 'board') {
     asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
   }
@@ -123,7 +138,7 @@ function PlayerList({
     <ul className="players" aria-label={text.players}>
       {view.handCounts.map((cards, player: PlayerId) => {
         const colors = colorsOf(view.settings, player);
-        const mine = view.explorers.filter((e) => e.owner === player);
+        const stand = standingOf(view, player);
         const waiting = colors.reduce((sum, color) => sum + (view.unplacedCounts[color] ?? 0), 0);
         return (
           <li
@@ -142,7 +157,7 @@ function PlayerList({
               {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
               {waiting > 0
                 ? text.waiting(waiting)
-                : `${text.rescued(mine.filter((e) => e.at.kind === 'safe').length)}・${text.hand(cards)}`}
+                : `${text.rescued(stand.rescued)}・${text.hand(cards)}・${text.left(stand.left)}`}
             </span>
           </li>
         );
@@ -239,6 +254,9 @@ export function GameScreen({
     setAsked(null);
     setHeld({ step, selection: next });
   };
+  // 烏賊吃人：選到人物就直接問要不要吃（紅框），不先停在黃框
+  const eating = actions.some((a) => a.type === 'squidEat');
+  const settle = (next: Selection): Selection => settleSelection(view, actions, next, routes);
   const submit = (...steps: readonly Action[]) => {
     setAsked(null);
     sound.play('tick');
@@ -256,7 +274,7 @@ export function GameScreen({
       // 在棋盤上操作就回到行動頁，才看得到可以做什麼
       setTab('act');
       if (result.kind === 'submit') submit(...result.move.steps);
-      else if (result.kind === 'select') select(result.selection);
+      else if (result.kind === 'select') select(settle(result.selection));
       else setAsked({ step, place: cell, subjects: result.subjects });
     };
   });
@@ -322,6 +340,12 @@ export function GameScreen({
   // 只有被選到的東西做提示動作：選中的棋子，或正要沉掉的板塊
   const acting: string[] = [];
   if (open && board.selected && board.selected.kind !== 'cell') acting.push(board.selected.key);
+  // 選到有海豚保護的人物：保護他的海豚也一起被選中、做提示動作
+  const picked = board.selected;
+  if (open && picked?.kind === 'explorer') {
+    const guard = view.dolphins.find((d) => d.protects === picked.id);
+    if (guard) acting.push(`dolphin:${guard.id}`);
+  }
   if (open && selection.target && board.pending.some((m) => m.action.type === 'sinkTile')) {
     acting.push(`tile:${selection.target}`);
   }
@@ -366,7 +390,7 @@ export function GameScreen({
   // 目標格上還有別的可選棋子時，讓玩家能改選它
   const others = board.subjects.filter((s) => s.cell === target && s.key !== board.selected?.key);
   const choose = (subject: Subject) =>
-    select({ tool: selection.tool, subject: subject.key, target: null });
+    select(settle({ tool: selection.tool, subject: subject.key, target: null }));
 
   // 看不出差別的上船組合只列一個
   const dockButtons = new Map(
@@ -615,7 +639,10 @@ export function GameScreen({
                 onClick={() => choose(subject)}
               />
             ))}
-            <button type="button" onClick={() => select({ ...selection, target: null })}>
+            <button
+              type="button"
+              onClick={() => select(eating ? NOTHING : { ...selection, target: null })}
+            >
               {text.close}
             </button>
           </CellMenu>

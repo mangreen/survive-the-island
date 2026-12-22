@@ -221,23 +221,6 @@ function distinct(choices: readonly Choice[]): Choice[] {
   return [...kept.values()];
 }
 
-/**
- * 生物走出去又繞回原地：和「不移動」一樣，只是白花步數，不列成目標（直接選不移動就好）。
- * 原地還有人或船時留著，因為停下來會攻擊他們，和不移動不一樣。這只影響畫面，引擎的合法動作不變。
- */
-export function isPointlessLoop(view: PlayerView, action: Action): boolean {
-  if (action.type !== 'moveCreature' || action.path.at(-1) === undefined) return false;
-  const die = (view.phase as { die: Creature }).die;
-  const start = view[`${die}s`].find((p) => p.id === action.creature)?.cell;
-  if (start === undefined || action.path.at(-1) !== start) return false;
-  const crowded =
-    view.boats.some((boat) => boat.cell === start) ||
-    view.explorers.some(
-      (e) => (e.at.kind === 'sea' || e.at.kind === 'tile') && e.at.cell === start,
-    );
-  return !crowded;
-}
-
 /** routes 是房間算出的多步走法；有給的話，移動以它為準 */
 export function boardChoices(
   view: PlayerView,
@@ -251,7 +234,6 @@ export function boardChoices(
     if (routes.length > 0 && (action.type === 'moveExplorer' || action.type === 'moveBoat')) {
       continue;
     }
-    if (isPointlessLoop(view, action)) continue;
     const choice = choiceOf(view, action);
     if (choice) parsed.push(choice);
     else buttons.push(action);
@@ -278,6 +260,22 @@ export function boardChoices(
     .filter((c) => c.target === selection.target)
     .map(({ action, steps }): Move => ({ action, steps }));
   return { tools, subjects, selected, targets, costs, pending, buttons };
+}
+
+/**
+ * 烏賊吃人：選到人物就直接問要不要吃（紅框確認），不先停在黃框。
+ * 其他動作原樣回傳。
+ */
+export function settleSelection(
+  view: PlayerView,
+  actions: readonly Action[],
+  next: Selection,
+  routes: readonly Route[] = [],
+): Selection {
+  if (next.subject === null || next.target !== null) return next;
+  if (!actions.some((a) => a.type === 'squidEat')) return next;
+  const { targets } = boardChoices(view, actions, next, routes);
+  return targets.length === 1 ? { ...next, target: targets[0]! } : next;
 }
 
 export type TapResult =

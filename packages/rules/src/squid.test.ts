@@ -204,16 +204,33 @@ describe('S1 放置', () => {
       ],
     });
     let state = act(act(start, sink(LAND)), place(cell));
-    expect(turn(state)).toMatchObject({ step: 'defend', ask: [1, 2] });
-    state = act(act(state, decline(1)), decline(2));
+    // 先挑被吃的人，才問那位人物的主人要不要防禦（12-22 使用者：不問不相干的人）
     expect(turn(state)).toMatchObject({ step: 'squidEat', candidates: [0, 1] });
     expect(legalActions(state)).toEqual([eatOne(0), eatOne(1)]);
     rejects(state, eatOne(5), 'bad-squid-victim');
-    const after = act(state, eatOne(1));
+    state = act(state, eatOne(1));
+    expect(turn(state)).toMatchObject({ step: 'defend', squid: true, victim: 1, ask: [2] });
+    const after = act(state, decline(2));
     expect(after.explorers.map((e) => e.at.kind)).toEqual(['tile', 'lost']);
     expect(step(after)).toBe('roll');
   });
 
+  it('被選中的人物的主人用鯨魚防禦：烏賊離場，沒有人被吃；另一位玩家完全不被問', () => {
+    const cell = nextTo(LAND2)[0]!;
+    const start = whaleTile({
+      rules: { squid: 'add' },
+      explorers: [
+        [1, onTile(LAND2)],
+        [2, onTile(LAND2)],
+      ],
+      hands: [[], [], ['whaleDefense'], []],
+    });
+    const chosen = act(act(act(start, sink(LAND)), place(cell)), eatOne(1));
+    expect(turn(chosen)).toMatchObject({ ask: [2] });
+    const after = act(chosen, defend(2));
+    expect(after.squids).toEqual([]);
+    expect(after.explorers.map((e) => e.at.kind)).toEqual(['tile', 'tile']);
+  });
   it('烏賊標記用完就不再放', () => {
     const base = whaleTile({ rules: { squid: 'add' } });
     const used: GameState = { ...base, squids: [], squidsPlaced: SQUID_TOKENS };

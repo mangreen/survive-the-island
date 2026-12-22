@@ -209,6 +209,11 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
     case 'creature':
       return has('creatureRandom') ? text.creatureNature : text.creature(dieName(view, phase.die));
     case 'defend':
+      if (phase.squid === true && phase.victim !== undefined) {
+        return (has('defend') ? text.defendVictim : text.defendVictimNoTile)(
+          dieName(view, phase.die, true),
+        );
+      }
       return (has('defend') ? text.defend : text.defendNoTile)(
         dieName(view, phase.die, phase.squid === true),
       );

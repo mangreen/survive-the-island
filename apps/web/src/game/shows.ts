@@ -555,7 +555,7 @@ export const SHOW_TIMES = {
   volcano: { sink: 700, rise: 1800, erupt: 3200 },
   /** approach 是游向目標，只有這一步有移動才用 */
   attack: { approach: 900, strike: 1800, after: 600 },
-  repel: { strike: 1500, after: 400 },
+  repel: { strike: 2000, after: 500 },
   surface: { sink: 700, rise: 1500, after: 500 },
   boat: { sink: 700, rise: 1300, after: 500 },
   /** 開局放棋子：落下、輕輕彈一下 */
