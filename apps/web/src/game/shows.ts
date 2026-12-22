@@ -564,7 +564,7 @@ export const SHOW_TIMES = {
   sink: { sink: 700, after: 500 },
   /** 生物：lead 潛下去、leg 每一格、tail 浮上來；船：每格 leg、tail 停穩；人：每一步跳或游 */
   travel: {
-    creature: { lead: 550, leg: 380, tail: 650 },
+    creature: { lead: 750, leg: 380, tail: 850 },
     cruise: { lead: 0, leg: 520, tail: 240 },
     boat: { lead: 0, leg: 560, tail: 200 },
     /** 海豚被潛水骰移動：一躍到位，tail 是落水後穩住 */

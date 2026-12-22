@@ -374,7 +374,8 @@ export function travelPose(
     const u = ease(clamp01(elapsed / times.lead));
     return {
       progress: 0,
-      lift: role === 'creature' ? -DIVE_DEPTH * u : 0,
+      // 先慢後快：下沉的前半段身體還在水面上，看得出是潛下去（直接線性下沉會馬上沒入水裡）
+      lift: role === 'creature' ? -DIVE_DEPTH * u * u : 0,
       tilt: role === 'creature' ? -0.5 * Math.sin(u * Math.PI * 0.5) : 0,
       phase: 'lead',
       legPhase: 0,
@@ -437,7 +438,8 @@ export function travelPose(
   if (role === 'creature') {
     return {
       progress: 1,
-      lift: -DIVE_DEPTH * (1 - ease(u)),
+      // 先快後慢：一浮出水面就露出身體，再慢慢升到定位
+      lift: -DIVE_DEPTH * (1 - u) * (1 - u),
       tilt: 0.4 * (1 - ease(u)),
       phase: 'tail',
       legPhase: 1,
