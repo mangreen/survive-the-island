@@ -175,9 +175,8 @@ describe('船移動', () => {
     expect(turn(state).movesLeft).toBe(3);
   });
 
-  it('HAND-2：可以繞回出發的格子', () => {
-    const state = act(holding(['boatMove'], crew), boatMove(0, B, A));
-    expect(state.boats).toEqual([{ id: 0, cell: A }]);
+  it('HAND-2：不能繞回出發的格子停下（等於沒移動，12-22 使用者）', () => {
+    rejects(holding(['boatMove'], crew), boatMove(0, B, A), 'bad-path');
   });
 
   it('HAND-2：空船和別人控制的船不能用', () => {

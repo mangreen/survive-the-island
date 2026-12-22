@@ -13,6 +13,8 @@ export function pathProblem(
   maxSteps: number,
 ): RejectReason | null {
   if (!Array.isArray(path) || path.length < 1 || path.length > maxSteps) return 'bad-path';
+  // 終點不能是出發的那一格：繞回原格等於沒移動（可以經過，不能停下）
+  if (path.at(-1) === start) return 'bad-path';
   let here = start;
   for (const [i, cell] of path.entries()) {
     const problem = seaProblem(state, cell);
@@ -31,12 +33,17 @@ export function paths(
   allowed: (cell: CellKey) => boolean,
   stops: (cell: CellKey) => boolean,
   steps: number,
+  /** 真正出發的那一格：路徑可以經過它，但不能停在它（停在原格等於沒移動） */
+  origin: CellKey = start,
 ): CellKey[][] {
   if (steps === 0) return [];
   return neighbors(start)
     .filter(allowed)
     .flatMap((cell) => [
-      [cell],
-      ...(stops(cell) ? [] : paths(cell, allowed, stops, steps - 1).map((rest) => [cell, ...rest])),
-    ]);
+      ...(cell === origin ? [] : [[cell]]),
+      ...(stops(cell)
+        ? []
+        : paths(cell, allowed, stops, steps - 1, origin).map((rest) => [cell, ...rest])),
+    ])
+    .filter((path) => path.at(-1) !== origin);
 }

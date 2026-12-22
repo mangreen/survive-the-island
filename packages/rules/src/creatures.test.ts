@@ -148,9 +148,10 @@ describe('生物移動', () => {
     rejects(state, move(0), 'bad-path');
   });
 
-  it('CREA-7：可以走回頭路', () => {
+  it('CREA-7：可以走回頭路，但不能停在原本那一格（繞回原格等於沒移動，12-22 使用者）', () => {
     const state = moving('whale', { explorers: [], whales: [A] });
-    expect(act(state, move(0, B, A)).whales).toEqual([{ id: 0, cell: A }]);
+    rejects(state, move(0, B, A), 'bad-path');
+    expect(act(state, move(0, B, A, B)).whales).toEqual([{ id: 0, cell: B }]);
   });
 
   it('CREA-2：只在海格走，可以和其他生物同格', () => {
