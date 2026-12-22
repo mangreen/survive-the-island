@@ -415,7 +415,9 @@ for (const name of [
   'attack-serpent-eat',
   'attack-serpent-boat-eat',
   'attack-shark-eat',
+  'attack-squid-eat',
   'repel-shark',
+  'repel-squid',
   'surface-whale',
   'surface-shark',
   'sink-people',
@@ -427,6 +429,8 @@ for (const name of [
     position: fixture,
     async run({ page, shot }) {
       await page.locator('.game').waitFor();
+      // PAUSE=1：先按暫停，電腦不會往下走蓋掉這一步的演出（SLOW 只放慢畫面時間，不放慢電腦的計時）
+      if (process.env.PAUSE) await page.getByRole('button', { name: '暫停' }).click();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
       const clip =
         process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);

@@ -439,13 +439,18 @@ export function GameScreen({
       case 'travel':
         return null;
       case 'attack': {
-        const { creature, wrecked, eaten, spared } = shown;
+        const { creature, wrecked, eaten, spared, expelled } = shown;
+        if (expelled.length > 0 && wrecked.length + eaten.length === 0) return shows.squidExpelled;
+        if (creature === 'squid') return shows.attackSquid;
         if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
         if (spared) return shows.attackSpared;
         return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
       }
       case 'repel':
-        return shows.repel(text.creatures[shown.creature]);
+        if (shown.by === 'squid') return shows.whaleExpelled;
+        return shows.repel(
+          shown.creature === 'squid' ? text.log.squidName : text.creatures[shown.creature],
+        );
       case 'place':
         return null;
       case 'surface':

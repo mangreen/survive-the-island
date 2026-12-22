@@ -31,6 +31,7 @@ const SHOWS: readonly Show[] = [
     fallen: [],
     spared: false,
     arrivals: [],
+    expelled: [],
   },
   {
     kind: 'attack',
@@ -43,6 +44,7 @@ const SHOWS: readonly Show[] = [
     fallen: [],
     spared: false,
     arrivals: [],
+    expelled: [],
   },
   { kind: 'repel', creature: 'whale', id: 0, cell: '0,0' },
   { kind: 'surface', player: 0, creature: 'shark', id: 0, cell: '0,0', caught: [] },
@@ -56,6 +58,21 @@ const SHOWS: readonly Show[] = [
   { kind: 'place', key: 'explorer:1', cell: '0,0', onWater: false },
   { kind: 'place', key: 'boat:1', cell: '0,0', onWater: true },
   { kind: 'boat', player: 0, boatId: 1, cell: '0,0', caught: ['explorer:1'] },
+  { kind: 'repel', creature: 'squid', id: 0, cell: '0,0' },
+  {
+    kind: 'attack',
+    creature: 'squid',
+    id: 0,
+    cell: '0,0',
+    path: ['-2,0', '0,0'],
+    wrecked: [],
+    eaten: ['explorer:1'],
+    fallen: [],
+    spared: false,
+    arrivals: [],
+    expelled: [],
+  },
+  { kind: 'travel', trips: [trip({ key: 'squid:0', role: 'creature', via: ['1,0'] })] },
 ];
 
 describe('演出對應的音效', () => {

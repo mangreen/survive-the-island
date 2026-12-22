@@ -34,7 +34,13 @@ import {
   type VolcanoTimes,
   type WhirlpoolTimes,
 } from './motions';
-import { createSpectacles, type Ghost, type SeaCreature, type TravelPlan } from './spectacles';
+import {
+  createSpectacles,
+  type Ghost,
+  type Hunter,
+  type SeaCreature,
+  type TravelPlan,
+} from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -46,6 +52,10 @@ import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot 
 import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
 import { createTapTracker } from './tap';
 import { toHex } from './viewLayout';
+
+/** 攻擊或被擊退的那隻，在盤面上的替身代號 */
+const hunterKey = (creature: Hunter, id: number) =>
+  creature === 'squid' ? `squid:${id}` : `creature:${creature}:${id}`;
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -125,20 +135,22 @@ export interface BoardScene {
   }): void;
   /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
   playAttack(show: {
-    creature: SeaCreature;
+    creature: Hunter;
     id: number | null;
     cell: string;
     path: readonly string[];
     wrecked: readonly string[];
     eaten: readonly string[];
     fallen: readonly string[];
+    /** 被鯨魚撞走的烏賊 */
+    expelled: readonly string[];
     /** 自己游進這一格才被吃的人：先沿路走過去 */
     arrivals: readonly { key: string; path: readonly string[] }[];
     times: ClashTimes;
   }): void;
   /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
   playRepel(show: {
-    creature: SeaCreature;
+    creature: Hunter;
     id: number;
     cell: string;
     times: { strike: number; after: number };
@@ -627,12 +639,12 @@ export function createBoardScene(
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
     },
-    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, arrivals, times }) {
+    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, expelled, arrivals, times }) {
       if (!motion) return;
-      const hunter = id === null ? [] : [`creature:${creature}:${id}`];
-      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
+      const hunter = id === null ? [] : [hunterKey(creature, id)];
+      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
       // 真的那隻和落水的人先藏起來，演完才露面
-      const release = performers.veil([...hunter, ...fallen]);
+      const release = performers.veil([...hunter, ...fallen, ...expelled]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
       const coming = new Map(
         arrivals.map(({ key, path: walked }) => [
@@ -644,7 +656,7 @@ export function createBoardScene(
     },
     playRepel({ creature, id, cell, times }) {
       if (!motion) return;
-      const key = `creature:${creature}:${id}`;
+      const key = hunterKey(creature, id);
       const ghosts = ghostsOf([key]);
       // 被打飛的那隻由替身演，真的那隻演完才露面
       const release = performers.veil([key]);

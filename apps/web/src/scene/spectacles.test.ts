@@ -311,3 +311,86 @@ describe('人物自己游進生物那格再被吃', () => {
     });
   }
 });
+
+describe('烏賊的場面', () => {
+  const times = { approach: 600, strike: 1000, after: 200 };
+  const sample = (build: (s: ReturnType<typeof createSpectacles>, onEnd: () => void) => void) => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    let ended = 0;
+    build(spectacles, () => ended++);
+    spectacles.update(100, true);
+    const matrices = () =>
+      spectacles.group.children[0]?.children.flatMap((child) =>
+        child instanceof THREE.Mesh ? [child.matrix.elements] : [],
+      ) ?? [];
+    return { spectacles, matrices, ended: () => ended };
+  };
+
+  it('烏賊吃人：每個時刻矩陣都是有限的數；演完通知放回', () => {
+    const { spectacles, matrices, ended } = sample((s, onEnd) =>
+      s.attack(
+        'squid',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('squid:1', -2), ghost('explorer:3', 1)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    for (let ms = 0; ms <= 1800; ms += 100) {
+      spectacles.update(100 + ms / 1000, true);
+      for (const m of matrices()) expect(m.every(Number.isFinite)).toBe(true);
+    }
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+
+  it('烏賊被防禦趕走、鯨魚被烏賊趕走：矩陣有限、演完通知放回', () => {
+    for (const [kind, key] of [
+      ['squid', 'squid:1'],
+      ['whale', 'creature:whale:2'],
+    ] as const) {
+      const { spectacles, matrices, ended } = sample((s, onEnd) =>
+        s.repel(kind, { x: 1, z: 1 }, [ghost(key, 1)], { strike: 1000, after: 200 }, onEnd),
+      );
+      for (let ms = 0; ms <= 1200; ms += 100) {
+        spectacles.update(100 + ms / 1000, true);
+        for (const m of matrices()) expect(m.every(Number.isFinite)).toBe(true);
+      }
+      spectacles.update(103, true);
+      expect(ended(), kind).toBe(1);
+    }
+  });
+
+  it('鯨魚撞走烏賊：烏賊被拋起、縮小；演完通知放回', () => {
+    const { spectacles, ended } = sample((s, onEnd) =>
+      s.attack(
+        'whale',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('creature:whale:2', -2), ghost('squid:1', 0)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    const scaleOf = () => {
+      const meshes = spectacles.group.children[0]!.children.filter(
+        (child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.matrixAutoUpdate,
+      );
+      return new THREE.Vector3().setFromMatrixScale(meshes[1]!.matrix).x;
+    };
+    spectacles.update(100.7, true);
+    const before = scaleOf();
+    spectacles.update(101.7, true);
+    expect(scaleOf()).toBeLessThan(before);
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+});

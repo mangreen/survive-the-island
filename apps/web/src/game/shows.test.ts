@@ -424,6 +424,7 @@ describe('生物的場面', () => {
       fallen: [],
       spared: false,
       arrivals: [],
+      expelled: [],
     });
     // 有游過去才多一段時間
     expect(showMillis(show, false)).toBeGreaterThan(
@@ -509,6 +510,106 @@ describe('生物的場面', () => {
       view,
     );
     expect(show).toEqual({ kind: 'repel', creature: 'shark', id: 0, cell: '5,5' });
+  });
+
+  it('防禦成功：烏賊被趕走', () => {
+    const show = showFor(
+      [
+        { type: 'tilePlayed', cause: 'tile', player: 2, tile: 'whaleDefense' },
+        { type: 'squidRemoved', cause: 'defense', id: 1, cell: '2,0' },
+      ],
+      view,
+    );
+    expect(show).toEqual({ kind: 'repel', creature: 'squid', id: 1, cell: '2,0' });
+  });
+
+  describe('烏賊抓人', () => {
+    const lost = (cell: string): GameEvent => ({
+      type: 'explorerLost',
+      cause: 'squid',
+      explorerId: 3,
+      cell,
+    });
+    const withSquids = (...squids: { id: number; cell: string }[]) =>
+      ({ ...view, squids }) as unknown as PlayerView;
+
+    it('游過去再抓：路徑取這隻烏賊的移動，演出在烏賊所在的那一格（人在相鄰格）', () => {
+      const show = showFor(
+        [{ type: 'squidMoved', cause: 'die', id: 1, from: '-2,0', to: '0,0' }, lost('2,0')],
+        withSquids({ id: 0, cell: '6,0' }, { id: 1, cell: '0,0' }),
+      );
+      expect(show).toEqual({
+        kind: 'attack',
+        creature: 'squid',
+        id: 1,
+        cell: '0,0',
+        path: ['-2,0', '0,0'],
+        wrecked: [],
+        eaten: ['explorer:3'],
+        fallen: [],
+        spared: false,
+        arrivals: [],
+        expelled: [],
+      });
+    });
+
+    it('這步沒有移動（例如防禦被放棄後結算）：用畫面上離那個人最近的烏賊', () => {
+      const show = showFor([lost('2,0')], withSquids({ id: 5, cell: '0,0' }));
+      expect(show).toMatchObject({
+        kind: 'attack',
+        creature: 'squid',
+        id: 5,
+        cell: '0,0',
+        path: [],
+      });
+    });
+
+    it('找不到烏賊時仍演出吃人，只是沒有替身', () => {
+      const show = showFor([lost('2,0')], withSquids({ id: 5, cell: '10,2' }));
+      expect(show).toMatchObject({ kind: 'attack', creature: 'squid', id: null, cell: '2,0' });
+    });
+  });
+
+  describe('烏賊和鯨魚互相趕走', () => {
+    it('鯨魚走進烏賊的格子：鯨魚游過去、烏賊被撞走（沒有船也一樣有演出）', () => {
+      const show = showFor(
+        [
+          { type: 'creatureMoved', cause: 'die', creature: 'whale', id: 2, from: '4,0', to: '2,0' },
+          { type: 'squidRemoved', cause: 'whale', id: 1, cell: '2,0' },
+        ],
+        view,
+      );
+      expect(show).toMatchObject({
+        kind: 'attack',
+        creature: 'whale',
+        id: 2,
+        cell: '2,0',
+        path: ['4,0', '2,0'],
+        wrecked: [],
+        eaten: [],
+        expelled: ['squid:1'],
+      });
+      expect(showMillis(show, false)).toBeGreaterThan(0);
+    });
+
+    it('烏賊走進鯨魚的格子：鯨魚被趕走（沒有人被吃時演趕走）', () => {
+      const show = showFor(
+        [{ type: 'creatureRemoved', cause: 'squid', creature: 'whale', id: 2, cell: '2,0' }],
+        view,
+      );
+      expect(show).toEqual({ kind: 'repel', creature: 'whale', id: 2, cell: '2,0', by: 'squid' });
+    });
+
+    it('同一步有人被烏賊吃：演吃人（不被趕走的演出蓋掉）', () => {
+      const show = showFor(
+        [
+          { type: 'creatureRemoved', cause: 'squid', creature: 'whale', id: 2, cell: '2,0' },
+          { type: 'explorerLost', cause: 'squid', explorerId: 3, cell: '2,0' },
+        ],
+        view,
+      );
+      expect(show).toMatchObject({ kind: 'attack', creature: 'squid' });
+    });
   });
 
   it('沉掉的板塊翻出鯨魚：冒出來，掉進海裡的人一起記下', () => {

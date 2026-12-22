@@ -62,6 +62,8 @@ interface Act {
 }
 
 export type SeaCreature = 'serpent' | 'shark' | 'whale';
+/** 攻擊與被擊退的演出主角：三種海中生物，或巨型烏賊 */
+export type Hunter = SeaCreature | 'squid';
 
 /** 一個棋子走一趟：人跳、船航行、生物潛行 */
 export interface TravelPlan {
@@ -486,11 +488,14 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
 
   type Standing = ReturnType<typeof stand>[number];
 
-  function cast(ghosts: readonly Ghost[], parent: THREE.Group) {
+  /** squidHunts：烏賊是演出的主角（吃人、被打飛）；否則場上的烏賊是被鯨魚撞走的 thrown */
+  function cast(ghosts: readonly Ghost[], parent: THREE.Group, squidHunts = false) {
     const all = stand(ghosts, parent);
     const by = (prefix: string) => all.filter((g) => g.key.startsWith(prefix));
     return {
-      hunter: by('creature:')[0] as Standing | undefined,
+      hunter: (by('creature:')[0] ?? (squidHunts ? by('squid:')[0] : undefined)) as
+        Standing | undefined,
+      thrown: squidHunts ? [] : by('squid:'),
       boats: by('boat:'),
       people: by('explorer:'),
       tiles: all.filter((g) => g.isTile),
@@ -526,7 +531,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     arrivals: ReadonlyMap<string, readonly Center[]>,
   ): Act {
     const own = new THREE.Group();
-    const { hunter, boats, people } = cast(ghosts, own);
+    const { hunter, boats, people, thrown } = cast(ghosts, own);
     const target = route.at(-1)!;
     const lunge = route.length > 1;
     const sea = new THREE.Group();
@@ -675,6 +680,17 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             );
           }
         });
+        // 被鯨魚撞走的烏賊：和被撞飛的船一樣拋起、旋轉、縮小消失
+        thrown.forEach((squid) => {
+          const u = span(s, WRECK_AT.whale, 1);
+          moveGhost(
+            squid,
+            { x: squid.start.x, y: squid.start.y + arc(u) * 1.6, z: squid.start.z },
+            u * 7,
+            u * 2.6,
+            1 - easeInOut(span(u, 0.6, 1)),
+          );
+        });
         planks.forEach((mesh, i) => {
           const boat = boats[i % boats.length]!;
           const flying = ejecta(i, Math.max(0, (s - wreckAt) * times.strike), -0.15);
@@ -747,15 +763,134 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     };
   }
 
+  /**
+   * 烏賊抓人：腕那一面朝向獵物，噴射游過去，腕猛地張開，把人一個個拉到身下吞掉，
+   * 吞一口身體就鼓一下、腕收攏。獵物不一定在烏賊那一格（相鄰的陸地也抓得到）。
+   */
+  function squidAttackAct(
+    route: readonly Center[],
+    ghosts: readonly Ghost[],
+    times: ClashTimes,
+  ): Act {
+    const own = new THREE.Group();
+    const { hunter, people } = cast(ghosts, own, true);
+    const target = route.at(-1)!;
+    const lunge = route.length > 1;
+    const sea = new THREE.Group();
+    sea.position.set(target.x, 0.01, target.z);
+    own.add(sea);
+    const waves = [0, 1, 2].map(() => liquid(ripple, sea));
+    const home = hunter?.start ?? new THREE.Vector3(target.x, 0.1, target.z);
+    // 烏賊自己在格子裡的偏移（SEA_SHIFT）一路保留，免得演完跳一下
+    const shift = { x: home.x - route[0]!.x, z: home.z - route[0]!.z };
+    const trail = route.map((p) => ({ x: p.x + shift.x, z: p.z + shift.z }));
+    const end = trail.at(-1)!;
+    const prey = people.length
+      ? {
+          x: people.reduce((sum, g) => sum + g.start.x, 0) / people.length,
+          z: people.reduce((sum, g) => sum + g.start.z, 0) / people.length,
+        }
+      : end;
+    const reach = Math.hypot(prey.x - end.x, prey.z - end.z);
+    const lean = reach > 0.05 ? { x: (prey.x - end.x) / reach, z: (prey.z - end.z) / reach } : null;
+    // 腕在模型的 +x 側：腕朝獵物，沒有獵物方向就維持游來的方向
+    const aim = lean ? -Math.atan2(lean.z, lean.x) : null;
+    const baseYaw = hunter ? Math.atan2(hunter.base.elements[8]!, hunter.base.elements[0]!) : 0;
+    const legs = Math.max(1, trail.length - 1);
+    const arrive = lunge ? angleDiff(bowHeading(trail, 1) + Math.PI, baseYaw) : 0;
+    const grab = aim === null ? arrive : angleDiff(aim, baseYaw);
+    const gone = (i: number) => 0.25 + (0.65 * (i + 1)) / people.length;
+
+    return {
+      group: own,
+      update(elapsed) {
+        const pose = clashPose(elapsed, times);
+        const s = pose.strike;
+        const seconds = elapsed / 1000;
+        let at = { x: end.x, z: end.z };
+        let turn = arrive;
+        let flare = 0.3;
+        let size = 1;
+
+        if (hunter && lunge && pose.phase === 'approach') {
+          // 一格一格噴射：先收攏腕猛推，滑行時減速、腕再張開
+          const g = pose.glide;
+          const leg = Math.min(legs - 1, Math.floor(g * legs));
+          const legPhase = clamp01(g * legs - leg);
+          const jet = (leg + (1 - (1 - legPhase) ** 2.6)) / legs;
+          const spot = along(trail, jet);
+          at = { x: spot.x, z: spot.z };
+          turn = angleDiff(bowHeading(trail, jet) + Math.PI, baseYaw) * easeInOut(span(g, 0, 0.12));
+          flare =
+            legPhase < 0.45
+              ? -1
+              : legPhase < 0.8
+                ? -1 + 2 * span(legPhase, 0.45, 0.8)
+                : 1 - 2 * span(legPhase, 0.92, 1);
+        } else if (hunter) {
+          // 轉身讓腕對著獵物，身體往獵物那邊探出去一點
+          const swing = easeInOut(span(s, 0, 0.2));
+          turn = arrive + angleDiff(grab, arrive) * swing;
+          const lungeIn = lean
+            ? swing * (1 - easeInOut(span(s, 0.9, 1))) * Math.min(0.3, reach * 0.4)
+            : 0;
+          at = { x: end.x + (lean?.x ?? 0) * lungeIn, z: end.z + (lean?.z ?? 0) * lungeIn };
+          // 腕張到最開、一路抖，最後一個人吞下去才收攏
+          const lastGone = gone(people.length - 1);
+          flare =
+            s < 0.2
+              ? 0.3 + 0.7 * easeInOut(span(s, 0, 0.2))
+              : s < lastGone
+                ? 0.85 + 0.15 * Math.sin(s * 40)
+                : -1 + 1.3 * easeInOut(span(s, lastGone + 0.12, 1));
+          const gulp = people.reduce((sum, _p, i) => {
+            const g = gone(i);
+            return sum + Math.sin(Math.PI * span(s, g, g + 0.12));
+          }, 0);
+          size = 1 + 0.1 * Math.min(1, gulp);
+        }
+        if (hunter) {
+          hunter.mesh.geometry = squidFrame(flare, seconds * (pose.phase === 'strike' ? 14 : 6));
+          moveGhost(hunter, { x: at.x, y: home.y, z: at.z }, turn, 0, size);
+        }
+
+        // 被抓的人：從原地拋起、被腕拉到烏賊身下，縮小消失
+        people.forEach((person, i) => {
+          const done = gone(i);
+          const pull = easeInOut(span(s, done - 0.2, done));
+          const mouth = { x: at.x, y: home.y + 0.1, z: at.z };
+          moveGhost(
+            person,
+            {
+              x: person.start.x + (mouth.x - person.start.x) * pull,
+              y: person.start.y + (mouth.y - person.start.y) * pull + arc(pull) * 0.5,
+              z: person.start.z + (mouth.z - person.start.z) * pull,
+            },
+            pull * 2.5,
+            Math.sin(s * 40 + i) * 0.3 * (1 - pull),
+            s >= done ? 0 : 1 - 0.7 * pull,
+          );
+        });
+
+        rippleAt(
+          waves,
+          s,
+          people.slice(0, 3).map((_p, i) => gone(i) - 0.1),
+        );
+        return pose.phase !== 'done';
+      },
+    };
+  }
+
   /** 防禦成功：爆開一顆紙星星，生物被打飛出去，掉進遠處的海裡 */
   function repelAct(
-    kind: SeaCreature,
+    kind: Hunter,
     center: Center,
     ghosts: readonly Ghost[],
     times: Omit<ClashTimes, 'approach'>,
   ): Act {
     const own = new THREE.Group();
-    const { hunter } = cast(ghosts, own);
+    const { hunter } = cast(ghosts, own, true);
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
@@ -788,17 +923,22 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
               : kind === 'shark'
                 ? 3
                 : (elapsed / 90) % SPRAYS.length;
+          const flailing = Math.sin(u * Math.PI * 7);
           // 被打飛的身體順著飛行的弧線：先頭朝上、飛到最高點拱起、落下時頭朝下
           const climb = Math.atan(((2.2 * 4 * (1 - 2 * u)) / (DISTANCE * 1.2)) * 0.9);
           const flying = u > 0 && u < 1;
-          hunter.mesh.geometry = frame(kind, index, {
-            dry: flying,
-            arch: flying ? 0.3 * Math.sin(u * Math.PI) : 0,
-            curl:
-              kind === 'serpent' && flying
-                ? SERPENT_REST_CURL + 0.5 * Math.sin(u * Math.PI * 3)
-                : undefined,
-          });
+          hunter.mesh.geometry =
+            kind === 'squid'
+              ? // 烏賊被打飛：腕張開又收攏地亂揮
+                squidFrame(flying ? flailing * 0.9 : 1, (elapsed / 1000) * 12, flying)
+              : frame(kind, index, {
+                  dry: flying,
+                  arch: flying ? 0.3 * Math.sin(u * Math.PI) : 0,
+                  curl:
+                    kind === 'serpent' && flying
+                      ? SERPENT_REST_CURL + 0.5 * Math.sin(u * Math.PI * 3)
+                      : undefined,
+                });
           moveGhost(
             hunter,
             {
@@ -1283,7 +1423,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       start(volcanoAct(center, ghosts, times), times.sink + times.rise + times.erupt);
     },
     attack(
-      kind: SeaCreature,
+      kind: Hunter,
       route: readonly Center[],
       ghosts: readonly Ghost[],
       fallen: ReadonlySet<string>,
@@ -1292,13 +1432,15 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       arrivals: ReadonlyMap<string, readonly Center[]> = new Map(),
     ) {
       start(
-        attackAct(kind, route, ghosts, fallen, times, arrivals),
+        kind === 'squid'
+          ? squidAttackAct(route, ghosts, times)
+          : attackAct(kind, route, ghosts, fallen, times, arrivals),
         times.approach + times.strike + times.after,
         onEnd,
       );
     },
     repel(
-      kind: SeaCreature,
+      kind: Hunter,
       center: Center,
       ghosts: readonly Ghost[],
       times: Omit<ClashTimes, 'approach'>,
