@@ -7,7 +7,7 @@
  * 需要環境裡已經裝好的 playwright 與 Chromium（不是本專案的依賴，CI 不跑）。
  * 為了讓軟體繪圖的環境跑得動，畫面每 250ms 才畫一次，所以不能用來量幀率或看動畫順不順。
  */
-/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle */
+/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle, localStorage */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
