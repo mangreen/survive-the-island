@@ -53,6 +53,15 @@ describe('烏賊的操作介面', () => {
               buttonLabel(view, action, () => 'x', { canDefend: true, canPlay: true }),
             ).toBeTruthy();
           }
+          // 烏賊原地不動（有得吃時）：是獨立按鈕，不是點自己所在的格
+          for (const stay of actions.filter(
+            (x) => x.type === 'moveCreature' && x.squid && x.path.length === 0,
+          )) {
+            expect(board.buttons).toContain(stay);
+            expect(
+              buttonLabel(view, stay, () => 'x', { canDefend: true, canPlay: true }),
+            ).toContain('不移動，直接攻擊');
+          }
           // 放烏賊、選被吃的人物：一定要有格子可點，點兩次就送出該動作
           const special = actions.filter((x) => x.type === 'placeSquid' || x.type === 'squidEat');
           if (special.length > 0) {

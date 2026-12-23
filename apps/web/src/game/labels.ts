@@ -188,6 +188,11 @@ export function buttonLabel(
     const among = actionsSwimmers(view, action);
     return t.game.switchProtect(n, swimmerName(view, action.swimmer, name, among));
   }
+  if (action.type === 'moveCreature' && action.squid && action.path.length === 0) {
+    const squids = view.squids ?? [];
+    const n = squids.findIndex((squid) => squid.id === action.creature) + 1;
+    return t.game.squidStay(squids.length > 1 ? n : null);
+  }
   if (action.type === 'endMove' && view.phase.kind === 'turn' && view.phase.step === 'mini')
     return t.game.buttons.skipMini;
   if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;

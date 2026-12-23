@@ -443,6 +443,8 @@ export const zhTW = {
       dolphinProtect: (who: string) => `確認改保護${who}`,
       dolphinOnly: '確認離開人游過去',
     },
+    squidStay: (n: number | null) =>
+      n === null ? '不移動，直接攻擊' : `烏賊 ${n} 不移動，直接攻擊`,
     confirmSteps: (label: string, steps: number) => `${label}（${steps} 步）`,
     stepCost: (steps: number) => `走 ${steps} 步`,
     subjects: {
