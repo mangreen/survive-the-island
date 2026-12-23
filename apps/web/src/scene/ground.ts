@@ -13,7 +13,7 @@ import {
 import { hexagon } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
 import { between, createRng } from '../paper/random';
-import { SEA_GRID, paintSea, seaStyleFrom, type SeaStyle } from './seaStyles';
+import { SEA_SCHEMES, paintRings, seaStyleFrom, type SeaStyle } from './seaStyles';
 
 /** 底紙邊長（世界單位）。要大到任何畫面比例都看不到邊。 */
 export const GROUND_SIZE = 60;
@@ -49,16 +49,32 @@ export function createSeaTexture(
 ): THREE.CanvasTexture {
   const [canvas, ctx] = canvas2d();
   const half = GROUND_SIZE / 2;
-  if (style !== 'classic') {
-    paintSea(ctx, half, style);
-    return withShallowsAndGrid(canvas, ctx, SEA_GRID(style));
+  if (style === 'classic') {
+    paintWaves(ctx, half, PALETTE.seaDeep, [
+      PALETTE.sea,
+      PALETTE.seaDeep,
+      PALETTE.sea,
+      PALETTE.seaLight,
+    ]);
+    return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
   }
-  ctx.fillStyle = PALETTE.seaDeep;
-  ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
+  // 候選：底下還是現在的波浪紙片，只在四個安全島外圍加一圈圈往外變深的紙
+  const scheme = SEA_SCHEMES[style];
+  paintWaves(ctx, half, scheme.base, scheme.inks);
+  paintRings(ctx, scheme);
+  return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
+}
 
-  // 一層層剪下來的波浪紙片
+/** 一層層剪下來的波浪紙片 */
+function paintWaves(
+  ctx: CanvasRenderingContext2D,
+  half: number,
+  base: string,
+  inks: readonly string[],
+): void {
+  ctx.fillStyle = base;
+  ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
   const rng = createRng(21);
-  const inks = [PALETTE.sea, PALETTE.seaDeep, PALETTE.sea, PALETTE.seaLight];
   ctx.shadowColor = 'rgba(14,46,56,0.35)';
   ctx.shadowBlur = 5;
   ctx.shadowOffsetY = 3;
@@ -77,7 +93,6 @@ export function createSeaTexture(
   }
   ctx.shadowColor = 'transparent';
   ctx.globalAlpha = 1;
-  return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
 }
 
 /** 島嶼區的淺灘（板塊沉掉後仍看得出原本的範圍）和格線，疊在畫好的海面上 */
