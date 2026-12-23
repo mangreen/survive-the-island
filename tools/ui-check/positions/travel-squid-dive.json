@@ -124,18 +124,9 @@
     { "type": "moveBoat", "player": 2, "boat": 2, "cell": "10,4" },
     { "type": "sinkTile", "player": 2, "cell": "0,2" },
     { "type": "placeSquid", "player": 2, "cell": "-6,-2" },
-    { "type": "declineDefense", "player": 3 },
-    { "type": "declineDefense", "player": 0 },
     { "type": "squidEat", "player": 2, "explorer": 16 },
+    { "type": "declineDefense", "player": 0 },
     { "type": "rollDie", "player": 2 },
-    { "type": "moveCreature", "player": 2, "creature": 3, "path": ["7,5"] },
-    {
-      "type": "playDive",
-      "player": 3,
-      "tile": "whaleDive",
-      "creature": 0,
-      "cell": "-6,-6",
-      "squid": true
-    }
+    { "type": "moveCreature", "player": 2, "creature": 3, "path": ["7,5"] }
   ]
 }
