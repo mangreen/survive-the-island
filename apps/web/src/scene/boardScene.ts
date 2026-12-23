@@ -561,6 +561,9 @@ export function createBoardScene(
   function settle() {
     const now = busy();
     if (!now && performers.hasVeil()) performers.unveilAll();
+    // 演出收場時，盤面一律照最新的局面重排一次：演出裡被吃掉、沉掉的棋子，
+    // 不管中途發生什麼，場上都不會留下舊紙偶
+    if (!now && wasBusy && lastLayout) showLayout(lastLayout);
     if (now === wasBusy) return;
     wasBusy = now;
     for (const listener of busyListeners) listener(now);

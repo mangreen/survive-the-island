@@ -139,8 +139,10 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     case 'moveCreature': {
       const die = (view.phase as { die: Creature }).die;
       if (action.squid) {
+        // 原地不動：不把所在格當目的地，改成獨立的按鈕（見 labels.buttonLabel）
+        if (action.path.length === 0) return null;
         const subject = squidSubject(action.creature);
-        return make(subject, action.path.at(-1) ?? subject.cell!);
+        return make(subject, action.path.at(-1)!);
       }
       return make(creatureSubject(die, action.creature), action.path.at(-1)!);
     }
