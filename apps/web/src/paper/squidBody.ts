@@ -317,7 +317,7 @@ export function squid(
   figure.scale(0.85, 0.85, 0.85);
   figure.rotateX(-0.42);
   figure.translate(0, 0, 0.1);
-  if (!withRing) return figure;
+  if (!withRing) return withWater(figure, null);
   const water = ripple(ring.rx, ring.rz).translate(ring.dx, 0, ring.dz);
   return withWater(figure, water);
 }
