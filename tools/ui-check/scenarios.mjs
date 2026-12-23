@@ -436,13 +436,19 @@ for (const name of [
       await page.locator('.game').waitFor();
       // PAUSE=1：先按暫停，電腦不會往下走蓋掉這一步的演出（SLOW 只放慢畫面時間，不放慢電腦的計時）
       if (process.env.PAUSE) await page.getByRole('button', { name: '暫停' }).click();
+      // RESUME=1：載入後先暫停，等畫面穩定再繼續，電腦的下一步（局面停在它的前一步）就從頭拍到尾
+      if (process.env.RESUME) {
+        await page.getByRole('button', { name: '暫停' }).click();
+        await page.waitForTimeout(2500);
+        await page.getByRole('button', { name: '繼續' }).click();
+      }
       // 有些局面停在真人的決定上（要不要防禦），按下去才現場演出這一步，棋子都還在盤面上
       const press = LIVE_CLICK[name];
       if (press) await page.getByRole('button', { name: press }).click();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
       const clip =
         process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
-      for (let frame = 0; frame < (clip ? 40 : 12); frame++) {
+      for (let frame = 0; frame < (clip ? Number(process.env.CLIP_FRAMES ?? 40) : 12); frame++) {
         if (clip) {
           const [x, y, width, height] = clip;
           const file = `${process.env.CLIP_OUT}/${name}-c${String(frame).padStart(2, '0')}.jpg`;

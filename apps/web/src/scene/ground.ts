@@ -51,7 +51,7 @@ export function createSeaTexture(
   const half = GROUND_SIZE / 2;
   if (style !== 'classic') {
     paintSea(ctx, half, style);
-    return withShallowsAndGrid(canvas, ctx, SEA_GRID[style]);
+    return withShallowsAndGrid(canvas, ctx, SEA_GRID(style));
   }
   ctx.fillStyle = PALETTE.seaDeep;
   ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
