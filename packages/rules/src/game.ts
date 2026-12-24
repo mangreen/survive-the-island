@@ -14,7 +14,15 @@ import { playActions, playBoatMove, playDive, playDolphin, skipPlay } from './ha
 import { endMove, moveActions, moveBoat, moveExplorer } from './movement';
 import type { Seed } from './random';
 import { createGame, placeBoat, placeExplorer, setupActions } from './setup';
-import { diveActions, diveMove, diveRandom, diveSwitch, rollDive, skipDive } from './dive';
+import {
+  diveActions,
+  diveForcedProblem,
+  diveMove,
+  diveRandom,
+  diveSwitch,
+  rollDive,
+  skipDive,
+} from './dive';
 import { exposedSwimmersAt, idleDolphinsAt } from './dolphins';
 import { miniActions, miniMove, miniOrRoll, miniSkip } from './mini';
 import { joined, protectActions, protectPhase, protectSwimmers, resolveProtect } from './protect';
@@ -38,6 +46,8 @@ import {
   playSquidDive,
   squidDiveActions,
   squidDieActions,
+  squidForcedActions,
+  squidForcedProblem,
   squidEat,
   squidEatActions,
 } from './squid';
@@ -143,19 +153,34 @@ function applyRaw(state: GameState, action: Action): ActionResult {
         ruleOptions(state.settings).dolphins ? rollDive(state, turn) : rollDie(state, turn),
       );
     case 'diveMove':
-      return inStep('dive', (turn) => diveMove(state, turn, action));
+      return inStep('dive', (turn) => {
+        const forced = diveForcedProblem(state, turn, action);
+        return forced ? { ok: false, reason: forced } : diveMove(state, turn, action);
+      });
     case 'diveSwitch':
-      return inStep('dive', (turn) => diveSwitch(state, turn, action));
+      return inStep('dive', (turn) => {
+        const forced = diveForcedProblem(state, turn, action);
+        return forced ? { ok: false, reason: forced } : diveSwitch(state, turn, action);
+      });
     case 'skipDive':
-      return inStep('dive', (turn) => skipDive(state, turn));
+      return inStep('dive', (turn) => {
+        const forced = diveForcedProblem(state, turn, action);
+        return forced ? { ok: false, reason: forced } : skipDive(state, turn);
+      });
     case 'diveRandom':
       return inStep('dive', (turn) => diveRandom(state, turn));
     case 'moveCreature':
-      return inStep('creature', (turn) =>
-        action.squid ? moveSquid(state, turn, action) : moveCreature(state, turn, action),
-      );
+      return inStep('creature', (turn) => {
+        const forced = squidForcedProblem(state, turn, action);
+        if (forced) return { ok: false, reason: forced };
+        return action.squid ? moveSquid(state, turn, action) : moveCreature(state, turn, action);
+      });
     case 'skipCreature':
-      return inStep('creature', (turn) => skipCreature(state, turn));
+      return inStep('creature', (turn) => {
+        const forced = squidForcedProblem(state, turn, action);
+        if (forced) return { ok: false, reason: forced };
+        return skipCreature(state, turn);
+      });
     case 'creatureRandom':
       return inStep(
         'creature',
@@ -237,7 +262,12 @@ export function legalActions(state: GameState): Action[] {
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':
-      return [...creatureActions(state, phase), ...squidDieActions(state, phase)];
+      return (
+        squidForcedActions(state, phase) ?? [
+          ...creatureActions(state, phase),
+          ...squidDieActions(state, phase),
+        ]
+      );
     case 'squidPlace':
       return placeSquidActions(state, phase);
     case 'squidEat':

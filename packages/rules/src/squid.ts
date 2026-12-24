@@ -344,6 +344,56 @@ export function squidMoves(state: GameState, reach: Reach = SQUID_STEPS) {
   });
 }
 
+/** SQ-10：停在這格就有人可吃（或鯨魚可趕）的烏賊，輪到烏賊動時必須攻擊 */
+export const engagedSquids = (state: GameState): number[] =>
+  squidsOf(state)
+    .filter((piece) => hasPrey(state, piece.cell))
+    .map((piece) => piece.id);
+
+/** SQ-10：有烏賊非攻擊不可時，能走的路只剩「那隻烏賊原地攻擊，或走到別處有東西可吃的格子」 */
+export function mustAttackMoves(state: GameState, reach: Reach = SQUID_STEPS) {
+  const engaged = new Set(engagedSquids(state));
+  if (engaged.size === 0) return null;
+  return squidMoves(state, reach).filter(
+    (move) => engaged.has(move.creature) && hasPrey(state, move.path.at(-1) ?? move.start),
+  );
+}
+
+/** 烏賊非攻擊不可時，整個動作清單只剩攻擊走法；不是這種情況回傳 null */
+export function squidForcedActions(state: GameState, phase: CreaturePhase): Action[] | null {
+  if (phase.die !== 'whale' || state.settings.creatures !== 'player') return null;
+  const forced = mustAttackMoves(state);
+  if (!forced) return null;
+  return forced.map(({ creature, path }): Action => ({
+    type: 'moveCreature',
+    player: phase.player,
+    creature,
+    path,
+    squid: true,
+  }));
+}
+
+/** 紅骰鯨魚面：烏賊非攻擊不可時，只准那幾種走法（不能跳過、不能改動鯨魚去躲） */
+export function squidForcedProblem(
+  state: GameState,
+  phase: CreaturePhase,
+  action: Action,
+): RejectReason | null {
+  if (phase.die !== 'whale' || state.settings.creatures !== 'player') return null;
+  const forced = mustAttackMoves(state);
+  if (!forced) return null;
+  if (action.type === 'skipCreature') return 'squid-must-attack';
+  if (action.type !== 'moveCreature') return null;
+  if (!action.squid) return 'squid-must-attack';
+  const ok = forced.some(
+    (move) =>
+      move.creature === action.creature &&
+      move.path.length === action.path.length &&
+      move.path.every((cell, i) => cell === action.path[i]),
+  );
+  return ok ? null : 'squid-must-attack';
+}
+
 export function squidMoveProblem(
   state: GameState,
   id: number,
@@ -378,6 +428,16 @@ export function squidNatureChoice(state: GameState, random: Random, reach: Reach
   const endOf = (move: (typeof all)[number]) => move.path.at(-1) ?? move.start;
   const attacks = all.filter((move) => hasPrey(state, endOf(move)));
   const pick = <T>(pool: readonly T[]): T => pool[random.int(pool.length)]!;
+  // SQ-10：已經停在有東西可吃的格子上，這一步非攻擊不可
+  const engaged = new Set(engagedSquids(state));
+  const forced = attacks.filter((move) => engaged.has(move.creature));
+  if (forced.length > 0) {
+    const ahead = new Set(leaders(state));
+    const onLeaders = forced.filter((move) =>
+      victimsAt(state, endOf(move)).some((id) => ahead.has(state.explorers[id]!.owner)),
+    );
+    return pick(onLeaders.length > 0 ? onLeaders : forced);
+  }
   if (attacks.length > 0 && random.int(100) < EAT_PERCENT) {
     const ahead = new Set(leaders(state));
     const onLeaders = attacks.filter((move) =>
@@ -411,7 +471,7 @@ export function moveSquid(
 /** 紅骰的鯨魚面還有烏賊可以動時，player 模式多出來的走法 */
 export function squidDieActions(state: GameState, phase: CreaturePhase): Action[] {
   if (phase.die !== 'whale' || state.settings.creatures === 'nature') return [];
-  return squidMoves(state).map(({ creature, path }): Action => ({
+  return (mustAttackMoves(state) ?? squidMoves(state)).map(({ creature, path }): Action => ({
     type: 'moveCreature',
     player: phase.player,
     creature,
