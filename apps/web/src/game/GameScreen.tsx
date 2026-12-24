@@ -751,7 +751,7 @@ export function GameScreen({
               actions={actions}
               board={board}
               selection={selection}
-              onSelect={select}
+              onSelect={(next) => select(settle(next))}
             />
           ) : (
             <section className="actions" aria-label={text.actions}>

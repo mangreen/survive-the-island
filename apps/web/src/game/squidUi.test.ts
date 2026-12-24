@@ -68,6 +68,20 @@ describe('烏賊的操作介面', () => {
             expect(board.buttons.filter((x) => (special as readonly Action[]).includes(x))).toEqual(
               [],
             );
+            // 側欄清單的按鈕也一樣：選到人物就直接是紅框（有唯一的位置時），不停在黃框
+            if (special.some((x) => x.type === 'squidEat')) {
+              const first = boardChoices(view, actions, NOTHING, room.routes(actor));
+              for (const subject of first.subjects.filter((x) => x.kind !== 'cell')) {
+                const listed = settleSelection(
+                  view,
+                  actions,
+                  { tool: null, subject: subject.key, target: null },
+                  room.routes(actor),
+                );
+                const shown = boardChoices(view, actions, listed, room.routes(actor));
+                if (shown.targets.length === 1) expect(listed.target).not.toBeNull();
+              }
+            }
             // 一直點同一格（沒有目標就先點棋子所在的格）：最多四下一定要送出
             let selection = NOTHING;
             let sent = false;
