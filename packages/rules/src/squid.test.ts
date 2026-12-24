@@ -274,6 +274,60 @@ describe('S6 移動', () => {
     expect(turn(after)).toMatchObject({ step: 'defend', squid: true });
   });
 
+  it('SQ-10：烏賊已停在有人可吃的格子，不能跳過、也不能改動鯨魚躲開，只能攻擊', () => {
+    const cell = nextTo(LAND)[0]!;
+    const state = whaleDie({
+      explorers: [[1, onTile(LAND)]],
+      squids: [cell],
+      whales: [FAR],
+      tiles,
+    });
+    const options = legalActions(state);
+    expect(options.some((a) => a.type === 'skipCreature')).toBe(false);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((a) => a.type === 'moveCreature' && a.squid === true)).toBe(true);
+    // 原地攻擊一定在
+    expect(options).toContainEqual(moveSquid(0));
+    rejects(state, { type: 'skipCreature', player: 0 }, 'squid-must-attack');
+    rejects(
+      state,
+      { type: 'moveCreature', player: 0, creature: 0, path: [FAR === cell ? A : '9,1'] },
+      'squid-must-attack',
+    );
+    const after = act(state, moveSquid(0));
+    expect(turn(after)).toMatchObject({ step: 'defend', squid: true });
+  });
+
+  it('SQ-10：潛水骰（鯨魚面／海星）也一樣，烏賊非攻擊不可', () => {
+    const cell = nextTo(LAND)[0]!;
+    const base = whaleDie({ explorers: [[1, onTile(LAND)]], squids: [cell], tiles });
+    const dive = {
+      ...base,
+      settings: { ...base.settings, rules: { dolphins: true } },
+      phase: {
+        kind: 'turn' as const,
+        player: 0,
+        step: 'dive' as const,
+        face: 'whale' as const,
+        reach: 1 as const,
+        movesLeft: 0,
+        spent: [],
+      },
+    };
+    const options = legalActions(dive);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((a) => a.type === 'diveMove' && a.piece.kind === 'squid')).toBe(true);
+    rejects(dive, { type: 'skipDive', player: 0 }, 'squid-must-attack');
+    const stay = options.find((a) => a.type === 'diveMove' && a.path.length === 0)!;
+    expect(stay).toBeDefined();
+    expect(turn(act(dive, stay))).toMatchObject({ step: 'defend', squid: true });
+  });
+
+  it('SQ-10：烏賊沒有東西可吃時，仍可跳過', () => {
+    const state = whaleDie({ explorers: [], squids: [A], tiles });
+    expect(legalActions(state).some((a) => a.type === 'skipCreature')).toBe(true);
+  });
+
   it('只能走海格、最多 3 格', () => {
     const state = whaleDie({ explorers: [], squids: [A], tiles });
     rejects(state, moveSquid(0, LAND), 'not-sea');

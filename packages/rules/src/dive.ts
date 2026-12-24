@@ -24,7 +24,14 @@ import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
 import { pathProblem, paths } from './path';
 import { createRandom } from './random';
-import { advanceSquid, squidMoveProblem, squidMoves, squidNatureChoice, squidsOf } from './squid';
+import {
+  advanceSquid,
+  mustAttackMoves,
+  squidMoveProblem,
+  squidMoves,
+  squidNatureChoice,
+  squidsOf,
+} from './squid';
 import type {
   Action,
   ActionResult,
@@ -144,9 +151,46 @@ function routesFor(state: GameState, piece: DivePiece, reach: Reach) {
 /** 海豚停下的格子上，沒受保護的泳者（它自己離開的那位不算） */
 const candidatesAt = (state: GameState, cell: CellKey): number[] => exposedSwimmersAt(state, cell);
 
+/** SQ-10：這一步烏賊也能動、而且有烏賊非攻擊不可時，只准它去攻擊（不能跳過、不能改動別的棋子） */
+function forcedSquidMoves(state: GameState, phase: DivePhase) {
+  if (natureDecides(state, phase.face)) return null;
+  if (!divePieces(state, phase.face).some((p) => p.kind === 'squid')) return null;
+  return mustAttackMoves(state, reachOf(phase.reach));
+}
+
+/** 烏賊非攻擊不可時，這個動作會不會躲掉攻擊 */
+export function diveForcedProblem(
+  state: GameState,
+  phase: DivePhase,
+  action: Action,
+): RejectReason | null {
+  const forced = forcedSquidMoves(state, phase);
+  if (!forced) return null;
+  if (action.type === 'skipDive' || action.type === 'diveSwitch') return 'squid-must-attack';
+  if (action.type !== 'diveMove') return null;
+  const ok =
+    action.piece.kind === 'squid' &&
+    forced.some(
+      (move) =>
+        move.creature === action.piece.id &&
+        move.path.length === action.path.length &&
+        move.path.every((cell, i) => cell === action.path[i]),
+    );
+  return ok ? null : 'squid-must-attack';
+}
+
 export function diveActions(state: GameState, phase: DivePhase): Action[] {
   const { player, face, reach } = phase;
   if (natureDecides(state, face)) return [{ type: 'diveRandom', player }];
+  const forced = forcedSquidMoves(state, phase);
+  if (forced) {
+    return forced.map(({ creature, path }): Action => ({
+      type: 'diveMove',
+      player,
+      piece: { kind: 'squid', id: creature },
+      path,
+    }));
+  }
   const moves: Action[] = [];
   const dolphinsHere = new Set<number>();
   for (const piece of divePieces(state, face)) {

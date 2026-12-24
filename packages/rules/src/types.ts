@@ -339,6 +339,7 @@ export type RejectReason =
   | 'wrong-terrain'
   | 'wrong-sinking-mode'
   | 'wrong-creature-mode'
+  | 'squid-must-attack'
   | 'bad-boarders'
   | 'tile-not-in-hand'
   | 'not-swimmer'
