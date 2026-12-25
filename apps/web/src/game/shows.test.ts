@@ -1,3 +1,4 @@
+import { neighbors } from '@sti/rules';
 import { describe, expect, it } from 'vitest';
 import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
@@ -553,6 +554,14 @@ describe('生物的場面', () => {
       });
     });
 
+    it('動烏賊和吃人隔了幾步：事件記著是哪一隻吃的，不是旁邊另一隻（使用者 12-25 回報）', () => {
+      const show = showFor(
+        [{ ...lost('2,0'), squid: 1 } as GameEvent],
+        withSquids({ id: 0, cell: '1,0' }, { id: 1, cell: '0,0' }),
+      );
+      expect(show).toMatchObject({ kind: 'attack', creature: 'squid', id: 1, cell: '0,0' });
+    });
+
     it('這步沒有移動（例如防禦被放棄後結算）：用畫面上離那個人最近的烏賊', () => {
       const show = showFor([lost('2,0')], withSquids({ id: 5, cell: '0,0' }));
       expect(show).toMatchObject({
@@ -841,5 +850,104 @@ describe('烏賊先趕走鯨魚、同一步再吃人：先演鯨魚被打飛，�
     )!;
     expect(plain.kind === 'attack' ? plain.driven : 1).toBeUndefined();
     expect(showMillis(chained, false)).toBeGreaterThan(showMillis(plain, false));
+  });
+});
+
+describe('載人的船開進生物的格子：先演船開過去，再演攻擊', () => {
+  const crewed = {
+    ...view,
+    // 事件之後的畫面：船毀了，船上的人已經落水在同一格
+    explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'sea', cell: '5,4' } }],
+    boats: [],
+    whales: [{ id: 0, cell: '5,4' }],
+    sharks: [],
+  } as unknown as PlayerView;
+  const events: GameEvent[] = [
+    { type: 'boatMoved', cause: 'move', player: 0, boatId: 1, from: '4,4', to: '5,4' },
+    { type: 'boatDestroyed', cause: 'whale', boatId: 1, cell: '5,4' },
+    { type: 'explorerFellIn', cause: 'whale', explorerId: 3, cell: '5,4' },
+  ] as GameEvent[];
+
+  it('攻擊演出前面帶著船的航行，船上的人跟著船走（畫面上人已經落水，以落水事件為準）', () => {
+    const show = showFor(events, crewed);
+    expect(show).toMatchObject({ kind: 'attack', creature: 'whale', wrecked: ['boat:1'] });
+    expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([
+      { key: 'boat:1', role: 'boat', riders: ['explorer:3'] },
+    ]);
+  });
+
+  it('總長度 = 攻擊 + 航行；船不是在這一步開進去的就沒有航行', () => {
+    const sailed = showFor(events, crewed)!;
+    const parked = showFor(events.slice(1), crewed)!;
+    expect(parked.kind === 'attack' ? parked.prelude : 1).toBeUndefined();
+    expect(showMillis(sailed, false)).toBeGreaterThan(showMillis(parked, false));
+  });
+
+  it('海蛇一樣先演船航行', () => {
+    const serpent = {
+      ...crewed,
+      whales: [],
+      serpents: [{ id: 0, cell: '5,4' }],
+    } as unknown as PlayerView;
+    const show = showFor(
+      [
+        events[0]!,
+        { type: 'boatDestroyed', cause: 'serpent', boatId: 1, cell: '5,4' },
+        { type: 'explorerFellIn', cause: 'serpent', explorerId: 3, cell: '5,4' },
+      ] as GameEvent[],
+      serpent,
+    );
+    expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([{ key: 'boat:1' }]);
+  });
+});
+
+describe('防禦牌擊退：先演出牌的人出擊，才出現星星、生物被打飛', () => {
+  const at = (cell: string) => ({ kind: 'sea', cell }) as const;
+  const board = {
+    ...view,
+    explorers: [
+      { id: 1, owner: 0, color: 0, at: at('5,4') },
+      { id: 2, owner: 1, color: 1, at: at('5,4') },
+      { id: 3, owner: 1, color: 1, at: at('9,9') },
+    ],
+    boats: [],
+  } as unknown as PlayerView;
+  const played = (player: number) =>
+    ({ type: 'tilePlayed', cause: 'tile', player, tile: 'sharkDefense' }) as GameEvent;
+  const removed = {
+    type: 'creatureRemoved',
+    cause: 'defense',
+    creature: 'shark',
+    id: 0,
+    cell: '5,4',
+  } as GameEvent;
+
+  it('出牌的人在那一格的人物先出擊（不是同格別人的人物）', () => {
+    expect(showFor([played(1), removed], board)).toMatchObject({
+      kind: 'repel',
+      creature: 'shark',
+      defender: 'explorer:2',
+    });
+    expect(showFor([played(0), removed], board)).toMatchObject({ defender: 'explorer:1' });
+  });
+
+  it('出擊多花一段時間；沒有人物在那一格（或相鄰格）就不演出擊', () => {
+    const armed = showFor([played(1), removed], board)!;
+    const far = { ...board, explorers: [board.explorers[2]!] } as unknown as PlayerView;
+    const bare = showFor([played(1), removed], far)!;
+    expect(bare).not.toHaveProperty('defender');
+    expect(showMillis(armed, false)).toBeGreaterThan(showMillis(bare, false));
+  });
+
+  it('烏賊被防禦擋下：岸上相鄰格的人物出擊', () => {
+    const shore = {
+      ...board,
+      explorers: [{ id: 4, owner: 1, color: 1, at: { kind: 'tile', cell: neighbors('0,0')[0]! } }],
+    } as unknown as PlayerView;
+    const squid = showFor(
+      [played(1), { type: 'squidRemoved', cause: 'defense', id: 0, cell: '0,0' } as GameEvent],
+      shore,
+    );
+    expect(squid).toMatchObject({ kind: 'repel', creature: 'squid', defender: 'explorer:4' });
   });
 });

@@ -957,10 +957,13 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
     kind: Hunter,
     center: Center,
     ghosts: readonly Ghost[],
-    times: Omit<ClashTimes, 'approach'>,
+    times: Omit<ClashTimes, 'approach'> & { readonly lead?: number },
   ): Act {
     const own = new THREE.Group();
-    const { hunter } = cast(ghosts, own, true);
+    const { hunter, people } = cast(ghosts, own, true);
+    // 出牌防禦的人先出擊（lead 毫秒）：朝生物跳過去揮一下，才輪到星星和打飛
+    const lead = people.length > 0 ? (times.lead ?? 0) : 0;
+    const defender = people[0];
     const sea = new THREE.Group();
     sea.position.set(center.x, 0.01, center.z);
     own.add(sea);
@@ -972,12 +975,33 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
 
     return {
       group: own,
-      update(elapsed) {
+      update(clock) {
+        if (defender && lead > 0) {
+          const u = Math.min(1, clock / lead);
+          const away = Math.hypot(center.x - defender.start.x, center.z - defender.start.z);
+          const reach = Math.min(0.8, away * 0.6) * Math.sin(u * Math.PI) ** 0.7;
+          const ux = away > 0 ? (center.x - defender.start.x) / away : 0;
+          const uz = away > 0 ? (center.z - defender.start.z) / away : 1;
+          moveGhost(
+            defender,
+            {
+              x: defender.start.x + ux * reach,
+              y: defender.start.y + 0.35 * Math.sin(u * Math.PI * 2) ** 2 * (u < 1 ? 1 : 0),
+              z: defender.start.z + uz * reach,
+            },
+            0,
+            // 出擊時身體朝生物前傾，揮出去之後回正
+            -0.45 * Math.sin(u * Math.PI),
+            1,
+          );
+        }
+        const waiting = clock < lead;
+        const elapsed = Math.max(0, clock - lead);
         const pose = clashPose(elapsed, { approach: 0, ...times });
         const s = pose.strike;
         // 星星先在生物身上爆開，縮掉之後生物才被打飛：不然星星蓋住生物，只看到一顆星
         const pop = span(s, 0, 0.18);
-        burst.visible = s < 0.34;
+        burst.visible = !waiting && s < 0.34;
         burst.position.y = 0.45;
         burst.scale.setScalar(
           Math.max(0.001, (0.3 + 1.3 * (1 - (1 - pop) ** 3)) * (1 - span(s, 0.2, 0.34))),
@@ -987,7 +1011,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         if (hunter) {
           const u = span(s, 0.22, 1);
           const from = hunter.start;
-          const reel = u === 0 ? Math.sin(s * 90) * 0.25 : 0;
+          const reel = u === 0 && !waiting ? Math.sin(s * 90) * 0.25 : 0;
           const index =
             kind === 'serpent'
               ? (elapsed / 1000) * 12
@@ -1030,7 +1054,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
             wave.scale.setScalar(0.4 + t * 1.8);
           });
         }
-        return pose.phase !== 'done';
+        return waiting || pose.phase !== 'done';
       },
     };
   }
@@ -1555,10 +1579,11 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       kind: Hunter,
       center: Center,
       ghosts: readonly Ghost[],
-      times: Omit<ClashTimes, 'approach'>,
+      times: Omit<ClashTimes, 'approach'> & { readonly lead?: number },
       onEnd: () => void,
     ) {
-      start(repelAct(kind, center, ghosts, times), times.strike + times.after, onEnd);
+      const lead = times.lead ?? 0;
+      start(repelAct(kind, center, ghosts, times), lead + times.strike + times.after, onEnd);
     },
     place(
       center: Center,

@@ -117,7 +117,7 @@ export type Show =
       readonly spared: boolean;
       /** 這一步自己游（跳）進這一格才被吃的人：先演他走過去，再演攻擊。路徑從原本的格子到攻擊的格子 */
       readonly arrivals: readonly Arrival[];
-      /** 同一步先發生的海豚移動（離開保護的泳者，泳者因此被吃）：先演這段，再演攻擊 */
+      /** 同一步先發生的移動（海豚離開保護的泳者、載人的船開進生物的格子）：先演這段，再演攻擊 */
       readonly prelude?: readonly Trip[];
       /** 烏賊同一步先把格子裡的鯨魚趕走、再吃人：先演鯨魚被打飛，再演吃人 */
       readonly driven?: readonly {
@@ -134,6 +134,8 @@ export type Show =
       readonly cell: CellKey;
       /** 不是防禦牌：被烏賊趕走的鯨魚 */
       readonly by?: 'squid';
+      /** 出牌防禦的人（他在那一格的一個人物）：先演他出擊，才出現星星、生物被打飛 */
+      readonly defender?: string;
     }
   | {
       /** 沉掉的板塊翻出鯊魚或鯨魚，從水裡冒出來 */
@@ -235,6 +237,34 @@ function boatShow(events: readonly GameEvent[]): Show | null {
   return { kind: 'boat', player: sunk.player, boatId: placed.boatId, cell: placed.cell, caught };
 }
 
+/**
+ * 防禦牌是誰出的：多人時要看得出來。回傳那位玩家在被攻擊那一格（沒有就相鄰格，
+ * 例如烏賊從海裡抓岸上的人）的一個人物；找不到就不演出擊
+ */
+function defenderOf(
+  events: readonly GameEvent[],
+  view: PlayerView,
+  cell: CellKey,
+): { defender: string } | Record<string, never> {
+  const played = events.find((e) => e.type === 'tilePlayed');
+  if (played?.type !== 'tilePlayed') return {};
+  const whereIs = (at: ExplorerAt): CellKey | null =>
+    at.kind === 'tile' || at.kind === 'sea'
+      ? at.cell
+      : at.kind === 'boat'
+        ? (view.boats.find((b) => b.id === at.boat)?.cell ?? null)
+        : null;
+  const mine = view.explorers.filter((x) => x.owner === played.player);
+  const near = new Set<CellKey>(neighbors(cell));
+  const pick =
+    mine.find((x) => whereIs(x.at) === cell) ??
+    mine.find((x) => {
+      const where = whereIs(x.at);
+      return where !== null && near.has(where);
+    });
+  return pick ? { defender: `explorer:${pick.id}` } : {};
+}
+
 /** 生物破壞船、吃人，或被防禦擊退 */
 function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null {
   const repelled = events.find(
@@ -243,13 +273,16 @@ function clashShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   );
   if (repelled) {
     const { creature, id, cell } = repelled;
-    return { kind: 'repel', creature, id, cell };
+    return { kind: 'repel', creature, id, cell, ...defenderOf(events, view, cell) };
   }
   const banished = events.find(
     (e): e is Extract<GameEvent, { type: 'squidRemoved' }> =>
       e.type === 'squidRemoved' && e.cause === 'defense',
   );
-  if (banished) return { kind: 'repel', creature: 'squid', id: banished.id, cell: banished.cell };
+  if (banished) {
+    const { id, cell } = banished;
+    return { kind: 'repel', creature: 'squid', id, cell, ...defenderOf(events, view, cell) };
+  }
   const wrecked: string[] = [];
   const eaten: string[] = [];
   const fallen: string[] = [];
@@ -352,7 +385,11 @@ function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   );
   const near = new Set<CellKey>([victim.cell, ...neighbors(victim.cell)]);
   const candidates = (view.squids ?? []).filter((piece) => near.has(piece.cell));
-  const squid = candidates.find((piece) => moves.some((m) => m.id === piece.id)) ?? candidates[0];
+  // 吃人的是哪一隻以事件為準（動烏賊和吃人可能隔了好幾步，旁邊還可能有別隻烏賊）
+  const named =
+    victim.squid === undefined ? undefined : (view.squids ?? []).find((p) => p.id === victim.squid);
+  const squid =
+    named ?? candidates.find((piece) => moves.some((m) => m.id === piece.id)) ?? candidates[0];
   if (!squid) {
     const eaten = lost.map((e) => `explorer:${e.explorerId}`);
     return {
@@ -561,13 +598,32 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   return travelShow(events, view);
 }
 
-/** 潛水骰把海豚從泳者身邊移開、泳者因此被吃：先演海豚游走，再演攻擊 */
+/**
+ * 攻擊前同一步先發生的移動：先演這段，再演攻擊。
+ * - 潛水骰把海豚從泳者身邊移開、泳者因此被吃
+ * - 載人的船開進生物的格子、因此被毀（不然看起來像生物攻擊的是原本那一格）
+ */
 function withPrelude(clash: Show, events: readonly GameEvent[], view: PlayerView): Show {
   if (clash.kind !== 'attack') return clash;
-  const moves = events.filter((e) => e.type === 'dolphinMoved' && e.cause === 'die');
+  const moves = events.filter(
+    (e) =>
+      (e.type === 'dolphinMoved' && e.cause === 'die') ||
+      (e.type === 'boatMoved' && clash.wrecked.includes(`boat:${e.boatId}`)),
+  );
   if (moves.length === 0) return clash;
   const trip = travelShow(moves, view);
-  return trip?.kind === 'travel' ? { ...clash, prelude: trip.trips } : clash;
+  if (trip?.kind !== 'travel') return clash;
+  // 船毀了之後 view 裡的人已經落水，不在船上：船上的人以「同一格落水」的事件為準，跟著船一起開過去
+  const trips = trip.trips.map((t) => {
+    if (t.role !== 'boat') return t;
+    const wreck = events.find((e) => e.type === 'boatDestroyed' && `boat:${e.boatId}` === t.key);
+    if (wreck?.type !== 'boatDestroyed') return t;
+    const crew = events.flatMap((e) =>
+      e.type === 'explorerFellIn' && e.cell === wreck.cell ? [`explorer:${e.explorerId}`] : [],
+    );
+    return { ...t, riders: [...new Set([...t.riders, ...crew])] };
+  });
+  return { ...clash, prelude: trips };
 }
 
 /** 各段動畫的長度（毫秒） */
@@ -579,7 +635,8 @@ export const SHOW_TIMES = {
   volcano: { sink: 700, rise: 1800, erupt: 3200 },
   /** approach 是游向目標，只有這一步有移動才用 */
   attack: { approach: 900, strike: 1800, after: 600 },
-  repel: { strike: 2000, after: 500 },
+  /** lead：出牌的人先出擊（沒有出擊的人就是 0） */
+  repel: { lead: 800, strike: 2000, after: 500 },
   surface: { sink: 700, rise: 1500, after: 500 },
   boat: { sink: 700, rise: 1300, after: 500 },
   /** 開局放棋子：落下、輕輕彈一下 */
@@ -633,10 +690,10 @@ export function attackTimes(fast: boolean, moved: boolean, creature?: Hunter) {
   return { approach: moved ? approach * rate : 0, strike: strike * rate, after: after * rate };
 }
 
-export function repelTimes(fast: boolean) {
-  const { strike, after } = SHOW_TIMES.repel;
+export function repelTimes(fast: boolean, armed = false) {
+  const { lead, strike, after } = SHOW_TIMES.repel;
   const rate = fast ? FAST_RATE : 1;
-  return { strike: strike * rate, after: after * rate };
+  return { lead: armed ? lead * rate : 0, strike: strike * rate, after: after * rate };
 }
 
 /** 海豚載人：浮出、每格、潛下；按「加速」要一起縮短（演出、音效、等待時間都用這個） */
@@ -745,7 +802,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
         )
       );
     case 'repel':
-      return sum(repelTimes(fast));
+      return sum(repelTimes(fast, show.defender !== undefined));
     case 'surface':
       return sum(surfaceTimes(fast, show.creature, show.caught.length));
     case 'sink':

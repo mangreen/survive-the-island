@@ -47,7 +47,6 @@ import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
-import { seaStyleFrom } from './seaStyles';
 import { ISLE_TOP, safeIsles } from './isles';
 import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
 import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
@@ -166,7 +165,9 @@ export interface BoardScene {
     creature: Hunter;
     id: number;
     cell: string;
-    times: { strike: number; after: number };
+    /** 出牌防禦的人物（key）：先演他出擊 */
+    defender?: string;
+    times: { lead?: number; strike: number; after: number };
   }): void;
   /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
   playSurface(show: {
@@ -281,8 +282,7 @@ export function createBoardScene(
   const seaDetail = surfaceDetail(surfaceTexture, strengthTexture, 9);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
 
-  const seaStyle = seaStyleFrom(typeof location === 'undefined' ? '' : location.search);
-  const seaTexture = createSeaTexture(seaStyle);
+  const seaTexture = createSeaTexture();
   const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
     // 海面紙紋照舊貼：只有高畫質看得到，中、低畫質本來就沒有
@@ -346,6 +346,40 @@ export function createBoardScene(
   scene.add(spectacles.group);
 
   /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
+  /**
+   * 載人的船開進生物的格子被毀：船和船上的人（落水或被吃）從原本的格子搬到那一格。
+   * 回傳每個要搬的東西各自的搬法；沒有這種船就是空的
+   */
+  function shiftsOfSailors(
+    prelude: readonly {
+      readonly key: string;
+      readonly role: string;
+      readonly riders: readonly string[];
+    }[],
+    wrecked: readonly string[],
+    cell: string,
+    staged: readonly Ghost[],
+  ): Map<string, (ghost: Ghost) => Ghost> {
+    const shifts = new Map<string, (ghost: Ghost) => Ghost>();
+    const target = toWorld(toHex(cell));
+    for (const trip of prelude) {
+      if (trip.role !== 'boat' || !wrecked.includes(trip.key)) continue;
+      const boat = staged.find((g) => g.key === trip.key);
+      if (!boat) continue;
+      const at = new THREE.Vector3().setFromMatrixPosition(boat.base);
+      const from = cellAtPoint(at.x, at.z);
+      if (!from) continue;
+      const origin = toWorld(toHex(from));
+      const move = new THREE.Matrix4().makeTranslation(target.x - origin.x, 0, target.z - origin.z);
+      const shift = (ghost: Ghost): Ghost => ({
+        ...ghost,
+        base: move.clone().multiply(ghost.base),
+      });
+      for (const key of [trip.key, ...trip.riders]) shifts.set(key, shift);
+    }
+    return shifts;
+  }
+
   const ghostsOf = (keys: readonly string[]): Ghost[] => {
     const wanted = new Set(keys);
     return actors
@@ -674,7 +708,10 @@ export function createBoardScene(
     }) {
       if (!motion) return;
       const hunter = id === null ? [] : [hunterKey(creature, id)];
-      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
+      const staged = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
+      // 開進生物格子才被毀的船：船和船上的人演完航行後就停在那一格，攻擊的替身要從那裡開始
+      const sailing = shiftsOfSailors(prelude, wrecked, cell, staged);
+      const ghosts = staged.map((g) => sailing.get(g.key)?.(g) ?? g);
       // 真的那隻和落水的人先藏起來，演完才露面
       const release = performers.veil([...hunter, ...fallen, ...expelled]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
@@ -725,7 +762,14 @@ export function createBoardScene(
         releaseDriven();
       };
       defer(() => {
-        const news = ghostsOf(prelude.map((trip) => trip.key));
+        // 毀掉的船航行後已不在盤面上：用搬到終點的替身當航行的終點
+        const news = [
+          ...ghostsOf(prelude.map((trip) => trip.key)),
+          ...olds.flatMap((g) => {
+            const moved = sailing.get(g.key);
+            return moved && prelude.some((trip) => trip.key === g.key) ? [moved(g)] : [];
+          }),
+        ];
         spectacles.attack(
           creature,
           route,
@@ -739,12 +783,13 @@ export function createBoardScene(
         );
       }, releaseAll);
     },
-    playRepel({ creature, id, cell, times }) {
+    playRepel({ creature, id, cell, defender, times }) {
       if (!motion) return;
       const key = hunterKey(creature, id);
-      const ghosts = ghostsOf([key]);
-      // 被打飛的那隻由替身演，真的那隻演完才露面
-      const release = performers.veil([key]);
+      const keys = defender === undefined ? [key] : [key, defender];
+      const ghosts = ghostsOf(keys);
+      // 被打飛的那隻和出擊的人由替身演，真的演完才露面
+      const release = performers.veil(keys);
       spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
     },
     playSurface({ creature, id, cell, caught, times }) {

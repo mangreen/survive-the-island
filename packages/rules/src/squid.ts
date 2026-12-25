@@ -113,7 +113,7 @@ function resumeTo(effects: Effects, turn: TurnInfo, resume: Resume): ActionResul
 }
 
 /** 被烏賊吃掉的人物 */
-function eat(effects: Effects, explorer: number) {
+function eat(effects: Effects, explorer: number, squid: number) {
   const state = effects.state();
   const { at } = state.explorers[explorer]!;
   const cell =
@@ -122,7 +122,7 @@ function eat(effects: Effects, explorer: number) {
       : at.kind === 'boat'
         ? state.boats.find((b) => b.id === at.boat)!.cell
         : '';
-  effects.lose(explorer, 'squid', cell);
+  effects.lose(explorer, 'squid', cell, squid);
 }
 
 /** 自然模式：電腦挑被吃的人，較常挑領先者的人物（比照鯊魚，S5） */
@@ -154,13 +154,14 @@ function banishWhales(effects: Effects, cell: CellKey) {
 function resolveStrike(
   effects: Effects,
   turn: TurnInfo,
+  squid: number,
   cell: CellKey,
   resume: Resume,
   victim: number | undefined,
   placed: boolean,
 ): ActionResult {
   if (!placed) banishWhales(effects, cell);
-  if (victim !== undefined) eat(effects, victim);
+  if (victim !== undefined) eat(effects, victim, squid);
   return resumeTo(effects, turn, resume);
 }
 
@@ -207,7 +208,8 @@ export function strike(
   placed = false,
 ): ActionResult {
   const candidates = victimsAt(effects.state(), cell);
-  if (candidates.length === 0) return resolveStrike(effects, turn, cell, resume, undefined, placed);
+  if (candidates.length === 0)
+    return resolveStrike(effects, turn, squid, cell, resume, undefined, placed);
   // SQ-4（使用者 12-25：先打飛鯨魚，才進行吃人的選擇）：烏賊一到就趕走同格的鯨魚，
   // 之後才挑被吃的人、問防禦；這樣打飛的演出在任何詢問之前
   if (!placed) banishWhales(effects, cell);
@@ -276,6 +278,7 @@ export function declineSquid(state: GameState, phase: SquidDefend): ActionResult
   return resolveStrike(
     effects,
     phase,
+    phase.creature,
     phase.cell,
     phase.resume,
     phase.victim,

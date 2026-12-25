@@ -325,7 +325,7 @@ export function GameScreen({
         ...(driven ? { driven: driven.map((d) => ({ ...d, times: repelTimes(showFast) })) } : {}),
       });
     } else if (show.kind === 'repel') {
-      scene.playRepel({ ...show, times: repelTimes(showFast) });
+      scene.playRepel({ ...show, times: repelTimes(showFast, show.defender !== undefined) });
     } else if (show.kind === 'sink') {
       scene.playSink({ ...show, times: sinkTimes(showFast, show.caught.length) });
     } else if (show.kind === 'surface') {

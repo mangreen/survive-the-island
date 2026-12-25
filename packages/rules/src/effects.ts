@@ -23,9 +23,15 @@ export function createEffects(start: GameState, spentAtStart: readonly number[])
   const put = (id: number, at: ExplorerAt) => {
     state = { ...state, explorers: state.explorers.map((e) => (e.id === id ? { ...e, at } : e)) };
   };
-  const lose = (id: number, cause: LossCause, cell: CellKey) => {
+  const lose = (id: number, cause: LossCause, cell: CellKey, squid?: number) => {
     put(id, { kind: 'lost' });
-    events.push({ type: 'explorerLost', cause, explorerId: id, cell });
+    events.push({
+      type: 'explorerLost',
+      cause,
+      explorerId: id,
+      cell,
+      ...(squid === undefined ? {} : { squid }),
+    });
   };
   /** 海豚：這位泳者受這一格一隻空閒海豚保護 */
   const protect = (
