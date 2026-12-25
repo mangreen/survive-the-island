@@ -316,7 +316,9 @@ export function GameScreen({
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
     } else if (show.kind === 'attack') {
       const times = attackTimes(showFast, attackMoves(show), show.creature);
-      scene.playAttack({ ...show, times });
+      const { prelude: untimed, ...rest } = show;
+      const prelude = untimed?.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) }));
+      scene.playAttack({ ...rest, times, ...(prelude ? { prelude } : {}) });
     } else if (show.kind === 'repel') {
       scene.playRepel({ ...show, times: repelTimes(showFast) });
     } else if (show.kind === 'sink') {

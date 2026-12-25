@@ -1502,12 +1502,30 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       times: ClashTimes,
       onEnd: () => void,
       arrivals: ReadonlyMap<string, readonly Center[]> = new Map(),
+      prelude?: { plans: readonly TravelPlan[]; olds: readonly Ghost[]; news: readonly Ghost[] },
     ) {
-      start(
+      const act =
         kind === 'squid'
           ? squidAttackAct(route, ghosts, times)
-          : attackAct(kind, route, ghosts, fallen, times, arrivals),
-        times.approach + times.strike + times.after,
+          : attackAct(kind, route, ghosts, fallen, times, arrivals);
+      const length = times.approach + times.strike + times.after;
+      if (!prelude || prelude.plans.length === 0) return start(act, length, onEnd);
+      // 先演海豚離開（保護的人失去保護），演完才演生物攻擊；等的時候攻擊那一組停在起始的樣子
+      const before = travelAct(prelude.plans, prelude.olds, prelude.news);
+      const wait = travelMillis(prelude.plans);
+      const both = new THREE.Group();
+      both.add(before.group, act.group);
+      start(
+        {
+          group: both,
+          update(elapsed) {
+            const after = elapsed >= wait;
+            if (!after) before.update(elapsed);
+            before.group.visible = !after;
+            return act.update(Math.max(0, elapsed - wait));
+          },
+        },
+        wait + length,
         onEnd,
       );
     },

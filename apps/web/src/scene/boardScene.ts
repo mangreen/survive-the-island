@@ -147,6 +147,11 @@ export interface BoardScene {
     /** 自己游進這一格才被吃的人：先沿路走過去 */
     arrivals: readonly { key: string; path: readonly string[] }[];
     times: ClashTimes;
+    /** 攻擊前先演的移動（海豚離開保護的泳者） */
+    prelude?: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
+      readonly via: readonly string[];
+      readonly creature?: SeaCreature;
+    })[];
   }): void;
   /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
   playRepel(show: {
@@ -642,7 +647,19 @@ export function createBoardScene(
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
     },
-    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, expelled, arrivals, times }) {
+    playAttack({
+      creature,
+      id,
+      cell,
+      path,
+      wrecked,
+      eaten,
+      fallen,
+      expelled,
+      arrivals,
+      times,
+      prelude = [],
+    }) {
       if (!motion) return;
       const hunter = id === null ? [] : [hunterKey(creature, id)];
       const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
@@ -655,7 +672,30 @@ export function createBoardScene(
           walked.slice(1).map((c) => toWorld(toHex(c))),
         ]),
       );
-      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release, coming);
+      if (prelude.length === 0) {
+        spectacles.attack(creature, route, ghosts, new Set(fallen), times, release, coming);
+        return;
+      }
+      // 海豚先游走：它的真身也先藏起來，盤面重排後才拍得到它到達的位置
+      const keys = prelude.flatMap((trip) => [trip.key, ...trip.riders]);
+      const olds = ghostsOf(keys);
+      const releaseDolphin = performers.veil(keys);
+      const plans = prelude.map((trip) => ({
+        ...trip,
+        via: trip.via.map((c) => toWorld(toHex(c))),
+      }));
+      const releaseAll = () => {
+        release();
+        releaseDolphin();
+      };
+      defer(() => {
+        const news = ghostsOf(prelude.map((trip) => trip.key));
+        spectacles.attack(creature, route, ghosts, new Set(fallen), times, releaseAll, coming, {
+          plans,
+          olds,
+          news,
+        });
+      }, releaseAll);
     },
     playRepel({ creature, id, cell, times }) {
       if (!motion) return;

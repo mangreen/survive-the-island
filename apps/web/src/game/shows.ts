@@ -117,6 +117,8 @@ export type Show =
       readonly spared: boolean;
       /** 這一步自己游（跳）進這一格才被吃的人：先演他走過去，再演攻擊。路徑從原本的格子到攻擊的格子 */
       readonly arrivals: readonly Arrival[];
+      /** 同一步先發生的海豚移動（離開保護的泳者，泳者因此被吃）：先演這段，再演攻擊 */
+      readonly prelude?: readonly Trip[];
     }
   | {
       /** 防禦成功，生物被擊退離場 */
@@ -482,7 +484,7 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   const reveal = revealShow(events) ?? surfaceShow(events) ?? boatShow(events);
   if (reveal) return reveal;
   const clash = clashShow(events, view);
-  if (clash) return clash;
+  if (clash) return withPrelude(clash, events, view);
   const sink = sinkShow(events);
   if (sink) return sink;
   const place = placeShow(events);
@@ -544,6 +546,15 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
     }
   }
   return travelShow(events, view);
+}
+
+/** 潛水骰把海豚從泳者身邊移開、泳者因此被吃：先演海豚游走，再演攻擊 */
+function withPrelude(clash: Show, events: readonly GameEvent[], view: PlayerView): Show {
+  if (clash.kind !== 'attack') return clash;
+  const moves = events.filter((e) => e.type === 'dolphinMoved' && e.cause === 'die');
+  if (moves.length === 0) return clash;
+  const trip = travelShow(moves, view);
+  return trip?.kind === 'travel' ? { ...clash, prelude: trip.trips } : clash;
 }
 
 /** 各段動畫的長度（毫秒） */
@@ -712,7 +723,10 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'volcano':
       return sum(volcanoTimes(fast));
     case 'attack':
-      return sum(attackTimes(fast, attackMoves(show), show.creature));
+      return (
+        sum(attackTimes(fast, attackMoves(show), show.creature)) +
+        Math.max(0, ...(show.prelude ?? []).map((trip) => tripMillis(trip, fast)))
+      );
     case 'repel':
       return sum(repelTimes(fast));
     case 'surface':

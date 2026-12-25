@@ -788,3 +788,27 @@ describe('海豚載人的演出長度', () => {
     expect(showMillis(show, true)).toBeCloseTo(showMillis(show, false) * 0.6, 5);
   });
 });
+
+describe('海豚離開保護的泳者（潛水骰）：先演海豚游走，再演生物吃人', () => {
+  const events: GameEvent[] = [
+    { type: 'dolphinMoved', cause: 'die', id: 0, from: '10,0', to: '8,0' },
+    { type: 'explorerLost', cause: 'shark', explorerId: 3, cell: '10,0' },
+    { type: 'turnStarted', cause: 'turn', player: 1 },
+  ];
+  const seen = { ...view, sharks: [{ id: 0, cell: '10,0' }] } as unknown as PlayerView;
+
+  it('攻擊演出前面帶著海豚的移動，不會被吃人蓋掉', () => {
+    const show = showFor(events, seen);
+    expect(show).toMatchObject({ kind: 'attack', creature: 'shark', eaten: ['explorer:3'] });
+    expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([
+      { key: 'dolphin:0', role: 'dolphin' },
+    ]);
+  });
+
+  it('總長度 = 攻擊 + 海豚移動；沒有海豚移動時維持原樣', () => {
+    const withDolphin = showFor(events, seen)!;
+    const without = showFor(events.slice(1), seen)!;
+    expect(without.kind === 'attack' ? without.prelude : 1).toBeUndefined();
+    expect(showMillis(withDolphin, false)).toBeGreaterThan(showMillis(without, false));
+  });
+});
