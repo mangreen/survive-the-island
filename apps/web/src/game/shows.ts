@@ -119,6 +119,12 @@ export type Show =
       readonly arrivals: readonly Arrival[];
       /** 同一步先發生的海豚移動（離開保護的泳者，泳者因此被吃）：先演這段，再演攻擊 */
       readonly prelude?: readonly Trip[];
+      /** 烏賊同一步先把格子裡的鯨魚趕走、再吃人：先演鯨魚被打飛，再演吃人 */
+      readonly driven?: readonly {
+        readonly creature: Hunter;
+        readonly id: number;
+        readonly cell: CellKey;
+      }[];
     }
   | {
       /** 防禦成功，生物被擊退離場 */
@@ -336,6 +342,11 @@ function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   );
   const victim = lost[0];
   if (!victim) return null;
+  const driven = events.flatMap((e) =>
+    e.type === 'creatureRemoved' && e.cause === 'squid'
+      ? [{ creature: e.creature, id: e.id, cell: e.cell }]
+      : [],
+  );
   const moves = events.filter(
     (e): e is Extract<GameEvent, { type: 'squidMoved' }> => e.type === 'squidMoved',
   );
@@ -356,6 +367,7 @@ function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null 
       expelled: [],
       spared: false,
       arrivals: [],
+      ...(driven.length > 0 ? { driven } : {}),
     };
   }
   const own = moves.filter((m) => m.id === squid.id);
@@ -372,6 +384,7 @@ function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null 
     expelled: [],
     spared: false,
     arrivals: [],
+    ...(driven.length > 0 ? { driven } : {}),
   };
 }
 
@@ -725,7 +738,11 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'attack':
       return (
         sum(attackTimes(fast, attackMoves(show), show.creature)) +
-        Math.max(0, ...(show.prelude ?? []).map((trip) => tripMillis(trip, fast)))
+        Math.max(
+          0,
+          ...(show.prelude ?? []).map((trip) => tripMillis(trip, fast)),
+          ...(show.driven?.length ? [sum(repelTimes(fast))] : []),
+        )
       );
     case 'repel':
       return sum(repelTimes(fast));

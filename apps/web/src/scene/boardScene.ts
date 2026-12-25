@@ -148,6 +148,13 @@ export interface BoardScene {
     /** 自己游進這一格才被吃的人：先沿路走過去 */
     arrivals: readonly { key: string; path: readonly string[] }[];
     times: ClashTimes;
+    /** 烏賊先趕走的鯨魚：先演打飛，再演吃人 */
+    driven?: readonly {
+      readonly creature: Hunter;
+      readonly id: number;
+      readonly cell: string;
+      readonly times: { strike: number; after: number };
+    }[];
     /** 攻擊前先演的移動（海豚離開保護的泳者） */
     prelude?: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
       readonly via: readonly string[];
@@ -663,6 +670,7 @@ export function createBoardScene(
       arrivals,
       times,
       prelude = [],
+      driven = [],
     }) {
       if (!motion) return;
       const hunter = id === null ? [] : [hunterKey(creature, id)];
@@ -676,8 +684,31 @@ export function createBoardScene(
           walked.slice(1).map((c) => toWorld(toHex(c))),
         ]),
       );
+      // 被趕走的鯨魚：替身演被打飛，真身先藏起來
+      const dispatched = driven.map(({ creature: kind, id: which, cell: where, times: own }) => ({
+        kind,
+        center: toWorld(toHex(where)),
+        ghosts: ghostsOf([hunterKey(kind, which)]),
+        times: own,
+        key: hunterKey(kind, which),
+      }));
+      const releaseDriven = performers.veil(dispatched.map((d) => d.key));
       if (prelude.length === 0) {
-        spectacles.attack(creature, route, ghosts, new Set(fallen), times, release, coming);
+        const releaseBoth = () => {
+          release();
+          releaseDriven();
+        };
+        spectacles.attack(
+          creature,
+          route,
+          ghosts,
+          new Set(fallen),
+          times,
+          releaseBoth,
+          coming,
+          undefined,
+          dispatched,
+        );
         return;
       }
       // 海豚先游走：它的真身也先藏起來，盤面重排後才拍得到它到達的位置
@@ -691,14 +722,21 @@ export function createBoardScene(
       const releaseAll = () => {
         release();
         releaseDolphin();
+        releaseDriven();
       };
       defer(() => {
         const news = ghostsOf(prelude.map((trip) => trip.key));
-        spectacles.attack(creature, route, ghosts, new Set(fallen), times, releaseAll, coming, {
-          plans,
-          olds,
-          news,
-        });
+        spectacles.attack(
+          creature,
+          route,
+          ghosts,
+          new Set(fallen),
+          times,
+          releaseAll,
+          coming,
+          { plans, olds, news },
+          dispatched,
+        );
       }, releaseAll);
     },
     playRepel({ creature, id, cell, times }) {

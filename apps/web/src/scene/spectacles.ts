@@ -1503,26 +1503,48 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       onEnd: () => void,
       arrivals: ReadonlyMap<string, readonly Center[]> = new Map(),
       prelude?: { plans: readonly TravelPlan[]; olds: readonly Ghost[]; news: readonly Ghost[] },
+      driven: readonly {
+        kind: Hunter;
+        center: Center;
+        ghosts: readonly Ghost[];
+        times: Omit<ClashTimes, 'approach'>;
+      }[] = [],
     ) {
       const act =
         kind === 'squid'
           ? squidAttackAct(route, ghosts, times)
           : attackAct(kind, route, ghosts, fallen, times, arrivals);
       const length = times.approach + times.strike + times.after;
-      if (!prelude || prelude.plans.length === 0) return start(act, length, onEnd);
-      // 先演海豚離開（保護的人失去保護），演完才演生物攻擊；等的時候攻擊那一組停在起始的樣子
-      const before = travelAct(prelude.plans, prelude.olds, prelude.news);
-      const wait = travelMillis(prelude.plans);
+      // 攻擊前先發生的事：海豚游走、烏賊把鯨魚趕走（一起演，都演完才演攻擊）
+      const openers: { act: Act; length: number }[] = [];
+      if (prelude && prelude.plans.length > 0) {
+        openers.push({
+          act: travelAct(prelude.plans, prelude.olds, prelude.news),
+          length: travelMillis(prelude.plans),
+        });
+      }
+      for (const d of driven) {
+        openers.push({
+          act: repelAct(d.kind, d.center, d.ghosts, d.times),
+          length: d.times.strike + d.times.after,
+        });
+      }
+      if (openers.length === 0) return start(act, length, onEnd);
+      // 等的時候攻擊那一組停在起始的樣子
+      const wait = Math.max(...openers.map((o) => o.length));
       const both = new THREE.Group();
-      both.add(before.group, act.group);
+      both.add(...openers.map((o) => o.act.group), act.group);
       start(
         {
           group: both,
           update(elapsed) {
             const after = elapsed >= wait;
-            if (!after) before.update(elapsed);
-            before.group.visible = !after;
-            return act.update(Math.max(0, elapsed - wait));
+            for (const o of openers) {
+              o.act.group.visible = elapsed < o.length;
+              if (elapsed < o.length) o.act.update(elapsed);
+            }
+            if (after) return act.update(elapsed - wait);
+            return act.update(0);
           },
         },
         wait + length,
