@@ -369,6 +369,22 @@ describe('S6 移動', () => {
     const crewed = scenario({ explorers: [[0, aboard(0)]], boats: [A], squids: [B], tiles });
     rejects(crewed, { type: 'moveBoat', player: 0, boat: 0, cell: B }, 'space-blocked');
   });
+
+  it('SQ-7：載人的船用「船移動」板塊也不能開進（或穿過）烏賊的格子', () => {
+    const state = scenario({
+      explorers: [[0, aboard(0)]],
+      boats: [A],
+      squids: [B],
+      tiles,
+      hands: [['boatMove']],
+    });
+    const plays = legalActions(state).filter((a) => a.type === 'playBoatMove');
+    expect(plays.length).toBeGreaterThan(0);
+    for (const play of plays) {
+      if (play.type === 'playBoatMove') expect(play.path).not.toContain(B);
+    }
+    rejects(state, { type: 'playBoatMove', player: 0, boat: 0, path: [B] }, 'space-blocked');
+  });
 });
 
 describe('S7 烏賊與其他生物、漩渦', () => {

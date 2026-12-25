@@ -843,3 +843,50 @@ describe('烏賊先趕走鯨魚、同一步再吃人：先演鯨魚被打飛，�
     expect(showMillis(chained, false)).toBeGreaterThan(showMillis(plain, false));
   });
 });
+
+describe('載人的船開進生物的格子：先演船開過去，再演攻擊', () => {
+  const crewed = {
+    ...view,
+    explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'boat', boat: 1 } }],
+    boats: [{ id: 1, cell: '4,4' }],
+    whales: [{ id: 0, cell: '5,4' }],
+    sharks: [],
+  } as unknown as PlayerView;
+  const events: GameEvent[] = [
+    { type: 'boatMoved', cause: 'move', player: 0, boatId: 1, from: '4,4', to: '5,4' },
+    { type: 'boatDestroyed', cause: 'whale', boatId: 1, cell: '5,4' },
+    { type: 'explorerFellIn', cause: 'whale', explorerId: 3, cell: '5,4' },
+  ] as GameEvent[];
+
+  it('攻擊演出前面帶著船的航行，船上的人跟著船走', () => {
+    const show = showFor(events, crewed);
+    expect(show).toMatchObject({ kind: 'attack', creature: 'whale', wrecked: ['boat:1'] });
+    expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([
+      { key: 'boat:1', role: 'boat', riders: ['explorer:3'] },
+    ]);
+  });
+
+  it('總長度 = 攻擊 + 航行；船不是在這一步開進去的就沒有航行', () => {
+    const sailed = showFor(events, crewed)!;
+    const parked = showFor(events.slice(1), crewed)!;
+    expect(parked.kind === 'attack' ? parked.prelude : 1).toBeUndefined();
+    expect(showMillis(sailed, false)).toBeGreaterThan(showMillis(parked, false));
+  });
+
+  it('海蛇一樣先演船航行', () => {
+    const serpent = {
+      ...crewed,
+      whales: [],
+      serpents: [{ id: 0, cell: '5,4' }],
+    } as unknown as PlayerView;
+    const show = showFor(
+      [
+        events[0]!,
+        { type: 'boatDestroyed', cause: 'serpent', boatId: 1, cell: '5,4' },
+        { type: 'explorerFellIn', cause: 'serpent', explorerId: 3, cell: '5,4' },
+      ] as GameEvent[],
+      serpent,
+    );
+    expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([{ key: 'boat:1' }]);
+  });
+});
