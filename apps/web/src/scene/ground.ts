@@ -12,8 +12,7 @@ import {
 } from '../board/atlantis';
 import { hexagon } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
-import { between, createRng } from '../paper/random';
-import { paintContours, parseSeaStyle, seaStyleFrom, type SeaStyle } from './seaStyles';
+import { paintContours } from './seaStyles';
 
 /** 底紙邊長（世界單位）。要大到任何畫面比例都看不到邊。 */
 export const GROUND_SIZE = 60;
@@ -44,54 +43,10 @@ function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   return texture;
 }
 
-export function createSeaTexture(
-  style: SeaStyle = seaStyleFrom(typeof location === 'undefined' ? '' : location.search),
-): THREE.CanvasTexture {
+export function createSeaTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = canvas2d();
-  const half = GROUND_SIZE / 2;
-  if (style === 'classic') {
-    paintWaves(ctx, half, PALETTE.seaDeep, [
-      PALETTE.sea,
-      PALETTE.seaDeep,
-      PALETTE.sea,
-      PALETTE.seaLight,
-    ]);
-    return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
-  }
-  // 候選：沒有紋理，只有一圈圈往外變深的等高線紙雕
-  const [palette, levels, finish] = parseSeaStyle(style)!;
-  paintContours(ctx, { pixels: PIXELS, world: GROUND_SIZE }, palette, levels, finish);
+  paintContours(ctx, { pixels: PIXELS, world: GROUND_SIZE });
   return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
-}
-
-/** 一層層剪下來的波浪紙片 */
-function paintWaves(
-  ctx: CanvasRenderingContext2D,
-  half: number,
-  base: string,
-  inks: readonly string[],
-): void {
-  ctx.fillStyle = base;
-  ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
-  const rng = createRng(21);
-  ctx.shadowColor = 'rgba(14,46,56,0.35)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 3;
-  for (let i = 0; i < 520; i++) {
-    const x = between(rng, -half, half);
-    const z = between(rng, -half, half);
-    const width = between(rng, 0.7, 2.8);
-    ctx.globalAlpha = between(rng, 0.2, 0.5);
-    ctx.fillStyle = inks[i % inks.length]!;
-    ctx.beginPath();
-    ctx.moveTo(x - width, z);
-    ctx.quadraticCurveTo(x - width * 0.4, z - width * 0.34, x, z - width * 0.05);
-    ctx.quadraticCurveTo(x + width * 0.5, z - width * 0.3, x + width, z);
-    ctx.quadraticCurveTo(x, z + width * 0.16, x - width, z);
-    ctx.fill();
-  }
-  ctx.shadowColor = 'transparent';
-  ctx.globalAlpha = 1;
 }
 
 /** 島嶼區的淺灘（板塊沉掉後仍看得出原本的範圍）和格線，疊在畫好的海面上 */
