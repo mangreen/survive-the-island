@@ -1,5 +1,5 @@
-const VERSION = "47bab818ef2c6bf3";
-const FILES = ["./apple-touch-icon.png","./assets/index-Bd8EH-TA.css","./assets/index-DnKYHgFK.js","./assets/room.worker-BZZ1TM48.js","./assets/three-lGGZmcCs.js","./icon-192.png","./icon-512.png","./icon.svg","./index.html","./manifest.webmanifest"];
+const VERSION = "15fdd6aeac638702";
+const FILES = ["./apple-touch-icon.png","./assets/index-Bd8EH-TA.css","./assets/index-DVBGYTqD.js","./assets/room.worker-Afwqbm4x.js","./assets/three-lGGZmcCs.js","./icon-192.png","./icon-512.png","./icon.svg","./index.html","./manifest.webmanifest"];
 /**
  * 斷網可玩：整批快取打包出來的檔案。打包時會在前面加上 VERSION 和 FILES（見 plugin.ts）。
  * 新版本裝好後先等著，頁面沒要求就不接手，進行中的一局不會中途換版本。
