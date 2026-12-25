@@ -13,7 +13,7 @@ import {
 import { hexagon } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
 import { between, createRng } from '../paper/random';
-import { SEA_SCHEMES, paintRings, seaStyleFrom, type SeaStyle } from './seaStyles';
+import { paintContours, parseSeaStyle, seaStyleFrom, type SeaStyle } from './seaStyles';
 
 /** 底紙邊長（世界單位）。要大到任何畫面比例都看不到邊。 */
 export const GROUND_SIZE = 60;
@@ -58,10 +58,9 @@ export function createSeaTexture(
     ]);
     return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
   }
-  // 候選：底下還是現在的波浪紙片，只在四個安全島外圍加一圈圈往外變深的紙
-  const scheme = SEA_SCHEMES[style];
-  paintWaves(ctx, half, scheme.base, scheme.inks);
-  paintRings(ctx, scheme);
+  // 候選：沒有紋理，只有一圈圈往外變深的等高線紙雕
+  const [palette, levels, finish] = parseSeaStyle(style)!;
+  paintContours(ctx, { pixels: PIXELS, world: GROUND_SIZE }, palette, levels, finish);
   return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
 }
 
