@@ -47,7 +47,6 @@ import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
-import { seaStyleFrom } from './seaStyles';
 import { ISLE_TOP, safeIsles } from './isles';
 import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
 import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
@@ -281,8 +280,7 @@ export function createBoardScene(
   const seaDetail = surfaceDetail(surfaceTexture, strengthTexture, 9);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
 
-  const seaStyle = seaStyleFrom(typeof location === 'undefined' ? '' : location.search);
-  const seaTexture = createSeaTexture(seaStyle);
+  const seaTexture = createSeaTexture();
   const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
     // 海面紙紋照舊貼：只有高畫質看得到，中、低畫質本來就沒有
