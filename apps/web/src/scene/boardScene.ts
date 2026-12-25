@@ -165,7 +165,9 @@ export interface BoardScene {
     creature: Hunter;
     id: number;
     cell: string;
-    times: { strike: number; after: number };
+    /** 出牌防禦的人物（key）：先演他出擊 */
+    defender?: string;
+    times: { lead?: number; strike: number; after: number };
   }): void;
   /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
   playSurface(show: {
@@ -781,12 +783,13 @@ export function createBoardScene(
         );
       }, releaseAll);
     },
-    playRepel({ creature, id, cell, times }) {
+    playRepel({ creature, id, cell, defender, times }) {
       if (!motion) return;
       const key = hunterKey(creature, id);
-      const ghosts = ghostsOf([key]);
-      // 被打飛的那隻由替身演，真的那隻演完才露面
-      const release = performers.veil([key]);
+      const keys = defender === undefined ? [key] : [key, defender];
+      const ghosts = ghostsOf(keys);
+      // 被打飛的那隻和出擊的人由替身演，真的演完才露面
+      const release = performers.veil(keys);
       spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
     },
     playSurface({ creature, id, cell, caught, times }) {
