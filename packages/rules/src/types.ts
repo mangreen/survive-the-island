@@ -435,6 +435,8 @@ export type GameEvent =
       readonly cause: Extract<Cause, 'serpent' | 'shark' | 'squid' | 'whirlpool'>;
       readonly explorerId: number;
       readonly cell: CellKey;
+      /** 被烏賊吃掉時，是哪一隻烏賊（演出要用；動烏賊和吃人可能隔了好幾步） */
+      readonly squid?: number;
     }
   | {
       readonly type: 'explorerRescued';

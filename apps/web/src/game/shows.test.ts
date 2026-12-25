@@ -553,6 +553,14 @@ describe('生物的場面', () => {
       });
     });
 
+    it('動烏賊和吃人隔了幾步：事件記著是哪一隻吃的，不是旁邊另一隻（使用者 12-25 回報）', () => {
+      const show = showFor(
+        [{ ...lost('2,0'), squid: 1 } as GameEvent],
+        withSquids({ id: 0, cell: '1,0' }, { id: 1, cell: '0,0' }),
+      );
+      expect(show).toMatchObject({ kind: 'attack', creature: 'squid', id: 1, cell: '0,0' });
+    });
+
     it('這步沒有移動（例如防禦被放棄後結算）：用畫面上離那個人最近的烏賊', () => {
       const show = showFor([lost('2,0')], withSquids({ id: 5, cell: '0,0' }));
       expect(show).toMatchObject({
@@ -847,8 +855,9 @@ describe('烏賊先趕走鯨魚、同一步再吃人：先演鯨魚被打飛，�
 describe('載人的船開進生物的格子：先演船開過去，再演攻擊', () => {
   const crewed = {
     ...view,
-    explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'boat', boat: 1 } }],
-    boats: [{ id: 1, cell: '4,4' }],
+    // 事件之後的畫面：船毀了，船上的人已經落水在同一格
+    explorers: [{ id: 3, owner: 0, color: 2, at: { kind: 'sea', cell: '5,4' } }],
+    boats: [],
     whales: [{ id: 0, cell: '5,4' }],
     sharks: [],
   } as unknown as PlayerView;
@@ -858,7 +867,7 @@ describe('載人的船開進生物的格子：先演船開過去，再演攻擊'
     { type: 'explorerFellIn', cause: 'whale', explorerId: 3, cell: '5,4' },
   ] as GameEvent[];
 
-  it('攻擊演出前面帶著船的航行，船上的人跟著船走', () => {
+  it('攻擊演出前面帶著船的航行，船上的人跟著船走（畫面上人已經落水，以落水事件為準）', () => {
     const show = showFor(events, crewed);
     expect(show).toMatchObject({ kind: 'attack', creature: 'whale', wrecked: ['boat:1'] });
     expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([
