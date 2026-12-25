@@ -1,3 +1,4 @@
+import { neighbors } from '@sti/rules';
 import { describe, expect, it } from 'vitest';
 import { botDelay } from './session';
 import type { GameEvent, PlayerView } from '@sti/rules';
@@ -897,5 +898,56 @@ describe('載人的船開進生物的格子：先演船開過去，再演攻擊'
       serpent,
     );
     expect(show?.kind === 'attack' ? show.prelude : []).toMatchObject([{ key: 'boat:1' }]);
+  });
+});
+
+describe('防禦牌擊退：先演出牌的人出擊，才出現星星、生物被打飛', () => {
+  const at = (cell: string) => ({ kind: 'sea', cell }) as const;
+  const board = {
+    ...view,
+    explorers: [
+      { id: 1, owner: 0, color: 0, at: at('5,4') },
+      { id: 2, owner: 1, color: 1, at: at('5,4') },
+      { id: 3, owner: 1, color: 1, at: at('9,9') },
+    ],
+    boats: [],
+  } as unknown as PlayerView;
+  const played = (player: number) =>
+    ({ type: 'tilePlayed', cause: 'tile', player, tile: 'sharkDefense' }) as GameEvent;
+  const removed = {
+    type: 'creatureRemoved',
+    cause: 'defense',
+    creature: 'shark',
+    id: 0,
+    cell: '5,4',
+  } as GameEvent;
+
+  it('出牌的人在那一格的人物先出擊（不是同格別人的人物）', () => {
+    expect(showFor([played(1), removed], board)).toMatchObject({
+      kind: 'repel',
+      creature: 'shark',
+      defender: 'explorer:2',
+    });
+    expect(showFor([played(0), removed], board)).toMatchObject({ defender: 'explorer:1' });
+  });
+
+  it('出擊多花一段時間；沒有人物在那一格（或相鄰格）就不演出擊', () => {
+    const armed = showFor([played(1), removed], board)!;
+    const far = { ...board, explorers: [board.explorers[2]!] } as unknown as PlayerView;
+    const bare = showFor([played(1), removed], far)!;
+    expect(bare).not.toHaveProperty('defender');
+    expect(showMillis(armed, false)).toBeGreaterThan(showMillis(bare, false));
+  });
+
+  it('烏賊被防禦擋下：岸上相鄰格的人物出擊', () => {
+    const shore = {
+      ...board,
+      explorers: [{ id: 4, owner: 1, color: 1, at: { kind: 'tile', cell: neighbors('0,0')[0]! } }],
+    } as unknown as PlayerView;
+    const squid = showFor(
+      [played(1), { type: 'squidRemoved', cause: 'defense', id: 0, cell: '0,0' } as GameEvent],
+      shore,
+    );
+    expect(squid).toMatchObject({ kind: 'repel', creature: 'squid', defender: 'explorer:4' });
   });
 });
