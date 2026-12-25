@@ -117,7 +117,7 @@ export type Show =
       readonly spared: boolean;
       /** 這一步自己游（跳）進這一格才被吃的人：先演他走過去，再演攻擊。路徑從原本的格子到攻擊的格子 */
       readonly arrivals: readonly Arrival[];
-      /** 同一步先發生的海豚移動（離開保護的泳者，泳者因此被吃）：先演這段，再演攻擊 */
+      /** 同一步先發生的移動（海豚離開保護的泳者、載人的船開進生物的格子）：先演這段，再演攻擊 */
       readonly prelude?: readonly Trip[];
       /** 烏賊同一步先把格子裡的鯨魚趕走、再吃人：先演鯨魚被打飛，再演吃人 */
       readonly driven?: readonly {
@@ -561,10 +561,18 @@ export function showFor(events: readonly GameEvent[], view: PlayerView): Show | 
   return travelShow(events, view);
 }
 
-/** 潛水骰把海豚從泳者身邊移開、泳者因此被吃：先演海豚游走，再演攻擊 */
+/**
+ * 攻擊前同一步先發生的移動：先演這段，再演攻擊。
+ * - 潛水骰把海豚從泳者身邊移開、泳者因此被吃
+ * - 載人的船開進生物的格子、因此被毀（不然看起來像生物攻擊的是原本那一格）
+ */
 function withPrelude(clash: Show, events: readonly GameEvent[], view: PlayerView): Show {
   if (clash.kind !== 'attack') return clash;
-  const moves = events.filter((e) => e.type === 'dolphinMoved' && e.cause === 'die');
+  const moves = events.filter(
+    (e) =>
+      (e.type === 'dolphinMoved' && e.cause === 'die') ||
+      (e.type === 'boatMoved' && clash.wrecked.includes(`boat:${e.boatId}`)),
+  );
   if (moves.length === 0) return clash;
   const trip = travelShow(moves, view);
   return trip?.kind === 'travel' ? { ...clash, prelude: trip.trips } : clash;

@@ -346,6 +346,40 @@ export function createBoardScene(
   scene.add(spectacles.group);
 
   /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
+  /**
+   * 載人的船開進生物的格子被毀：船和船上的人（落水或被吃）從原本的格子搬到那一格。
+   * 回傳每個要搬的東西各自的搬法；沒有這種船就是空的
+   */
+  function shiftsOfSailors(
+    prelude: readonly {
+      readonly key: string;
+      readonly role: string;
+      readonly riders: readonly string[];
+    }[],
+    wrecked: readonly string[],
+    cell: string,
+    staged: readonly Ghost[],
+  ): Map<string, (ghost: Ghost) => Ghost> {
+    const shifts = new Map<string, (ghost: Ghost) => Ghost>();
+    const target = toWorld(toHex(cell));
+    for (const trip of prelude) {
+      if (trip.role !== 'boat' || !wrecked.includes(trip.key)) continue;
+      const boat = staged.find((g) => g.key === trip.key);
+      if (!boat) continue;
+      const at = new THREE.Vector3().setFromMatrixPosition(boat.base);
+      const from = cellAtPoint(at.x, at.z);
+      if (!from) continue;
+      const origin = toWorld(toHex(from));
+      const move = new THREE.Matrix4().makeTranslation(target.x - origin.x, 0, target.z - origin.z);
+      const shift = (ghost: Ghost): Ghost => ({
+        ...ghost,
+        base: move.clone().multiply(ghost.base),
+      });
+      for (const key of [trip.key, ...trip.riders]) shifts.set(key, shift);
+    }
+    return shifts;
+  }
+
   const ghostsOf = (keys: readonly string[]): Ghost[] => {
     const wanted = new Set(keys);
     return actors
@@ -674,7 +708,10 @@ export function createBoardScene(
     }) {
       if (!motion) return;
       const hunter = id === null ? [] : [hunterKey(creature, id)];
-      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
+      const staged = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
+      // 開進生物格子才被毀的船：船和船上的人演完航行後就停在那一格，攻擊的替身要從那裡開始
+      const sailing = shiftsOfSailors(prelude, wrecked, cell, staged);
+      const ghosts = staged.map((g) => sailing.get(g.key)?.(g) ?? g);
       // 真的那隻和落水的人先藏起來，演完才露面
       const release = performers.veil([...hunter, ...fallen, ...expelled]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
@@ -725,7 +762,14 @@ export function createBoardScene(
         releaseDriven();
       };
       defer(() => {
-        const news = ghostsOf(prelude.map((trip) => trip.key));
+        // 毀掉的船航行後已不在盤面上：用搬到終點的替身當航行的終點
+        const news = [
+          ...ghostsOf(prelude.map((trip) => trip.key)),
+          ...olds.flatMap((g) => {
+            const moved = sailing.get(g.key);
+            return moved && prelude.some((trip) => trip.key === g.key) ? [moved(g)] : [];
+          }),
+        ];
         spectacles.attack(
           creature,
           route,
