@@ -812,3 +812,34 @@ describe('海豚離開保護的泳者（潛水骰）：先演海豚游走，再�
     expect(showMillis(withDolphin, false)).toBeGreaterThan(showMillis(without, false));
   });
 });
+
+describe('烏賊先趕走鯨魚、同一步再吃人：先演鯨魚被打飛，再演吃人', () => {
+  const events: GameEvent[] = [
+    { type: 'creatureRemoved', cause: 'squid', creature: 'whale', id: 2, cell: '4,4' },
+    { type: 'explorerLost', cause: 'squid', explorerId: 5, cell: '4,4' },
+    { type: 'turnStarted', cause: 'turn', player: 1 },
+  ] as GameEvent[];
+  const seen = { ...view, squids: [{ id: 0, cell: '4,4' }] } as unknown as PlayerView;
+
+  it('吃人演出帶著被趕走的鯨魚（不是只演鯨魚被趕、也不是只演吃人）', () => {
+    const show = showFor(events, seen);
+    expect(show).toMatchObject({ kind: 'attack', creature: 'squid', eaten: ['explorer:5'] });
+    expect(show?.kind === 'attack' ? show.driven : []).toEqual([
+      { creature: 'whale', id: 2, cell: '4,4' },
+    ]);
+  });
+
+  it('只趕走鯨魚沒有吃人：仍是單純的「鯨魚被趕走」', () => {
+    expect(showFor(events.slice(0, 1), seen)).toMatchObject({ kind: 'repel', by: 'squid' });
+  });
+
+  it('總長度 = 吃人 + 打飛；沒有鯨魚時不變', () => {
+    const chained = showFor(events, seen)!;
+    const plain = showFor(
+      events.filter((e) => e.type !== 'creatureRemoved'),
+      seen,
+    )!;
+    expect(plain.kind === 'attack' ? plain.driven : 1).toBeUndefined();
+    expect(showMillis(chained, false)).toBeGreaterThan(showMillis(plain, false));
+  });
+});
