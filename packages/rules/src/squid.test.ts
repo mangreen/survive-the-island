@@ -71,6 +71,15 @@ function whaleTile(extra: Partial<Scenario> = {}): GameState {
 /** LAND2 周圍沒有被占用的海格（放烏賊的位置） */
 const nextTo = (cell: string): string[] => neighbors(cell).filter((c) => c !== LAND);
 
+/** 烏賊 0 走到 cell 的合法路徑（取合法動作裡最短的一條） */
+const pathTo = (state: GameState, cell: string): string[] => {
+  const routes = legalActions(state).flatMap((a) =>
+    a.type === 'moveCreature' && a.squid && a.path.at(-1) === cell ? [a.path] : [],
+  );
+  if (routes.length === 0) throw new Error(`烏賊走不到 ${cell}`);
+  return [...routes.sort((x, y) => x.length - y.length)[0]!];
+};
+
 /** 玩家 0 拿到紅骰鯨魚面的移動步驟 */
 function whaleDie(setup: Scenario): GameState {
   const base = scenario({
@@ -236,6 +245,47 @@ describe('S1 放置', () => {
     const used: GameState = { ...base, squids: [], squidsPlaced: SQUID_TOKENS };
     const after = act(used, sink(LAND));
     expect(step(after)).toBe('roll');
+  });
+});
+
+describe('SQ-4 烏賊先趕走鯨魚，才進行吃人的選擇（使用者 12-25）', () => {
+  const tiles = { [LAND]: tile('beach', 'dolphin') };
+  const cell = nextTo(LAND)[0]!;
+  const far = neighbors(cell).find((c) => c !== LAND && !neighbors(LAND).includes(c))!;
+
+  it('有兩個以上目標：走進鯨魚的格子後鯨魚先離場，才輪到挑被吃的人', () => {
+    const state = whaleDie({
+      explorers: [
+        [1, onTile(LAND)],
+        [2, onTile(LAND)],
+      ],
+      squids: [far],
+      whales: [cell],
+      tiles,
+    });
+    const { state: asked, events } = run(state, moveSquid(0, ...pathTo(state, cell)));
+    expect(turn(asked)).toMatchObject({ step: 'squidEat', candidates: [0, 1] });
+    expect(asked.whales).toEqual([]);
+    expect(events.map((e) => e.type)).toContain('creatureRemoved');
+  });
+
+  it('只有一個目標：鯨魚先離場，才問那位人物的主人要不要防禦', () => {
+    const state = whaleDie({
+      explorers: [[1, onTile(LAND)]],
+      squids: [far],
+      whales: [cell],
+      tiles,
+    });
+    const { state: asked, events } = run(state, moveSquid(0, ...pathTo(state, cell)));
+    expect(turn(asked)).toMatchObject({ step: 'defend', squid: true });
+    expect(asked.whales).toEqual([]);
+    expect(events.map((e) => e.type)).toContain('creatureRemoved');
+  });
+
+  it('沒有人可吃：照舊只趕走鯨魚；防禦後鯨魚不會回來', () => {
+    const state = whaleDie({ explorers: [], squids: [far], whales: [cell], tiles });
+    const { state: after } = run(state, moveSquid(0, ...pathTo(state, cell)));
+    expect(after.whales).toEqual([]);
   });
 });
 
