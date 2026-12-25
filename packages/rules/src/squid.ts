@@ -209,7 +209,8 @@ export function strike(
 ): ActionResult {
   const state = effects.state();
   const candidates = victimsAt(state, cell);
-  if (candidates.length === 0) return resolveStrike(effects, turn, squid, cell, resume, undefined, placed);
+  if (candidates.length === 0)
+    return resolveStrike(effects, turn, squid, cell, resume, undefined, placed);
   if (candidates.length === 1) {
     return askDefense(effects, turn, squid, cell, resume, candidates[0]!, placed);
   }
