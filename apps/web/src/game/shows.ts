@@ -352,7 +352,11 @@ function squidShow(events: readonly GameEvent[], view: PlayerView): Show | null 
   );
   const near = new Set<CellKey>([victim.cell, ...neighbors(victim.cell)]);
   const candidates = (view.squids ?? []).filter((piece) => near.has(piece.cell));
-  const squid = candidates.find((piece) => moves.some((m) => m.id === piece.id)) ?? candidates[0];
+  // 吃人的是哪一隻以事件為準（動烏賊和吃人可能隔了好幾步，旁邊還可能有別隻烏賊）
+  const named =
+    victim.squid === undefined ? undefined : (view.squids ?? []).find((p) => p.id === victim.squid);
+  const squid =
+    named ?? candidates.find((piece) => moves.some((m) => m.id === piece.id)) ?? candidates[0];
   if (!squid) {
     const eaten = lost.map((e) => `explorer:${e.explorerId}`);
     return {
@@ -575,7 +579,18 @@ function withPrelude(clash: Show, events: readonly GameEvent[], view: PlayerView
   );
   if (moves.length === 0) return clash;
   const trip = travelShow(moves, view);
-  return trip?.kind === 'travel' ? { ...clash, prelude: trip.trips } : clash;
+  if (trip?.kind !== 'travel') return clash;
+  // 船毀了之後 view 裡的人已經落水，不在船上：船上的人以「同一格落水」的事件為準，跟著船一起開過去
+  const trips = trip.trips.map((t) => {
+    if (t.role !== 'boat') return t;
+    const wreck = events.find((e) => e.type === 'boatDestroyed' && `boat:${e.boatId}` === t.key);
+    if (wreck?.type !== 'boatDestroyed') return t;
+    const crew = events.flatMap((e) =>
+      e.type === 'explorerFellIn' && e.cell === wreck.cell ? [`explorer:${e.explorerId}`] : [],
+    );
+    return { ...t, riders: [...new Set([...t.riders, ...crew])] };
+  });
+  return { ...clash, prelude: trips };
 }
 
 /** 各段動畫的長度（毫秒） */
