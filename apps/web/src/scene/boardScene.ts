@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CAMPS, CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
-import { textured } from '../paper/cut';
+import { plain, textured } from '../paper/cut';
 import {
   createGrainTexture,
   WATER_OPACITY,
@@ -47,6 +47,7 @@ import { demoLayout, type Load } from './demoLayout';
 import { fitCamera } from './fitCamera';
 import { summarizeFrames, type FrameSummary } from './frameStats';
 import { GROUND_SIZE, createGridOverlayTexture, createSeaTexture } from './ground';
+import { seaStyleFrom } from './seaStyles';
 import { ISLE_TOP, safeIsles } from './isles';
 import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot } from './layout';
 import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
@@ -273,9 +274,12 @@ export function createBoardScene(
   const seaDetail = surfaceDetail(surfaceTexture, strengthTexture, 9);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
 
-  const seaTexture = createSeaTexture();
+  const seaStyle = seaStyleFrom(typeof location === 'undefined' ? '' : location.search);
+  const seaTexture = createSeaTexture(seaStyle);
+  const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
-    textured(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), 'water'),
+    // 等高線海面沒有紋理：不貼海面的紙紋
+    seaStyle === 'classic' ? textured(seaPlane, 'water') : plain(seaPlane),
     createPaperMaterial({ map: seaTexture, transparent: true, opacity: WATER_OPACITY }, seaDetail),
   );
   sea.receiveShadow = true;
