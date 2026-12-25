@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CAMPS, CELLS, HEX_RADIUS, hexKey, toWorld, type Terrain } from '../board/atlantis';
-import { plain, textured } from '../paper/cut';
+import { textured } from '../paper/cut';
 import {
   createGrainTexture,
   WATER_OPACITY,
@@ -278,8 +278,8 @@ export function createBoardScene(
   const seaTexture = createSeaTexture(seaStyle);
   const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
-    // 等高線海面沒有紋理：不貼海面的紙紋
-    seaStyle === 'classic' ? textured(seaPlane, 'water') : plain(seaPlane),
+    // 海面紙紋照舊貼：只有高畫質看得到，中、低畫質本來就沒有
+    textured(seaPlane, 'water'),
     createPaperMaterial({ map: seaTexture, transparent: true, opacity: WATER_OPACITY }, seaDetail),
   );
   sea.receiveShadow = true;

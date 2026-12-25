@@ -72,12 +72,6 @@ export function textured<T extends THREE.BufferGeometry>(geometry: T, surface: S
   return geometry;
 }
 
-/** 素面紙：不帶任何地面紙紋（預設就是素面；幾何體從別處來、可能沒有 surface 屬性時用） */
-export function plain<T extends THREE.BufferGeometry>(geometry: T): T {
-  addSurfaceAttribute(geometry);
-  return geometry;
-}
-
 export const edgeOf = (face: string): string =>
   `#${new THREE.Color(face).lerp(new THREE.Color(PALETTE.ink), 0.5).getHexString()}`;
 
