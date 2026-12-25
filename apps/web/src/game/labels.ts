@@ -188,9 +188,15 @@ export function buttonLabel(
     const among = actionsSwimmers(view, action);
     return t.game.switchProtect(n, swimmerName(view, action.swimmer, name, among));
   }
-  if (action.type === 'moveCreature' && action.squid && action.path.length === 0) {
+  const stayer =
+    action.type === 'moveCreature' && action.squid && action.path.length === 0
+      ? action.creature
+      : action.type === 'diveMove' && action.piece.kind === 'squid' && action.path.length === 0
+        ? action.piece.id
+        : null;
+  if (stayer !== null) {
     const squids = view.squids ?? [];
-    const n = squids.findIndex((squid) => squid.id === action.creature) + 1;
+    const n = squids.findIndex((squid) => squid.id === stayer) + 1;
     return t.game.squidStay(squids.length > 1 ? n : null);
   }
   if (action.type === 'endMove' && view.phase.kind === 'turn' && view.phase.step === 'mini')

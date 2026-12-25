@@ -148,6 +148,8 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     }
     case 'diveMove': {
       const { piece } = action;
+      // 烏賊原地攻擊：不把所在格當目的地，改成獨立的按鈕（見 labels.buttonLabel）
+      if (piece.kind === 'squid' && action.path.length === 0) return null;
       const subject =
         piece.kind === 'boat'
           ? boatSubject(piece.id)
@@ -176,6 +178,25 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
         action.cell,
         action.tile,
       );
+    default:
+      return null;
+  }
+}
+
+/**
+ * 專屬某個棋子的按鈕（海豚改保護、烏賊原地攻擊）屬於哪個棋子；其他按鈕回傳 null。
+ * 這種按鈕只在選到那個棋子時出現，免得選烏賊卻看到海豚的選項。
+ */
+export function buttonOwner(action: Action): string | null {
+  switch (action.type) {
+    case 'diveSwitch':
+      return `dolphin:${action.dolphin}`;
+    case 'moveCreature':
+      return action.squid && action.path.length === 0 ? `squid:${action.creature}` : null;
+    case 'diveMove':
+      return action.piece.kind === 'squid' && action.path.length === 0
+        ? `squid:${action.piece.id}`
+        : null;
     default:
       return null;
   }
@@ -261,7 +282,12 @@ export function boardChoices(
   const pending = mine
     .filter((c) => c.target === selection.target)
     .map(({ action, steps }): Move => ({ action, steps }));
-  return { tools, subjects, selected, targets, costs, pending, buttons };
+  // 專屬某個棋子的按鈕：那個棋子可以選、而現在沒選它時先收起來（沒得選時照常顯示，避免唯一的動作消失）
+  const shown = buttons.filter((action) => {
+    const owner = buttonOwner(action);
+    return owner === null || selected?.key === owner || !subjects.some((s) => s.key === owner);
+  });
+  return { tools, subjects, selected, targets, costs, pending, buttons: shown };
 }
 
 /**
