@@ -46,7 +46,6 @@ import {
   playSquidDive,
   squidDiveActions,
   squidDieActions,
-  squidForcedActions,
   squidForcedProblem,
   squidEat,
   squidEatActions,
@@ -264,12 +263,7 @@ export function legalActions(state: GameState): Action[] {
     case 'roll':
       return [{ type: 'rollDie', player: phase.player }];
     case 'creature':
-      return (
-        squidForcedActions(state, phase) ?? [
-          ...creatureActions(state, phase),
-          ...squidDieActions(state, phase),
-        ]
-      );
+      return [...creatureActions(state, phase), ...squidDieActions(state, phase)];
     case 'squidPlace':
       return placeSquidActions(state, phase);
     case 'squidEat':
