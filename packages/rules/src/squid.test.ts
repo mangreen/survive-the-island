@@ -356,13 +356,18 @@ describe('S6 移動', () => {
     });
   });
 
-  it('SQ-10：場上沒有鯨魚可選時，不能用「不移動」躲掉，只能讓烏賊攻擊', () => {
+  it('SQ-10：場上沒有鯨魚時一樣可以跳過（什麼都不發生）；選了烏賊才一定要攻擊（使用者 12-26）', () => {
     const state = engaged([]);
     const options = legalActions(state);
-    expect(options.some((a) => a.type === 'skipCreature')).toBe(false);
-    expect(options.every((a) => a.type === 'moveCreature' && a.squid === true)).toBe(true);
+    expect(options.some((a) => a.type === 'skipCreature')).toBe(true);
+    const squidMoves = options.filter((a) => a.type === 'moveCreature');
+    expect(squidMoves.length).toBeGreaterThan(0);
+    expect(squidMoves.every((a) => a.type === 'moveCreature' && a.squid === true)).toBe(true);
     expect(options).toContainEqual(moveSquid(0));
-    rejects(state, { type: 'skipCreature', player: 0 }, 'squid-must-attack');
+    // 跳過：烏賊留在原地、沒有人被吃
+    const skipped = act(state, { type: 'skipCreature', player: 0 });
+    expect(skipped.squids?.map((q) => q.cell)).toEqual(state.squids?.map((q) => q.cell));
+    expect(skipped.phase.kind === 'turn' && skipped.phase.step).not.toBe('creature');
   });
 
   const diving = (face: 'whale' | 'starfish', base: GameState): GameState => ({
@@ -399,10 +404,11 @@ describe('S6 移動', () => {
     }
   });
 
-  it('SQ-10：潛水骰鯨魚面沒有鯨魚可選時，不能用「不移動」躲掉', () => {
+  it('SQ-10：潛水骰鯨魚面沒有鯨魚時也可以跳過；選了烏賊才一定要攻擊', () => {
     const dive = diving('whale', engaged([]));
-    expect(legalActions(dive).some((a) => a.type === 'skipDive')).toBe(false);
-    rejects(dive, { type: 'skipDive', player: 0 }, 'squid-must-attack');
+    expect(legalActions(dive).some((a) => a.type === 'skipDive')).toBe(true);
+    const skipped = act(dive, { type: 'skipDive', player: 0 });
+    expect(skipped.phase.kind === 'turn' && skipped.phase.step).not.toBe('dive');
   });
 
   it('SQ-10：潛水骰海星是「任選」，其他棋子照常能選；選到烏賊一定要攻擊（使用者 12-25）', () => {

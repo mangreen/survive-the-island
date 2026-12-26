@@ -152,9 +152,8 @@ function routesFor(state: GameState, piece: DivePiece, reach: Reach) {
 const candidatesAt = (state: GameState, cell: CellKey): number[] => exposedSwimmersAt(state, cell);
 
 /**
- * SQ-10（使用者 12-26 修正）：只有「選到烏賊」才強制。有烏賊停在有人可吃或有鯨魚可趕的格子時，
- * 選烏賊只能走那幾隻的攻擊走法；選別的棋子（含不移動＝選了非烏賊的棋子、移動 0 步）不受影響。
- * 只有這個骰面除了烏賊沒有別的棋子可選（例如場上沒有鯨魚）時，不能用「不移動」躲掉
+ * SQ-10（使用者 12-26 修正、同日再改）：只有「選到烏賊」才強制。有烏賊停在有人可吃或有鯨魚可趕的格子時，
+ * 選烏賊只能走那幾隻的攻擊走法；可以整個跳過（`skipDive`，什麼都不發生），選別的棋子也不受影響
  */
 export function diveForcedProblem(
   state: GameState,
@@ -166,9 +165,6 @@ export function diveForcedProblem(
   if (!pieces.some((p) => p.kind === 'squid')) return null;
   const attack = mustAttackMoves(state, reachOf(phase.reach));
   if (!attack) return null;
-  if (action.type === 'skipDive') {
-    return pieces.some((p) => p.kind !== 'squid') ? null : 'squid-must-attack';
-  }
   if (action.type !== 'diveMove' || action.piece.kind !== 'squid') return null;
   const id = action.piece.id;
   const ok = attack.some(
