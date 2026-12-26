@@ -327,33 +327,38 @@ describe('S6 移動', () => {
   const engaged = (whales: string[]) =>
     whaleDie({ explorers: [[1, onTile(LAND)]], squids: [nextTo(LAND)[0]!], whales, tiles });
 
-  it('SQ-10：紅骰鯨魚面可選鯨魚或烏賊；選烏賊一定要攻擊，選鯨魚（含不移動）照常（使用者 12-26）', () => {
+  it('SQ-10：紅骰鯨魚面可選鯨魚或烏賊；已接戰的烏賊也能自由移動，只有停在有東西可吃的格子才攻擊（使用者 12-26）', () => {
     const cell = nextTo(LAND)[0]!;
     const state = engaged([FAR]);
     const options = legalActions(state);
     // 鯨魚：可以不移動（0 步），也能走
     expect(options.some((a) => a.type === 'skipCreature')).toBe(true);
     expect(options.some((a) => a.type === 'moveCreature' && !a.squid)).toBe(true);
-    // 烏賊：只剩攻擊走法，原地攻擊一定在
-    const squids = options.filter((a) => a.type === 'moveCreature' && a.squid);
-    expect(squids.length).toBeGreaterThan(0);
+    // 烏賊：原地攻擊一定在，也能走到沒東西可吃的格子
     expect(options).toContainEqual(moveSquid(0));
-    rejects(
-      state,
-      {
-        type: 'moveCreature',
-        player: 0,
-        creature: 0,
-        path: [FAR === cell ? A : '9,1'],
-        squid: true,
-      },
-      'squid-must-attack',
+    const quiet = options.filter(
+      (a) =>
+        a.type === 'moveCreature' &&
+        a.squid &&
+        a.path.length > 0 &&
+        !neighbors(a.path.at(-1)!).includes(LAND) &&
+        a.path.at(-1) !== FAR,
     );
+    expect(quiet.length).toBeGreaterThan(0);
+    // 原地攻擊
     expect(turn(act(state, moveSquid(0)))).toMatchObject({ step: 'defend', squid: true });
+    // 閃開到沒東西的格子：什麼都不發生，換下一位玩家
+    const away = quiet[0]!;
+    if (away.type !== 'moveCreature') throw new Error('unreachable');
+    const moved = act(state, away);
+    expect(moved.squids?.[0]?.cell).toBe(away.path.at(-1));
+    expect(turn(moved)).toMatchObject({ player: 1 });
+    expect(moved.explorers[0]!.at).toEqual(onTile(LAND));
     // 選鯨魚不移動：烏賊沒有攻擊，輪到下一步
     expect(turn(act(state, { type: 'skipCreature', player: 0 }))).not.toMatchObject({
       step: 'defend',
     });
+    expect(cell).toBeDefined();
   });
 
   it('SQ-10：場上沒有鯨魚時一樣可以跳過（什麼都不發生）；選了烏賊才一定要攻擊（使用者 12-26）', () => {
@@ -384,7 +389,7 @@ describe('S6 移動', () => {
     },
   });
 
-  it('SQ-10：潛水骰鯨魚面一樣：選烏賊一定要攻擊，選鯨魚（含不移動）照常', () => {
+  it('SQ-10：潛水骰鯨魚面一樣：已接戰的烏賊可原地攻擊，也能走到別格；選鯨魚（含不移動）照常', () => {
     const dive = diving('whale', engaged([nextTo(LAND)[1]!]));
     const options = legalActions(dive);
     const kinds = new Set(options.flatMap((a) => (a.type === 'diveMove' ? [a.piece.kind] : [])));
@@ -396,12 +401,15 @@ describe('S6 移動', () => {
     )!;
     expect(stay).toBeDefined();
     expect(turn(act(dive, stay))).toMatchObject({ step: 'defend', squid: true });
-    for (const a of options) {
-      if (a.type === 'diveMove' && a.piece.kind === 'squid') {
-        const end = a.path.at(-1) ?? nextTo(LAND)[0]!;
-        expect(neighbors(end).includes(LAND) || end === nextTo(LAND)[0]).toBe(true);
-      }
-    }
+    const quiet = options.find(
+      (a) =>
+        a.type === 'diveMove' &&
+        a.piece.kind === 'squid' &&
+        a.path.length > 0 &&
+        !neighbors(a.path.at(-1)!).includes(LAND),
+    );
+    expect(quiet).toBeDefined();
+    expect(turn(act(dive, quiet!))).toMatchObject({ player: 1 });
   });
 
   it('SQ-10：潛水骰鯨魚面沒有鯨魚時也可以跳過；選了烏賊才一定要攻擊', () => {
@@ -411,23 +419,20 @@ describe('S6 移動', () => {
     expect(skipped.phase.kind === 'turn' && skipped.phase.step).not.toBe('dive');
   });
 
-  it('SQ-10：潛水骰海星是「任選」，其他棋子照常能選；選到烏賊一定要攻擊（使用者 12-25）', () => {
-    const cell = nextTo(LAND)[0]!;
+  it('SQ-10：潛水骰海星是「任選」，烏賊和其他棋子一樣照常能選能走（使用者 12-25、12-26）', () => {
     const dive = diving('starfish', engaged([nextTo(LAND)[1]!]));
     const options = legalActions(dive);
     const kinds = new Set(options.flatMap((a) => (a.type === 'diveMove' ? [a.piece.kind] : [])));
     expect(kinds.size).toBeGreaterThan(1);
     expect(kinds.has('squid')).toBe(true);
     expect(options.some((a) => a.type === 'skipDive')).toBe(true);
-    for (const a of options) {
-      if (a.type === 'diveMove' && a.piece.kind === 'squid') {
-        const end = a.path.at(-1) ?? cell;
-        expect(neighbors(end).some((c) => c === LAND) || end === cell).toBe(true);
-      }
-    }
+    const ends = options.flatMap((a) =>
+      a.type === 'diveMove' && a.piece.kind === 'squid' ? [a.path.at(-1) ?? 'stay'] : [],
+    );
+    expect(ends.some((end) => end !== 'stay' && !neighbors(end).includes(LAND))).toBe(true);
   });
 
-  it('SQ-10 逐隻套用：有一隻烏賊停在可吃的格子時，其他烏賊仍然每一隻都能選', () => {
+  it('SQ-10：每一隻烏賊都能選、都能走；接戰中的那隻也不限於吃人的格子（使用者 12-26）', () => {
     const near = nextTo(LAND)[0]!;
     const away = '0,0';
     const state = whaleDie({
@@ -438,14 +443,14 @@ describe('S6 移動', () => {
     });
     const squidMovesOf = (id: number) =>
       legalActions(state).filter((a) => a.type === 'moveCreature' && a.squid && a.creature === id);
-    // 停在可吃格子上的 0 號：每一種走法都要吃到東西
-    const forced = squidMovesOf(0);
-    expect(forced.length).toBeGreaterThan(0);
-    for (const a of forced) {
-      if (a.type !== 'moveCreature') continue;
-      expect(a.path.length === 0 || neighbors(a.path.at(-1)!).includes(LAND)).toBe(true);
-    }
-    // 另一隻 1 號不受影響：能選，而且不只一種走法
+    const feeds = (a: Action) =>
+      a.type === 'moveCreature' &&
+      (a.path.length === 0 || neighbors(a.path.at(-1)!).includes(LAND));
+    // 停在可吃格子上的 0 號：吃人的走法和不吃的走法都有
+    const first = squidMovesOf(0);
+    expect(first.some(feeds)).toBe(true);
+    expect(first.some((a) => !feeds(a))).toBe(true);
+    // 另一隻 1 號也一樣能選，而且不只一種走法
     expect(squidMovesOf(1).length).toBeGreaterThan(1);
   });
 

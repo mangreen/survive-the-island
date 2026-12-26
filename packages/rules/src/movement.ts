@@ -41,7 +41,7 @@ export const eatsSwimmer = (state: GameState, cell: CellKey): boolean =>
   (isAt(state.serpents, cell) || isAt(state.sharks, cell)) &&
   idleDolphinsAt(state, cell).length === 0;
 
-/** MOVE-13（使用者 12-26 改禁止）：載人的船不能自己開進有海蛇或鯨魚的海格 */
+/** MOVE-13、MOVE-17、MOVE-18（使用者 12-26 改禁止）：載人的船不能開進、也不能有人登上有海蛇或鯨魚的海格的船 */
 export const wrecksCrewedBoat = (state: GameState, cell: CellKey): boolean =>
   isAt(state.serpents, cell) || isAt(state.whales, cell);
 
@@ -102,6 +102,10 @@ function explorerProblem(
   if (problem) return problem;
   // MOVE-10：自己走進會吃泳者的格子等於自殺，不給走（帶著自己的海豚去就沒事）
   if (to.kind === 'sea' && !dolphin && eatsSwimmer(state, to.cell)) return 'space-blocked';
+  // MOVE-17、MOVE-18（使用者 12-26 改禁止）：上船等於載人，海蛇或鯨魚同格的空船不能上
+  if (to.kind === 'boat' && wrecksCrewedBoat(state, boatOf(state, to.boat)!.cell)) {
+    return 'space-blocked';
+  }
   return null;
 }
 
