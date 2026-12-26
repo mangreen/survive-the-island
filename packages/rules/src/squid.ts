@@ -356,18 +356,21 @@ export const engagedSquids = (state: GameState): number[] =>
     .filter((piece) => hasPrey(state, piece.cell))
     .map((piece) => piece.id);
 
-/** SQ-10：有烏賊非攻擊不可時，能走的路只剩「那隻烏賊原地攻擊，或走到別處有東西可吃的格子」 */
+/**
+ * SQ-10 逐隻套用（使用者 12-26）：每一隻烏賊都能被選；已經停在有東西可吃的那幾隻，被選到時只能
+ * 「原地攻擊，或走到別處有東西可吃的格子」，其他烏賊照常走。沒有烏賊停在可吃的格子時回傳 null
+ */
 export function mustAttackMoves(state: GameState, reach: Reach = SQUID_STEPS) {
   const engaged = new Set(engagedSquids(state));
   if (engaged.size === 0) return null;
   return squidMoves(state, reach).filter(
-    (move) => engaged.has(move.creature) && hasPrey(state, move.path.at(-1) ?? move.start),
+    (move) => !engaged.has(move.creature) || hasPrey(state, move.path.at(-1) ?? move.start),
   );
 }
 
 /**
  * SQ-10（使用者 12-26 修正、同日再改）：只有「選到烏賊」才強制——有烏賊停在有人可吃或有鯨魚可趕的格子時，
- * 選烏賊就只能走那幾隻的攻擊走法。可以整個跳過（不選烏賊，什麼都不發生），選鯨魚（含移動 0 步）也不受影響
+ * 選到的那隻若已停在可吃的格子就只能攻擊（其他烏賊照常走）。可以整個跳過（不選烏賊，什麼都不發生），選鯨魚（含移動 0 步）也不受影響
  */
 export function squidForcedProblem(
   state: GameState,

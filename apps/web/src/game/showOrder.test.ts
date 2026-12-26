@@ -76,28 +76,6 @@ describe('每一步的演出不漏掉任何一段', () => {
     expect(seen).toBeGreaterThan(500);
   });
 
-  it('人物自己游進生物那格被吃：演出先讓他游過去（arrivals），不是吃到隔壁格的人', () => {
-    let seen = 0;
-    for (const { events, view } of all) {
-      for (const lost of events.filter(eaten)) {
-        if (lost.type !== 'explorerLost') continue;
-        const walked = events.some(
-          (e) => e.type === 'explorerMoved' && e.explorerId === lost.explorerId,
-        );
-        if (!walked) continue;
-        seen++;
-        const show = showFor(events, view);
-        expect(show?.kind).toBe('attack');
-        if (show?.kind !== 'attack') continue;
-        expect(show.arrivals.map((x) => x.key)).toContain(`explorer:${lost.explorerId}`);
-        const arrival = show.arrivals.find((x) => x.key === `explorer:${lost.explorerId}`)!;
-        expect(arrival.path.at(-1)).toBe(show.cell);
-        expect(arrival.path.length).toBeGreaterThan(1);
-      }
-    }
-    expect(seen).toBeGreaterThan(5);
-  });
-
   it('生物移動後吃人：攻擊的路徑從它原本的格子出發', () => {
     let seen = 0;
     for (const { events, view } of all) {

@@ -1,6 +1,6 @@
 /** 回合中的移動：人物、船，以及移動途中遇到的生物。 */
 import { isCell, isleOf, neighbors, type CellKey } from './board';
-import { guardianOf } from './dolphins';
+import { guardianOf, idleDolphinsAt } from './dolphins';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
 import type {
   Action,
@@ -32,6 +32,18 @@ export function controls(state: GameState, player: PlayerId, boat: number): bool
   for (const { owner } of crewOf(state, boat)) counts.set(owner, (counts.get(owner) ?? 0) + 1);
   return counts.size === 0 || counts.get(player) === Math.max(...counts.values());
 }
+
+/**
+ * MOVE-10（使用者 12-26 改禁止）：泳者不能自己走進有海蛇或鯊魚的海格。
+ * 例外：那格有閒著的海豚（會保護他），或他帶著自己的海豚一起游過去
+ */
+export const eatsSwimmer = (state: GameState, cell: CellKey): boolean =>
+  (isAt(state.serpents, cell) || isAt(state.sharks, cell)) &&
+  idleDolphinsAt(state, cell).length === 0;
+
+/** MOVE-13（使用者 12-26 改禁止）：載人的船不能自己開進有海蛇或鯨魚的海格 */
+export const wrecksCrewedBoat = (state: GameState, cell: CellKey): boolean =>
+  isAt(state.serpents, cell) || isAt(state.whales, cell);
 
 export function seaProblem(state: GameState, cell: CellKey): RejectReason | null {
   if (!isCell(cell)) return 'unknown-cell';
@@ -86,7 +98,11 @@ function explorerProblem(
   if (dolphin && (mover.at.kind !== 'sea' || to.kind !== 'sea' || !guardianOf(state, explorer))) {
     return 'no-dolphin';
   }
-  return destinationProblem(state, mover.at, here, to);
+  const problem = destinationProblem(state, mover.at, here, to);
+  if (problem) return problem;
+  // MOVE-10：自己走進會吃泳者的格子等於自殺，不給走（帶著自己的海豚去就沒事）
+  if (to.kind === 'sea' && !dolphin && eatsSwimmer(state, to.cell)) return 'space-blocked';
+  return null;
 }
 
 function boatProblem(state: GameState, { player, boat, cell }: MoveBoat): RejectReason | null {
@@ -97,7 +113,10 @@ function boatProblem(state: GameState, { player, boat, cell }: MoveBoat): Reject
   if (problem) return problem;
   if (!adjacent(mover.cell, cell)) return 'not-adjacent';
   // 載人的船不能開進有巨型烏賊的格子（擴充規則書）；空船可以
-  if (isAt(state.squids ?? [], cell) && crewOf(state, boat).length > 0) return 'space-blocked';
+  const crewed = crewOf(state, boat).length > 0;
+  if (isAt(state.squids ?? [], cell) && crewed) return 'space-blocked';
+  // 載人的船也不能開進海蛇或鯨魚的格子（使用者 12-26）
+  if (crewed && wrecksCrewedBoat(state, cell)) return 'space-blocked';
   return isAt(state.boats, cell) ? 'space-blocked' : null;
 }
 

@@ -25,42 +25,48 @@ export function DevRoll({ roll, dive, squid, onRoll }: Props) {
   if (!dive) {
     return (
       <div className="dev-roll" role="group" aria-label={text.devRoll}>
-        <span>{text.devRoll}</span>
-        {CREATURES.map((die) => (
-          <button key={die} type="button" onClick={() => onRoll({ ...roll, force: { die } })}>
-            {die === 'whale' ? whaleFaceName(squid) : text.creatures[die]}
-          </button>
-        ))}
+        <div className="dev-roll__row">
+          <span className="dev-roll__label">{text.devFirst}</span>
+          {CREATURES.map((die) => (
+            <button key={die} type="button" onClick={() => onRoll({ ...roll, force: { die } })}>
+              {die === 'whale' ? whaleFaceName(squid) : text.creatures[die]}
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
   return (
     <div className="dev-roll" role="group" aria-label={text.devRoll}>
-      <span>{text.devFirst}</span>
-      {FACES.map((f) => (
-        <button
-          key={f}
-          type="button"
-          aria-pressed={face === f}
-          onClick={() => setFace(face === f ? null : f)}
-        >
-          {name(f)}
-        </button>
-      ))}
-      <span>{text.devSecond}</span>
-      {REACHES.map((r) => (
-        <button
-          key={String(r)}
-          type="button"
-          aria-pressed={reach === r}
-          onClick={() => setReach(reach === r ? null : r)}
-        >
-          {text.show.diveReachShort[r]}
-        </button>
-      ))}
+      <div className="dev-roll__row">
+        <span className="dev-roll__label">{text.devFirst}</span>
+        {FACES.map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={face === f}
+            onClick={() => setFace(face === f ? null : f)}
+          >
+            {name(f)}
+          </button>
+        ))}
+      </div>
+      <div className="dev-roll__row">
+        <span className="dev-roll__label">{text.devSecond}</span>
+        {REACHES.map((r) => (
+          <button
+            key={String(r)}
+            type="button"
+            aria-pressed={reach === r}
+            onClick={() => setReach(reach === r ? null : r)}
+          >
+            {text.show.diveReachShort[r]}
+          </button>
+        ))}
+      </div>
       <button
         type="button"
-        className="primary"
+        className="primary dev-roll__go"
         disabled={face === null && reach === null}
         onClick={() =>
           onRoll({

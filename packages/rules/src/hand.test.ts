@@ -90,11 +90,6 @@ describe('打手牌步驟', () => {
     expect(turn(act(state, dive('sharkDive', 0, B))).step).toBe('sink');
   });
 
-  it('TURN-5：打牌讓自己最後一個人離場，就跳過移動', () => {
-    const state = holding(['dolphin'], { ...setup, sharks: [B] });
-    expect(turn(act(state, dolphin(0, B))).step).toBe('sink');
-  });
-
   it('手上沒有那片板塊不能打', () => {
     rejects(holding(['sharkDefense'], setup), dolphin(0, B), 'tile-not-in-hand');
   });
@@ -153,11 +148,17 @@ describe('海豚', () => {
     rejects(state, dolphin(9, B), 'unknown-explorer');
   });
 
-  it.each(['serpents', 'sharks'] as const)('HAND-1：途中遇到 %s 就停，不能繼續走', (key) => {
-    const state = holding(['dolphin'], { ...setup, [key]: [B] });
-    rejects(state, dolphin(0, B, C), 'bad-path');
-    expect(where(act(state, dolphin(0, B)), 0)).toEqual({ kind: 'lost' });
-  });
+  it.each(['serpents', 'sharks'] as const)(
+    'HAND-1（改禁止）：%s 的格子不能走進、也不能經過',
+    (key) => {
+      const state = holding(['dolphin'], { ...setup, [key]: [B] });
+      rejects(state, dolphin(0, B, C), 'space-blocked');
+      rejects(state, dolphin(0, B), 'space-blocked');
+      expect(legalActions(state).some((a) => a.type === 'playDolphin' && a.path.includes(B))).toBe(
+        false,
+      );
+    },
+  );
 
   it('HAND-1：游過船和鯨魚不受影響', () => {
     const state = holding(['dolphin'], { ...setup, boats: [B], whales: [C] });
@@ -195,15 +196,17 @@ describe('船移動', () => {
     rejects(state, boatMove(0, B, C), 'space-blocked');
   });
 
-  it.each(['serpents', 'whales'] as const)('HAND-2：途中遇到 %s，船被撞毀並停下', (key) => {
-    const state = holding(['boatMove'], { ...crew, [key]: [B] });
-    rejects(state, boatMove(0, B, C), 'bad-path');
-    const after = act(state, boatMove(0, B));
-    expect(after.boats).toEqual([]);
-    expect(where(after, 0)).toEqual(key === 'whales' ? inSea(B) : { kind: 'lost' });
-    // 打牌落水的人沒有用掉那一次移動
-    if (key === 'whales') expect(turn(after).spent).toEqual([]);
-  });
+  it.each(['serpents', 'whales'] as const)(
+    'HAND-2（改禁止）：%s 的格子不能開進、也不能經過',
+    (key) => {
+      const state = holding(['boatMove'], { ...crew, [key]: [B] });
+      rejects(state, boatMove(0, B, C), 'space-blocked');
+      rejects(state, boatMove(0, B), 'space-blocked');
+      expect(legalActions(state).some((a) => a.type === 'playBoatMove' && a.path.includes(B))).toBe(
+        false,
+      );
+    },
+  );
 
   it('HAND-2：鯊魚不影響船', () => {
     const state = holding(['boatMove'], { ...crew, sharks: [B] });

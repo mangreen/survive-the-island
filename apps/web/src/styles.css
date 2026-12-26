@@ -1812,25 +1812,37 @@ button:disabled {
   padding: 0 1rem;
 }
 
-/* 開發者模式的擲骰面板：整排放在擲骰按鈕上面，一排放不下就換行 */
+/* 開發者模式的擲骰面板：一排一個骰子（標籤在左、選項換行），指定按鈕自己一整排（寬度同「擲骰」） */
 .dev-roll {
   display: flex;
   flex: 1 1 100%;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dev-roll__row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
-.dev-roll > span {
+.dev-roll__label {
+  flex: 0 0 4.5em;
   font-size: 0.8rem;
   opacity: 0.75;
 }
 
-.dev-roll > button {
+.dev-roll__row > button {
   min-width: 44px;
   min-height: 44px;
 }
 
-.dev-roll > button[aria-pressed='true'] {
+.dev-roll__row > button[aria-pressed='true'] {
   outline: 3px solid currentcolor;
+}
+
+.dev-roll__go {
+  width: 100%;
+  min-height: 44px;
 }

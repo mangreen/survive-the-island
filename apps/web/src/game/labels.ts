@@ -145,9 +145,29 @@ function confirmVerb(action: Action): string {
     case 'moveCreature':
     case 'playDive':
       return text.creature;
+    case 'placeExplorer':
+      return text.placeExplorer;
+    case 'placeBoat':
+      return text.placeBoat;
+    case 'placeSquid':
+      return text.placeSquid;
     default:
       return text.place;
   }
+}
+
+/** 點了一格後跳出的選單標題：放置時直接說放什麼，其他時候問「要做什麼」 */
+export function cellMenuTitle(actions: readonly Action[]): string {
+  const text = t.game;
+  const first = actions[0];
+  if (
+    first &&
+    (first.type === 'placeExplorer' || first.type === 'placeBoat' || first.type === 'placeSquid') &&
+    actions.every((a) => a.type === first.type)
+  ) {
+    return text.menuTitlePlace[first.type];
+  }
+  return text.menuTitle;
 }
 
 /** 這張手牌現在能不能打；不能的話說明原因 */

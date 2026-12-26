@@ -42,7 +42,14 @@ import { StepBadges } from './StepBadges';
 import { SubjectNumbers } from './SubjectNumbers';
 import { TargetNumbers } from './TargetNumbers';
 import { subjectTint } from './tint';
-import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from './labels';
+import {
+  buttonLabel,
+  cellMenuTitle,
+  confirmLabel,
+  promptText,
+  samePlace,
+  subjectNumber,
+} from './labels';
 import type { Session } from './session';
 import {
   dolphinTimes,
@@ -628,7 +635,11 @@ export function GameScreen({
           </CellMenu>
         )}
         {open && scene && !chooser && target && (
-          <CellMenu scene={scene} place={target} title={text.menuTitle}>
+          <CellMenu
+            scene={scene}
+            place={target}
+            title={cellMenuTitle(board.pending.map((m) => m.action))}
+          >
             {board.pending.map(({ action, steps }, i) => (
               <button key={i} type="button" className="primary" onClick={() => submit(...steps)}>
                 {confirmLabel(action, board.costs.size > 0 ? steps.length : null, {

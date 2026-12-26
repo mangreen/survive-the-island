@@ -5,7 +5,7 @@ import { CHOICES, type QualityChoice } from '../scene/qualitySettings';
 import { marks, useMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 import { perf, usePerfOn } from '../scene/perfReadout';
-import { dev, useDevMode } from '../scene/devMode';
+import { dev, devAllowed, useDevMode } from '../scene/devMode';
 
 export function SettingsPanel({ online = false }: { readonly online?: boolean }) {
   const text = t.game;
@@ -133,7 +133,7 @@ export function SettingsPanel({ online = false }: { readonly online?: boolean })
         </label>
         <p>{text.perfHelp}</p>
       </section>
-      {!online && (
+      {!online && devAllowed() && (
         <section>
           <h2>{text.devGroup}</h2>
           <label className="setting-row">

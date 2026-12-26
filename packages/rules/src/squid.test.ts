@@ -427,6 +427,28 @@ describe('S6 移動', () => {
     }
   });
 
+  it('SQ-10 逐隻套用：有一隻烏賊停在可吃的格子時，其他烏賊仍然每一隻都能選', () => {
+    const near = nextTo(LAND)[0]!;
+    const away = '0,0';
+    const state = whaleDie({
+      explorers: [[1, onTile(LAND)]],
+      squids: [near, away],
+      whales: [FAR],
+      tiles,
+    });
+    const squidMovesOf = (id: number) =>
+      legalActions(state).filter((a) => a.type === 'moveCreature' && a.squid && a.creature === id);
+    // 停在可吃格子上的 0 號：每一種走法都要吃到東西
+    const forced = squidMovesOf(0);
+    expect(forced.length).toBeGreaterThan(0);
+    for (const a of forced) {
+      if (a.type !== 'moveCreature') continue;
+      expect(a.path.length === 0 || neighbors(a.path.at(-1)!).includes(LAND)).toBe(true);
+    }
+    // 另一隻 1 號不受影響：能選，而且不只一種走法
+    expect(squidMovesOf(1).length).toBeGreaterThan(1);
+  });
+
   it('SQ-10：烏賊沒有東西可吃時，仍可跳過', () => {
     const state = whaleDie({ explorers: [], squids: [A], tiles });
     expect(legalActions(state).some((a) => a.type === 'skipCreature')).toBe(true);
