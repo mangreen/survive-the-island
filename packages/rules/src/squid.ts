@@ -350,45 +350,11 @@ export function squidMoves(state: GameState, reach: Reach = SQUID_STEPS) {
   });
 }
 
-/** SQ-10：停在這格就有人可吃（或鯨魚可趕）的烏賊，輪到烏賊動時必須攻擊 */
+/** SQ-10：停在這格就有人可吃（或鯨魚可趕）的烏賊；自然模式的電腦輪到烏賊動時一定攻擊（玩家不受限，12-26） */
 export const engagedSquids = (state: GameState): number[] =>
   squidsOf(state)
     .filter((piece) => hasPrey(state, piece.cell))
     .map((piece) => piece.id);
-
-/**
- * SQ-10 逐隻套用（使用者 12-26）：每一隻烏賊都能被選；已經停在有東西可吃的那幾隻，被選到時只能
- * 「原地攻擊，或走到別處有東西可吃的格子」，其他烏賊照常走。沒有烏賊停在可吃的格子時回傳 null
- */
-export function mustAttackMoves(state: GameState, reach: Reach = SQUID_STEPS) {
-  const engaged = new Set(engagedSquids(state));
-  if (engaged.size === 0) return null;
-  return squidMoves(state, reach).filter(
-    (move) => !engaged.has(move.creature) || hasPrey(state, move.path.at(-1) ?? move.start),
-  );
-}
-
-/**
- * SQ-10（使用者 12-26 修正、同日再改）：只有「選到烏賊」才強制——有烏賊停在有人可吃或有鯨魚可趕的格子時，
- * 選到的那隻若已停在可吃的格子就只能攻擊（其他烏賊照常走）。可以整個跳過（不選烏賊，什麼都不發生），選鯨魚（含移動 0 步）也不受影響
- */
-export function squidForcedProblem(
-  state: GameState,
-  phase: CreaturePhase,
-  action: Action,
-): RejectReason | null {
-  if (phase.die !== 'whale' || state.settings.creatures !== 'player') return null;
-  const forced = mustAttackMoves(state);
-  if (!forced) return null;
-  if (action.type !== 'moveCreature' || !action.squid) return null;
-  const ok = forced.some(
-    (move) =>
-      move.creature === action.creature &&
-      move.path.length === action.path.length &&
-      move.path.every((cell, i) => cell === action.path[i]),
-  );
-  return ok ? null : 'squid-must-attack';
-}
 
 export function squidMoveProblem(
   state: GameState,
@@ -467,7 +433,7 @@ export function moveSquid(
 /** 紅骰的鯨魚面還有烏賊可以動時，player 模式多出來的走法 */
 export function squidDieActions(state: GameState, phase: CreaturePhase): Action[] {
   if (phase.die !== 'whale' || state.settings.creatures === 'nature') return [];
-  return (mustAttackMoves(state) ?? squidMoves(state)).map(({ creature, path }): Action => ({
+  return squidMoves(state).map(({ creature, path }): Action => ({
     type: 'moveCreature',
     player: phase.player,
     creature,
