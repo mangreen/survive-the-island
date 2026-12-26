@@ -80,6 +80,20 @@ describe('生物骰與回合交接', () => {
     expect(legalActions(after)).toEqual([roll]);
   });
 
+  it('開發者模式：指定骰面時照指定的擲，場上沒有那種生物照樣略過', () => {
+    const base = scenario({ explorers: [], serpents: [A], sharks: [B], whales: [] });
+    const ready: GameState = {
+      ...base,
+      phase: { kind: 'turn', player: 0, step: 'roll', movesLeft: 0, spent: [] },
+    };
+    const shark = run(ready, { ...roll, force: { die: 'shark' } });
+    expect(shark.events[0]).toMatchObject({ type: 'dieRolled', die: 'shark' });
+    expect(turn(shark.state)).toMatchObject({ step: 'creature', die: 'shark' });
+    const whale = run(ready, { ...roll, force: { die: 'whale' } });
+    expect(whale.events[0]).toMatchObject({ type: 'dieRolled', die: 'whale' });
+    expect(turn(whale.state).step).not.toBe('creature');
+  });
+
   it('PART-2：三種生物機率相同', () => {
     const base = scenario({ explorers: [], serpents: [A], sharks: [B], whales: [C] });
     const counts = { serpent: 0, shark: 0, whale: 0 };

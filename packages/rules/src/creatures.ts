@@ -12,6 +12,7 @@ import type {
   Action,
   ActionResult,
   Creature,
+  ForcedRoll,
   GameState,
   Phase,
   PlayerId,
@@ -73,10 +74,11 @@ export function endTurn(effects: Effects, current: PlayerId): ActionResult {
 /** 一個動作能走幾格：數字，或潛水（D） */
 export type Reach = number | 'dive';
 
-export function rollDie(state: GameState, phase: TurnPhase): ActionResult {
+export function rollDie(state: GameState, phase: TurnPhase, force?: ForcedRoll): ActionResult {
   const { player, movesLeft, spent } = phase;
   const random = createRandom.resume(state.rng);
-  const die = FACES[random.int(FACES.length)]!;
+  const rolled = FACES[random.int(FACES.length)]!;
+  const die = force?.die ?? rolled;
   const effects = createEffects(state, spent);
   effects.patch({ rng: random.state() });
   effects.events.push({ type: 'dieRolled', cause: 'die', player, die });

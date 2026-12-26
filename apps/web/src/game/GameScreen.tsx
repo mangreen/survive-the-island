@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { RenderStats } from '../scene/boardScene';
-import { colorsOf } from '@sti/rules';
+import { colorsOf, ruleOptions } from '@sti/rules';
 import type { Action, CellKey, PlayerId, PlayerScore, PlayerView, Terrain } from '@sti/rules';
 import { t } from '../i18n';
 import { describeLink, type LinkInfo } from '../online/linkInfo';
@@ -33,6 +33,7 @@ import {
 } from './choices';
 import { cardText, playerToAct, spaced, squidModeOf, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { DevRoll } from './DevRoll';
 import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
@@ -65,6 +66,7 @@ import { useSceneBusy } from './useSceneBusy';
 import { useShow } from './useShow';
 import { sound } from '../audio';
 import { SettingsPanel } from './SettingsPanel';
+import { useDevMode } from '../scene/devMode';
 import { marks as shapeMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 import { PerfReadout } from '../scene/PerfReadout';
@@ -227,6 +229,8 @@ export function GameScreen({
   const busy = ticking.busy || sceneBusy;
 
   const squidMode = squidModeOf(view.settings);
+  const devOn = useDevMode();
+  const devRoll = !online && devOn ? actions.find((a) => a.type === 'rollDie') : undefined;
   const items = logItems(history, {
     name,
     ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
@@ -695,6 +699,14 @@ export function GameScreen({
                   {cardText(tool, squidMode).label}
                 </button>
               ))}
+            {devRoll?.type === 'rollDie' && (
+              <DevRoll
+                roll={devRoll}
+                dive={ruleOptions(view.settings).dolphins === true}
+                squid={squidMode}
+                onRoll={(action) => submit(action)}
+              />
+            )}
             {[...dockButtons].map(([label, action]) => (
               <button key={label} type="button" className="primary" onClick={() => submit(action)}>
                 {label}
@@ -815,7 +827,7 @@ export function GameScreen({
         {tab === 'set' && (
           <section className="side-pane actions" aria-label={text.tabs.set}>
             {header}
-            <SettingsPanel />
+            <SettingsPanel online={online} />
           </section>
         )}
       </div>

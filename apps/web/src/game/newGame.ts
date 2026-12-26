@@ -124,11 +124,16 @@ function newRoom(settings: GameSettings, shuffle: boolean): Replayed {
   }
   const [a, b, c, d, botSeed] = crypto.getRandomValues(new Uint32Array(5));
   const placed = assignSeats(settings, shuffle, crypto.getRandomValues(new Uint32Array(12)));
-  const room = createRoom({
-    settings: placed.settings,
-    seed: [a!, b!, c!, d!],
-    botSeed: botSeed!,
-    seats: placed.seats,
-  });
+  const room = createRoom(
+    {
+      settings: placed.settings,
+      seed: [a!, b!, c!, d!],
+      botSeed: botSeed!,
+      seats: placed.seats,
+    },
+    [],
+    undefined,
+    { dev: true },
+  );
   return { room, history: [] };
 }

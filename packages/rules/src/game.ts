@@ -150,7 +150,9 @@ function applyRaw(state: GameState, action: Action): ActionResult {
   switch (action.type) {
     case 'rollDie':
       return inStep('roll', (turn) =>
-        ruleOptions(state.settings).dolphins ? rollDive(state, turn) : rollDie(state, turn),
+        ruleOptions(state.settings).dolphins
+          ? rollDive(state, turn, action.force)
+          : rollDie(state, turn, action.force),
       );
     case 'diveMove':
       return inStep('dive', (turn) => {

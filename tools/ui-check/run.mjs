@@ -181,6 +181,11 @@ async function run(name, size) {
       await page.addInitScript((choice) => {
         localStorage.setItem('sti.quality', JSON.stringify({ choice, cap: 'high' }));
       }, process.env.QUALITY);
+    // DEV=1：開發者模式（擲骰直接選骰面）先開著
+    if (process.env.DEV)
+      await page.addInitScript(() => {
+        localStorage.setItem('sti.dev', JSON.stringify({ on: true }));
+      });
     await page.goto((own ?? shared).url + (process.env.QUERY ?? ''));
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));

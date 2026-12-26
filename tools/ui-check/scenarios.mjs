@@ -545,3 +545,19 @@ SCENARIOS['dock-card'] = {
     await shot('card');
   },
 };
+
+/** 開發者模式：單人離線擲骰時，操作區有「指定骰面」（DEV=1 先開著） */
+for (const [name, position] of [
+  ['die', 'dev-roll-die'],
+  ['dive', 'dev-roll-dive'],
+]) {
+  SCENARIOS[`dev-roll-${name}`] = {
+    position,
+    async run({ page, shot, note }) {
+      await page.locator('.game').waitFor();
+      await page.waitForTimeout(4000);
+      note(`指定骰面按鈕：${(await page.locator('.dev-roll button').allInnerTexts()).join('／')}`);
+      await shot('panel');
+    },
+  };
+}

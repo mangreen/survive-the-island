@@ -49,7 +49,9 @@ export function createRoomHost(send: (reply: FromRoom) => void): (message: ToRoo
       try {
         switch (message.op) {
           case 'init': {
-            room = createRoom(message.record.setup, message.record.actions);
+            room = createRoom(message.record.setup, message.record.actions, undefined, {
+              dev: true,
+            });
             port = localPort(room);
             const viewer = Math.max(0, room.seats.indexOf('human'));
             const reply: InitReply = { seats: room.seats, state: await stateOf(viewer) };
