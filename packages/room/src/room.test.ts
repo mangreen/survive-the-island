@@ -76,6 +76,27 @@ describe('房間', () => {
     expect(room.actor()).toBe(0);
   });
 
+  it('指定骰面只有開發者模式的房間收（連線房間不收）', () => {
+    const toRoll = (dev: boolean) => {
+      const room = createRoom(setup(settings(2), ['human', 'bot'], 4), [], undefined, { dev });
+      for (let i = 0; i < 400; i++) {
+        const mine = room.actions(0);
+        if (mine.some((a) => a.type === 'rollDie')) return room;
+        if (room.actor() === 0) {
+          const next = mine.find((a) => a.type !== 'rollDie') ?? mine[0]!;
+          if (!room.submit(0, next).ok) break;
+        } else if (!room.stepBot()?.ok) break;
+      }
+      throw new Error('走不到擲骰');
+    };
+    const forced = { type: 'rollDie', player: 0, force: { die: 'shark' } } as const;
+    expect(toRoll(false).submit(0, forced)).toEqual({ ok: false, reason: 'dev-only' });
+    // 一般擲骰照常收
+    expect(toRoll(false).submit(0, { type: 'rollDie', player: 0 }).ok).toBe(true);
+    const result = toRoll(true).submit(0, forced);
+    expect(result.ok).toBe(true);
+  });
+
   it('電腦的座位不能代送', () => {
     const room = createRoom(setup(settings(2), ['bot', 'human']));
     expect(room.submit(0, room.actions(0)[0]!)).toEqual({ ok: false, reason: 'not-your-seat' });

@@ -87,6 +87,29 @@ describe('擲潛水骰', () => {
     expect([...reaches].map(String).sort()).toEqual(['1', '2', '3', 'dive']);
   });
 
+  it('開發者模式：指定骰面時照指定的擲（沒指定的那顆照常隨機）', () => {
+    const base = withDolphins(
+      { explorers: [[0, inSea(A)]], serpents: [B], sharks: [C], whales: [FAR], boats: ['8,0'] },
+      [{ cell: A }],
+    );
+    let state = act(base, { type: 'endMove', player: 0 });
+    state = act(state, { type: 'sinkTile', player: 0, cell: legalSink(state) });
+    const result = applyAction(state, {
+      type: 'rollDie',
+      player: 0,
+      force: { face: 'starfish', reach: 'dive' },
+    });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.events.find((e) => e.type === 'diveRolled')).toMatchObject({
+      face: 'starfish',
+      reach: 'dive',
+    });
+    expect(result.state.phase).toMatchObject({ step: 'dive', face: 'starfish', reach: 'dive' });
+    const half = applyAction(state, { type: 'rollDie', player: 0, force: { face: 'shark' } });
+    if (!half.ok) throw new Error(half.reason);
+    expect(half.events.find((e) => e.type === 'diveRolled')).toMatchObject({ face: 'shark' });
+  });
+
   it('沒開海豚時還是原本的生物骰', () => {
     const base = scenario({ explorers: [[0, inSea(A)]], sharks: [B] });
     let state = act(base, { type: 'endMove', player: 0 });

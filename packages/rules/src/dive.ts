@@ -39,6 +39,7 @@ import type {
   DiveFace,
   DivePiece,
   DiveReach,
+  ForcedRoll,
   GameState,
   RejectReason,
   TurnPhase,
@@ -95,11 +96,13 @@ export function divePieces(state: GameState, face: DiveFace): DivePiece[] {
 const piecesOf = (state: GameState, kind: Creature | 'squid') =>
   kind === 'squid' ? squidsOf(state) : state[`${kind}s`];
 
-export function rollDive(state: GameState, phase: TurnPhase): ActionResult {
+export function rollDive(state: GameState, phase: TurnPhase, force?: ForcedRoll): ActionResult {
   const { player, movesLeft, spent } = phase;
   const random = createRandom.resume(state.rng);
-  const face = DIVE_FACES[random.int(DIVE_FACES.length)]!;
-  const reach = DIVE_REACHES[random.int(DIVE_REACHES.length)]!;
+  const rolledFace = DIVE_FACES[random.int(DIVE_FACES.length)]!;
+  const rolledReach = DIVE_REACHES[random.int(DIVE_REACHES.length)]!;
+  const face = force?.face ?? rolledFace;
+  const reach = force?.reach ?? rolledReach;
   const effects = createEffects(state, spent);
   effects.patch({ rng: random.state() });
   effects.events.push({ type: 'diveRolled', cause: 'die', player, face, reach });

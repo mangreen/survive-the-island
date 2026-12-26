@@ -1811,3 +1811,26 @@ button:disabled {
   min-height: 44px;
   padding: 0 1rem;
 }
+
+/* 開發者模式的擲骰面板：整排放在擲骰按鈕上面，一排放不下就換行 */
+.dev-roll {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dev-roll > span {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.dev-roll > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dev-roll > button[aria-pressed='true'] {
+  outline: 3px solid currentcolor;
+}

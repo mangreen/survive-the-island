@@ -258,7 +258,12 @@ export type Action =
       readonly squid?: true;
     }
   | { readonly type: 'endMove'; readonly player: PlayerId }
-  | { readonly type: 'rollDie'; readonly player: PlayerId }
+  | {
+      readonly type: 'rollDie';
+      readonly player: PlayerId;
+      /** 開發者模式（只有單人離線的房間收）：直接指定骰面，沒指定的照常隨機 */
+      readonly force?: ForcedRoll;
+    }
   | {
       readonly type: 'moveCreature';
       readonly player: PlayerId;
@@ -315,6 +320,7 @@ export type Action =
     };
 
 export type RejectReason =
+  | 'dev-only'
   | 'wrong-phase'
   | 'not-your-turn'
   | 'unknown-cell'
@@ -359,6 +365,13 @@ export type Creature = 'serpent' | 'shark' | 'whale';
 export type DiveFace = Creature | 'dolphin' | 'boat' | 'starfish';
 /** 潛水骰第二顆：最多走幾格，或潛水（D）到任一個沒有人物也沒有船的海格 */
 export type DiveReach = 1 | 2 | 3 | 'dive';
+
+/** 開發者模式指定的骰面：紅骰用 die；潛水骰用 face（第一顆）與 reach（第二顆） */
+export interface ForcedRoll {
+  readonly die?: Creature;
+  readonly face?: DiveFace;
+  readonly reach?: DiveReach;
+}
 /** 潛水骰能移動的棋子；船只能是沒載人的 */
 export interface DivePiece {
   /** 巨型烏賊只有擲到鯨魚面才能動，海星面不含烏賊（S8） */
