@@ -4,7 +4,7 @@
  * 每個呼叫都回傳 Promise，所以換成跨執行緒或跨網路時，上層不用再改。
  */
 import type { Room, Seat } from '@sti/room';
-import type { Action, GameEvent, PlayerId, PlayerView, Route } from '@sti/rules';
+import type { Action, CellKey, GameEvent, PlayerId, PlayerView, Route, TileKind } from '@sti/rules';
 
 /** 某個座位此刻看得到的房間狀態 */
 export interface RoomState {
@@ -14,6 +14,8 @@ export interface RoomState {
   /** 移動步驟裡走得到的目的地；其他時候是空的 */
   readonly routes: readonly Route[];
   readonly actor: PlayerId | null;
+  /** 開發者模式（單人離線）才有：每塊板塊的隱藏背面；其他房間沒有這個欄位 */
+  readonly devBacks?: Readonly<Record<CellKey, TileKind>>;
 }
 
 /** 一次呼叫讓房間前進後的結果 */
@@ -45,12 +47,16 @@ export interface RoomPort {
 
 /** 同一個執行緒裡的房間 */
 export function localPort(room: Room): RoomPort {
-  const stateOf = (seat: PlayerId): RoomState => ({
-    view: room.view(seat),
-    actions: room.actions(seat),
-    routes: room.routes(seat),
-    actor: room.actor(),
-  });
+  const stateOf = (seat: PlayerId): RoomState => {
+    const devBacks = room.peekBacks();
+    return {
+      view: room.view(seat),
+      actions: room.actions(seat),
+      routes: room.routes(seat),
+      actor: room.actor(),
+      ...(devBacks ? { devBacks } : {}),
+    };
+  };
   return {
     seats: room.seats,
     state: async (seat) => stateOf(seat),

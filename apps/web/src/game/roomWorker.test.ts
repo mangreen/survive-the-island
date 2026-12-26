@@ -47,7 +47,7 @@ describe('房間在 Worker 裡', () => {
   it('開局回傳座位與第一份狀態，和主執行緒的房間一模一樣', async () => {
     const { worker } = fakeWorker();
     const remote = await openWorkerRoom(worker, record());
-    const room = createRoom(record().setup);
+    const room = createRoom(record().setup, [], undefined, { dev: true });
     expect(remote.port.seats).toEqual(room.seats);
     expect(remote.state).toEqual(await localPort(room).state(0));
     expect(remote.latestSave()).toEqual(expect.any(String)); // 開局就有第一份存檔
@@ -56,7 +56,7 @@ describe('房間在 Worker 裡', () => {
   it('同樣的動作與電腦步數：Worker 房間和主執行緒房間每一步的結果都相同，直到打完', async () => {
     const { worker } = fakeWorker();
     const remote = await openWorkerRoom(worker, record());
-    const room = createRoom(record().setup);
+    const room = createRoom(record().setup, [], undefined, { dev: true });
     const local = localPort(room);
     const random = createRandom([9, 8, 7, 6]);
     let finished = false;

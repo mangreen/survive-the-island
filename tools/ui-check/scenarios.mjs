@@ -561,3 +561,19 @@ for (const [name, position] of [
     },
   };
 }
+
+/** 開發者模式：單人離線翻板塊時，操作區有「背面」篩選（DEV=1 先開著） */
+SCENARIOS['dev-sink'] = {
+  position: 'dev-sink',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(2500);
+    const chips = page.locator('.dev-roll button');
+    note(`背面按鈕：${(await chips.allInnerTexts()).join('／')}`);
+    await shot('all');
+    await press(chips.nth(0));
+    await page.waitForTimeout(600);
+    note(`選了「${(await chips.nth(0).innerText()).trim()}」`);
+    await shot('filtered');
+  },
+};
