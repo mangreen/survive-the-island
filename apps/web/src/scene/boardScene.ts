@@ -780,6 +780,7 @@ export function createBoardScene(
           coming,
           { plans, olds, news },
           dispatched,
+          new Set(sailing.keys()),
         );
       }, releaseAll);
     },
