@@ -182,6 +182,7 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(ghost.base);
       mesh.matrixWorldNeedsUpdate = true;
+      mesh.userData.ghostKey = ghost.key;
       return { ...ghost, mesh, start: new THREE.Vector3().setFromMatrixPosition(ghost.base) };
     });
   }
@@ -1533,6 +1534,8 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
         ghosts: readonly Ghost[];
         times: Omit<ClashTimes, 'approach'>;
       }[] = [],
+      /** 開場演完前先藏起來的替身（開進生物格子才被毀的船和船上的人：開場那段是他們在航行） */
+      hold: ReadonlySet<string> = new Set(),
     ) {
       const act =
         kind === 'squid'
@@ -1556,6 +1559,10 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
       if (openers.length === 0) return start(act, length, onEnd);
       // 等的時候攻擊那一組停在起始的樣子
       const wait = Math.max(...openers.map((o) => o.length));
+      const held: THREE.Object3D[] = [];
+      act.group.traverse((o) => {
+        if (hold.has(o.userData.ghostKey as string)) held.push(o);
+      });
       const both = new THREE.Group();
       both.add(...openers.map((o) => o.act.group), act.group);
       start(
@@ -1568,7 +1575,9 @@ export function createSpectacles(material: THREE.Material, waterMaterial: THREE.
               if (elapsed < o.length) o.act.update(elapsed);
             }
             if (after) return act.update(elapsed - wait);
-            return act.update(0);
+            const running = act.update(0);
+            for (const o of held) o.visible = false;
+            return running;
           },
         },
         wait + length,
