@@ -207,10 +207,13 @@ export function strike(
   resume: Resume,
   placed = false,
 ): ActionResult {
-  const state = effects.state();
-  const candidates = victimsAt(state, cell);
+  const candidates = victimsAt(effects.state(), cell);
   if (candidates.length === 0)
     return resolveStrike(effects, turn, squid, cell, resume, undefined, placed);
+  // SQ-4（使用者 12-25：先打飛鯨魚，才進行吃人的選擇）：烏賊一到就趕走同格的鯨魚，
+  // 之後才挑被吃的人、問防禦；這樣打飛的演出在任何詢問之前
+  if (!placed) banishWhales(effects, cell);
+  const state = effects.state();
   if (candidates.length === 1) {
     return askDefense(effects, turn, squid, cell, resume, candidates[0]!, placed);
   }
