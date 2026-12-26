@@ -365,9 +365,14 @@ export function mustAttackMoves(state: GameState, reach: Reach = SQUID_STEPS) {
   );
 }
 
-/** 烏賊非攻擊不可時，整個動作清單只剩攻擊走法；不是這種情況回傳 null */
+/**
+ * 紅骰鯨魚面（烏賊加入時可選鯨魚或烏賊）：有烏賊非攻擊不可、而場上又沒有鯨魚可選時，
+ * 不能用「不移動」躲掉，清單只剩攻擊走法；其他情況回傳 null（照常列出）。
+ * 「不移動」的意思是選鯨魚、移動 0 步（使用者 12-26）
+ */
 export function squidForcedActions(state: GameState, phase: CreaturePhase): Action[] | null {
   if (phase.die !== 'whale' || state.settings.creatures !== 'player') return null;
+  if (state.whales.length > 0) return null;
   const forced = mustAttackMoves(state);
   if (!forced) return null;
   return forced.map(({ creature, path }): Action => ({
@@ -379,7 +384,10 @@ export function squidForcedActions(state: GameState, phase: CreaturePhase): Acti
   }));
 }
 
-/** 紅骰鯨魚面：烏賊非攻擊不可時，只准那幾種走法（不能跳過、不能改動鯨魚去躲） */
+/**
+ * SQ-10（使用者 12-26 修正）：只有「選到烏賊」才強制——有烏賊停在有人可吃或有鯨魚可趕的格子時，
+ * 選烏賊就只能走那幾隻的攻擊走法。選鯨魚（含不移動＝移動 0 步）不受影響，除非場上沒有鯨魚可選
+ */
 export function squidForcedProblem(
   state: GameState,
   phase: CreaturePhase,
@@ -388,9 +396,8 @@ export function squidForcedProblem(
   if (phase.die !== 'whale' || state.settings.creatures !== 'player') return null;
   const forced = mustAttackMoves(state);
   if (!forced) return null;
-  if (action.type === 'skipCreature') return 'squid-must-attack';
-  if (action.type !== 'moveCreature') return null;
-  if (!action.squid) return 'squid-must-attack';
+  if (action.type === 'skipCreature') return state.whales.length === 0 ? 'squid-must-attack' : null;
+  if (action.type !== 'moveCreature' || !action.squid) return null;
   const ok = forced.some(
     (move) =>
       move.creature === action.creature &&
