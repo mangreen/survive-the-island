@@ -48,8 +48,11 @@ describe('D6 游進有空閒海豚的海格', () => {
     expect(at(safe, 0)).toEqual(inSea(A));
     expect(guard(safe, 0)).toMatchObject({ id: 0, cell: A });
 
-    const eaten = act(withDolphins(setup, []), swimTo(0, A));
-    expect(at(eaten, 0)).toEqual({ kind: 'lost' });
+    // 沒有閒著的海豚：自殺移動，禁止（使用者 12-26）
+    expect(applyAction(withDolphins(setup, []), swimTo(0, A))).toEqual({
+      ok: false,
+      reason: 'space-blocked',
+    });
   });
 
   it('海蛇也一樣', () => {
@@ -57,7 +60,7 @@ describe('D6 游進有空閒海豚的海格', () => {
     expect(at(act(state, swimTo(0, A)), 0)).toEqual(inSea(A));
   });
 
-  it('一隻海豚只保護一位：第二位游進去照樣被吃', () => {
+  it('一隻海豚只保護一位：第二位不能再游進去（自殺移動禁止）', () => {
     const state = withDolphins(
       {
         explorers: [
@@ -69,9 +72,8 @@ describe('D6 游進有空閒海豚的海格', () => {
       [{ cell: A }],
     );
     const first = act(state, swimTo(0, A));
-    const second = act(first, swimTo(1, A));
-    expect(at(second, 0)).toEqual(inSea(A));
-    expect(at(second, 1)).toEqual({ kind: 'lost' });
+    expect(at(first, 0)).toEqual(inSea(A));
+    expect(applyAction(first, swimTo(1, A))).toEqual({ ok: false, reason: 'space-blocked' });
   });
 
   it('兩隻海豚同格，各保護一位', () => {
@@ -108,12 +110,12 @@ describe('受保護的泳者自己移動', () => {
     expect(guard(left, 0)).toBeUndefined();
   });
 
-  it('帶著海豚游進有鯊魚的格子也安全；把海豚留下就被吃', () => {
+  it('帶著海豚游進有鯊魚的格子也安全；把海豚留下就不能去（自殺移動禁止）', () => {
     const base = withDolphins({ explorers: [[0, inSea(A)]], sharks: [B] }, [
       { cell: A, protects: 0 },
     ]);
     expect(at(act(base, swimTo(0, B, 0, true)), 0)).toEqual(inSea(B));
-    expect(at(act(base, swimTo(0, B)), 0)).toEqual({ kind: 'lost' });
+    expect(applyAction(base, swimTo(0, B))).toEqual({ ok: false, reason: 'space-blocked' });
   });
 
   it('沒有海豚保護的泳者不能帶海豚；上船、上岸時海豚留在原地', () => {

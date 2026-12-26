@@ -435,6 +435,9 @@ export const zhTW = {
     },
     confirm: {
       place: '確認放這裡',
+      placeExplorer: '確認放人',
+      placeBoat: '確認放船',
+      placeSquid: '確認放烏賊',
       walk: '確認走過去',
       swim: '確認游過去',
       enterSea: '確認要下海',
@@ -474,6 +477,11 @@ export const zhTW = {
     close: '取消',
     chooser: '這一格要選哪一個？',
     menuTitle: '要在這裡做什麼？',
+    menuTitlePlace: {
+      placeExplorer: '要在這裡放人？',
+      placeBoat: '要在這裡放船？',
+      placeSquid: '要在這裡放烏賊？',
+    },
     switchTo: '改選 ',
     decisions: '現在可以按的按鈕',
     boarders: (names: string) => `上船：${names}`,

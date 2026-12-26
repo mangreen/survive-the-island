@@ -186,7 +186,10 @@ async function run(name, size) {
       await page.addInitScript(() => {
         localStorage.setItem('sti.dev', JSON.stringify({ on: true }));
       });
-    await page.goto((own ?? shared).url + (process.env.QUERY ?? ''));
+    const query = process.env.QUERY ?? '';
+    // DEV=1 要同時帶 ?dev=1，開發者模式才看得到（多一道保險）
+    const search = process.env.DEV ? (query ? `${query}&dev=1` : '?dev=1') : query;
+    await page.goto((own ?? shared).url + search);
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
     const note = (text) => notes.push(text);

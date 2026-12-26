@@ -36,11 +36,20 @@ function browserStorage(): Storage | undefined {
   }
 }
 
+/** 多一道保險：網址要有 ?dev=1，設定裡才看得到開發者模式，也才會生效 */
+export function devAllowed(search: string | undefined = globalThis.location?.search): boolean {
+  try {
+    return new URLSearchParams(search ?? '').get('dev') === '1';
+  } catch {
+    return false;
+  }
+}
+
 let enabled = loadDev();
 const listeners = new Set<() => void>();
 
 export const dev = {
-  enabled: () => enabled,
+  enabled: () => enabled && devAllowed(),
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => listeners.delete(listener);

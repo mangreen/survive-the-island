@@ -389,19 +389,34 @@ describe('防禦', () => {
 
   const own: readonly (readonly [string, Scenario, Action])[] = [
     [
+      '登上和鯨魚同格的空船（MOVE-18）',
+      { explorers: [[0, inSea(B)]], boats: [B], whales: [B] },
+      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
+    ],
+  ];
+
+  it.each(own)('DEF-4：自己行動撞上生物不能防禦：%s', (_, setup, action) => {
+    const cards: HandKind[] = ['sharkDefense', 'whaleDefense', 'dolphin', 'boatMove'];
+    let state = scenario({ tiles, ...setup, hands: [cards] });
+    if (!action.type.startsWith('play')) state = act(state, { type: 'skipPlay', player: 0 });
+    const after = act(state, action);
+    expect(turn(after).step).not.toBe('defend');
+    expect(after.hands[0]).toEqual(expect.arrayContaining(['sharkDefense', 'whaleDefense']));
+    if (setup.sharks) expect(where(after, 0)).toEqual({ kind: 'lost' });
+    else expect(where(after, 0)).toEqual(inSea(B));
+  });
+
+  /** 使用者 12-26：自殺移動一律禁止，所以不會有「自己撞上去卻要不要防禦」的問題 */
+  const banned: readonly (readonly [string, Scenario, Action])[] = [
+    [
       '游進鯊魚格（MOVE-10）',
       { explorers: [[0, inSea(A)]], sharks: [B] },
       { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'sea', cell: B } },
     ],
     [
-      '開船進鯨魚格、落水遇鯊魚（MOVE-13）',
+      '開船進鯨魚格（MOVE-13）',
       { explorers: [[0, aboard(0)]], boats: [A], whales: [B], sharks: [B] },
       { type: 'moveBoat', player: 0, boat: 0, cell: B },
-    ],
-    [
-      '登上和鯨魚同格的空船（MOVE-18）',
-      { explorers: [[0, inSea(B)]], boats: [B], whales: [B] },
-      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
     ],
     [
       '海豚游進鯊魚格（HAND-1）',
@@ -415,15 +430,12 @@ describe('防禦', () => {
     ],
   ];
 
-  it.each(own)('DEF-4：自己行動撞上生物不能防禦：%s', (_, setup, action) => {
+  it.each(banned)('自殺移動一律禁止，自己的牌也不會被浪費：%s', (_, setup, action) => {
     const cards: HandKind[] = ['sharkDefense', 'whaleDefense', 'dolphin', 'boatMove'];
     let state = scenario({ tiles, ...setup, hands: [cards] });
     if (!action.type.startsWith('play')) state = act(state, { type: 'skipPlay', player: 0 });
-    const after = act(state, action);
-    expect(turn(after).step).not.toBe('defend');
-    expect(after.hands[0]).toEqual(expect.arrayContaining(['sharkDefense', 'whaleDefense']));
-    if (setup.sharks) expect(where(after, 0)).toEqual({ kind: 'lost' });
-    else expect(where(after, 0)).toEqual(inSea(B));
+    expect(applyAction(state, action).ok).toBe(false);
+    expect(legalActions(state)).not.toContainEqual(action);
   });
 
   it('防禦板塊要對得上生物', () => {

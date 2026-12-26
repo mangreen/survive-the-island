@@ -153,7 +153,7 @@ export const SCENARIOS = {
       await target(page, '下').or(values).first().waitFor();
       if ((await values.count()) > 0) await press(values);
       await press(target(page, '下'));
-      await press(page.getByRole('button', { name: '確認放這裡' }));
+      await press(page.getByRole('button', { name: '確認放人' }));
       for (let i = 0; i < 4; i++) await shot(`drop${i}`);
     },
   },

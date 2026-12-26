@@ -54,7 +54,7 @@ describe('一次走到底的路線', () => {
     }
   });
 
-  it('載人的船繞開海蛇：不會替玩家穿過去', () => {
+  it('載人的船繞開海蛇：不會穿過去，也不能開進那一格', () => {
     const state = scenario({
       explorers: [[0, aboard(0)]],
       boats: [WEST],
@@ -63,8 +63,8 @@ describe('一次走到底的路線', () => {
     const around = sailTo(moveRoutes(state), EAST)!;
     expect(around.steps).toHaveLength(3);
     expect(cellsOf(around)).not.toContain(MIDDLE);
-    // 開進海蛇那一格仍然是合法的終點，要不要去由玩家決定
-    expect(sailTo(moveRoutes(state), MIDDLE)!.steps).toHaveLength(1);
+    // 開進海蛇那一格不再是合法終點（使用者 12-26 禁止自殺移動）
+    expect(sailTo(moveRoutes(state), MIDDLE)).toBeUndefined();
   });
 
   it('空船不受海蛇影響，直接穿過去', () => {

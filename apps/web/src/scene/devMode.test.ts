@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadDev, saveDev } from './devMode';
+import { devAllowed, loadDev, saveDev } from './devMode';
 
 const store = (initial?: string) => {
   const data = new Map<string, string>(initial === undefined ? [] : [['sti.dev', initial]]);
@@ -22,5 +22,13 @@ describe('開發者模式開關', () => {
     expect(loadDev(s)).toBe(true);
     saveDev(false, s);
     expect(loadDev(s)).toBe(false);
+  });
+
+  it('網址要有 ?dev=1 才看得到（多一道保險）', () => {
+    expect(devAllowed('')).toBe(false);
+    expect(devAllowed('?sea=1')).toBe(false);
+    expect(devAllowed('?dev=0')).toBe(false);
+    expect(devAllowed('?dev=1')).toBe(true);
+    expect(devAllowed('?x=1&dev=1')).toBe(true);
   });
 });

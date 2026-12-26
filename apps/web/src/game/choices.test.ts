@@ -38,6 +38,9 @@ function reachable(view: PlayerView, actions: readonly Action[]): Set<string> {
     const { subjects } = boardChoices(view, actions, { ...NOTHING, tool });
     for (const subject of subjects) {
       const selection: Selection = { tool, subject: subject.key, target: null };
+      // 專屬這個棋子的按鈕（例如海豚改保護）選到它才出現
+      for (const action of boardChoices(view, actions, selection).buttons)
+        found.add(effect(action));
       for (const target of boardChoices(view, actions, selection).targets) {
         for (const { action } of boardChoices(view, actions, { ...selection, target }).pending) {
           found.add(effect(action));

@@ -156,7 +156,7 @@ const candidatesAt = (state: GameState, cell: CellKey): number[] => exposedSwimm
 
 /**
  * SQ-10（使用者 12-26 修正、同日再改）：只有「選到烏賊」才強制。有烏賊停在有人可吃或有鯨魚可趕的格子時，
- * 選烏賊只能走那幾隻的攻擊走法；可以整個跳過（`skipDive`，什麼都不發生），選別的棋子也不受影響
+ * 選到的那隻若已停在可吃的格子就只能攻擊（其他烏賊照常走）；可以整個跳過（`skipDive`，什麼都不發生），選別的棋子也不受影響
  */
 export function diveForcedProblem(
   state: GameState,

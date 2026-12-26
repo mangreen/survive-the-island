@@ -1,6 +1,6 @@
 import type { Action, PlayerView } from '@sti/rules';
 import { describe, expect, it } from 'vitest';
-import { buttonLabel, confirmLabel, promptText, subjectLabel } from './labels';
+import { buttonLabel, cellMenuTitle, confirmLabel, promptText, subjectLabel } from './labels';
 
 const name = (player: number) => ['小明', '小華', '小美'][player]!;
 const swimmer = (id: number, owner: number) => ({
@@ -154,5 +154,28 @@ describe('烏賊的提示文字', () => {
     expect(promptText(chosen, [{ type: 'declineDefense', player: 0 }])).toBe(
       '烏賊選定要吃紅框那一格你的人物。你沒有能用的防禦板塊。',
     );
+  });
+});
+
+describe('放置的確認卡片', () => {
+  const place = (type: 'placeExplorer' | 'placeBoat' | 'placeSquid'): Action =>
+    type === 'placeExplorer'
+      ? { type, player: 0, color: 0, value: 1, cell: '0,0' }
+      : ({ type, player: 0, cell: '0,0' } as Action);
+
+  it('標題和確認鍵直接說放的是人、船還是烏賊', () => {
+    for (const [type, what] of [
+      ['placeExplorer', '人'],
+      ['placeBoat', '船'],
+      ['placeSquid', '烏賊'],
+    ] as const) {
+      const action = place(type);
+      expect(cellMenuTitle([action])).toBe(`要在這裡放${what}？`);
+      expect(confirmLabel(action, null, { view, name, others: [action] })).toBe(`確認放${what}`);
+    }
+  });
+
+  it('不是放置時照舊問「要在這裡做什麼？」', () => {
+    expect(cellMenuTitle([move(1)])).toBe('要在這裡做什麼？');
   });
 });
