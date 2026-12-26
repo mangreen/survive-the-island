@@ -3,7 +3,7 @@
  * 之後房間搬到 Web Worker 或改成連線時，只換這一層的實作。
  */
 import type { Room } from '@sti/room';
-import type { Action, GameEvent, PlayerId, PlayerView, Route } from '@sti/rules';
+import type { Action, CellKey, GameEvent, PlayerId, PlayerView, Route, TileKind } from '@sti/rules';
 import { localPort, type RoomPort, type RoomState, type StepResult } from './roomPort';
 import { isImportant, type LogStep } from './log';
 import { showFor, showMillis } from './shows';
@@ -15,6 +15,8 @@ export interface Snapshot {
   /** 移動步驟裡走得到的目的地；其他時候是空的 */
   readonly routes: readonly Route[];
   readonly actor: PlayerId | null;
+  /** 開發者模式（單人離線）才有：每塊板塊的隱藏背面 */
+  readonly devBacks?: Readonly<Record<CellKey, TileKind>>;
   /** 走過幾步；盤面有變化才加，畫面用它清掉過期的選擇 */
   readonly step: number;
   /** 最近一步發生的事，畫面用來決定要演什麼 */
@@ -79,11 +81,13 @@ export function createLocalSession(
   timers: Timers = WINDOW_TIMERS,
   options: SessionOptions = {},
 ): Session {
+  const devBacks = room.peekBacks();
   const initial: RoomState = {
     view: room.view(viewer),
     actions: room.actions(viewer),
     routes: room.routes(viewer),
     actor: room.actor(),
+    ...(devBacks ? { devBacks } : {}),
   };
   return createSession(localPort(room), viewer, initial, timers, options);
 }
@@ -123,6 +127,7 @@ export function createSession(
     actions: state.actions,
     routes: state.routes,
     actor: state.actor,
+    ...(state.devBacks ? { devBacks: state.devBacks } : {}),
     step,
     events,
     history,

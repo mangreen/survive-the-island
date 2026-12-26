@@ -1,4 +1,4 @@
-import { legalActions, createGame, type GameSettings, type PlayerId } from '@sti/rules';
+import { legalActions, createGame, TILE_KINDS, type GameSettings, type PlayerId } from '@sti/rules';
 import { PLAYER_COUNTS, settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
 import { createRoom, type Room, type RoomSetup, type Seat } from './room';
@@ -95,6 +95,24 @@ describe('房間', () => {
     expect(toRoll(false).submit(0, { type: 'rollDie', player: 0 }).ok).toBe(true);
     const result = toRoll(true).submit(0, forced);
     expect(result.ok).toBe(true);
+  });
+
+  it('HID：板塊背面只有開發者模式的房間看得到；其他房間一律 null', () => {
+    const open = (dev: boolean) =>
+      createRoom(setup(settings(2), ['human', 'bot'], 4), [], undefined, { dev });
+    expect(open(false).peekBacks()).toBeNull();
+    expect(createRoom(setup(settings(2), ['human', 'bot'], 4)).peekBacks()).toBeNull();
+    const backs = open(true).peekBacks()!;
+    const cells = Object.keys(backs);
+    expect(cells.length).toBeGreaterThan(0);
+    // 數量和畫面看得到的板塊一樣，背面都是合法的種類
+    expect(cells.sort()).toEqual(
+      open(true)
+        .view(0)
+        .tiles.map((t) => t.cell)
+        .sort(),
+    );
+    expect(Object.values(backs).every((kind) => TILE_KINDS.includes(kind))).toBe(true);
   });
 
   it('電腦的座位不能代送', () => {
