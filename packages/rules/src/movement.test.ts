@@ -295,46 +295,35 @@ describe('上到生物旁的空船', () => {
     ['同格海裡', inSea(A)],
   ];
 
-  it.each(starts)('MOVE-17：從%s上到海蛇旁的空船，船、上船的人和該格泳者都離場', (_, from) => {
-    const state = act(
-      scenario({
-        explorers: [
-          [0, from],
-          [1, inSea(A)],
-        ],
-        boats: [A],
-        serpents: [A],
-      }),
-      move(0, toBoat(0)),
+  it.each(starts)('MOVE-17（改禁止）：從%s不能上海蛇同格的空船', (_, from) => {
+    const state = scenario({ explorers: [[0, from]], boats: [A], serpents: [A] });
+    rejects(state, move(0, toBoat(0)), 'space-blocked');
+    expect(legalActions(state).some((a) => a.type === 'moveExplorer' && a.to.kind === 'boat')).toBe(
+      false,
     );
-    expect(state.boats).toEqual([]);
-    expect([where(state, 0), where(state, 1)]).toEqual([{ kind: 'lost' }, { kind: 'lost' }]);
   });
 
-  it.each(starts)('MOVE-18：從%s上到鯨魚旁的空船，船毀、人落水且這回合停止行動', (_, from) => {
-    const result = applyAction(
-      scenario({ explorers: [[0, from]], boats: [A], whales: [A] }),
-      move(0, toBoat(0)),
+  it.each(starts)('MOVE-18（改禁止）：從%s不能上鯨魚同格的空船', (_, from) => {
+    const state = scenario({ explorers: [[0, from]], boats: [A], whales: [A] });
+    rejects(state, move(0, toBoat(0)), 'space-blocked');
+    expect(legalActions(state).some((a) => a.type === 'moveExplorer' && a.to.kind === 'boat')).toBe(
+      false,
     );
-    if (!result.ok) throw new Error(result.reason);
-    expect(result.state.boats).toEqual([]);
-    expect(where(result.state, 0)).toEqual(inSea(A));
-    expect(result.events).toContainEqual({
-      type: 'boatDestroyed',
-      cause: 'whale',
-      boatId: 0,
-      cell: A,
-    });
-    rejects(result.state, move(0, toSea(B)), 'already-moved');
   });
 
-  it('MOVE-18：從別艘船上過去也一樣；該格有鯊魚時離場', () => {
+  it('MOVE-17/18：從別艘船上過去也一樣，海蛇、鯨魚同格都不行', () => {
+    for (const creatures of [{ serpents: [A] }, { whales: [A] }, { whales: [A], sharks: [A] }]) {
+      const state = scenario({ explorers: [[0, aboard(1)]], boats: [A, B], ...creatures });
+      rejects(state, move(0, toBoat(0)), 'space-blocked');
+    }
+  });
+
+  it('只有鯊魚的格子仍可上空船（鯊魚不吃船）；同格的其他空船不受影響', () => {
     const state = act(
-      scenario({ explorers: [[0, aboard(1)]], boats: [A, B], whales: [A], sharks: [A] }),
+      scenario({ explorers: [[0, inSea(A)]], boats: [A], sharks: [A], whales: [B] }),
       move(0, toBoat(0)),
     );
-    expect(state.boats).toEqual([{ id: 1, cell: B }]);
-    expect(where(state, 0)).toEqual({ kind: 'lost' });
+    expect(where(state, 0)).toEqual(aboard(0));
   });
 });
 

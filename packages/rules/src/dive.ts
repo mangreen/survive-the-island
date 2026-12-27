@@ -24,14 +24,7 @@ import { createEffects, crewOf, type Effects } from './effects';
 import { seaProblem } from './movement';
 import { pathProblem, paths } from './path';
 import { createRandom } from './random';
-import {
-  advanceSquid,
-  mustAttackMoves,
-  squidMoveProblem,
-  squidMoves,
-  squidNatureChoice,
-  squidsOf,
-} from './squid';
+import { advanceSquid, squidMoveProblem, squidMoves, squidNatureChoice, squidsOf } from './squid';
 import type {
   Action,
   ActionResult,
@@ -154,41 +147,15 @@ function routesFor(state: GameState, piece: DivePiece, reach: Reach) {
 /** 海豚停下的格子上，沒受保護的泳者（它自己離開的那位不算） */
 const candidatesAt = (state: GameState, cell: CellKey): number[] => exposedSwimmersAt(state, cell);
 
-/**
- * SQ-10（使用者 12-26 修正、同日再改）：只有「選到烏賊」才強制。有烏賊停在有人可吃或有鯨魚可趕的格子時，
- * 選到的那隻若已停在可吃的格子就只能攻擊（其他烏賊照常走）；可以整個跳過（`skipDive`，什麼都不發生），選別的棋子也不受影響
- */
-export function diveForcedProblem(
-  state: GameState,
-  phase: DivePhase,
-  action: Action,
-): RejectReason | null {
-  if (natureDecides(state, phase.face)) return null;
-  const pieces = divePieces(state, phase.face);
-  if (!pieces.some((p) => p.kind === 'squid')) return null;
-  const attack = mustAttackMoves(state, reachOf(phase.reach));
-  if (!attack) return null;
-  if (action.type !== 'diveMove' || action.piece.kind !== 'squid') return null;
-  const id = action.piece.id;
-  const ok = attack.some(
-    (move) =>
-      move.creature === id &&
-      move.path.length === action.path.length &&
-      move.path.every((cell, i) => cell === action.path[i]),
-  );
-  return ok ? null : 'squid-must-attack';
-}
-
 export function diveActions(state: GameState, phase: DivePhase): Action[] {
   const { player, face, reach } = phase;
   if (natureDecides(state, face)) return [{ type: 'diveRandom', player }];
   const moves: Action[] = [];
-  const attack = mustAttackMoves(state, reachOf(reach));
   const dolphinsHere = new Set<number>();
   for (const piece of divePieces(state, face)) {
     if (piece.kind === 'dolphin') dolphinsHere.add(piece.id);
     if (piece.kind === 'squid') {
-      for (const move of attack ?? squidMoves(state, reachOf(reach))) {
+      for (const move of squidMoves(state, reachOf(reach))) {
         if (move.creature === piece.id) {
           moves.push({ type: 'diveMove', player, piece, path: move.path });
         }
@@ -224,11 +191,7 @@ export function diveActions(state: GameState, phase: DivePhase): Action[] {
       swimmer,
     }));
   });
-  const skip: Action[] =
-    diveForcedProblem(state, phase, { type: 'skipDive', player }) === null
-      ? [{ type: 'skipDive', player }]
-      : [];
-  return [...skip, ...moves, ...switches];
+  return [{ type: 'skipDive', player }, ...moves, ...switches];
 }
 
 function moveProblem(state: GameState, phase: DivePhase, action: DiveMove): RejectReason | null {
