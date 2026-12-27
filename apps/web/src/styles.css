@@ -1846,3 +1846,31 @@ button:disabled {
   width: 100%;
   min-height: 44px;
 }
+
+/* 翻板塊的背面篩選：大螢幕一排按鈕；小螢幕（窄直式、矮橫式）改下拉選單，卡片只佔一行 */
+.dev-sink__select {
+  display: none;
+}
+
+.dev-sink__select select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+}
+
+@media (orientation: portrait) and (max-width: 599px),
+  (orientation: landscape) and (max-height: 499px) {
+  .dev-sink__chips {
+    display: none;
+  }
+
+  .dev-sink__select {
+    display: flex;
+  }
+}
