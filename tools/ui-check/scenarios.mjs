@@ -577,3 +577,31 @@ SCENARIOS['dev-sink'] = {
     await shot('filtered');
   },
 };
+
+/** 開發者模式：回到上一個決定／回合開始前（DEV=1 先開著；從沉板塊那一步開始） */
+SCENARIOS['dev-rewind'] = {
+  position: 'dev-sink',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(2500);
+    const head = async () => {
+      const dock = page.locator('.dock').first();
+      return (await dock.count())
+        ? (await dock.innerText()).replace(/\s+/g, ' ').slice(0, 60)
+        : '（沒有提示卡）';
+    };
+    const decision = page.getByRole('button', { name: '回上一個決定' });
+    const turn = page.getByRole('button', { name: '回合開始前' });
+    note(`起點：${await head()}`);
+    await shot('start');
+    await press(decision);
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(3000);
+    note(`回上一個決定後：${await head()}`);
+    await shot('decision');
+    await press(turn);
+    await page.waitForTimeout(3000);
+    note(`回合開始前後：${await head()}`);
+    await shot('turn');
+  },
+};
