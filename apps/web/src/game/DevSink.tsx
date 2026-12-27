@@ -35,21 +35,7 @@ export function DevSink({ choices, picked, squid, onPick }: Props) {
   if (choices.length === 0) return null;
   return (
     <div className="dev-roll dev-sink" role="group" aria-label={text.devSink}>
-      {/* 大螢幕：一排按鈕 */}
-      <div className="dev-roll__row dev-sink__chips">
-        <span className="dev-roll__label">{text.devSinkLabel}</span>
-        {choices.map(({ kind, count }) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={picked === kind}
-            onClick={() => onPick(picked === kind ? null : kind)}
-          >
-            {`${backName(kind, squid)} ${count}`}
-          </button>
-        ))}
-      </div>
-      {/* 小螢幕：下拉選單，卡片只佔一行，不遮棋盤 */}
+      {/* 所有尺寸都用下拉選單（使用者 12-27）：卡片只佔一行，不遮棋盤 */}
       <label className="dev-roll__row dev-sink__select">
         <span className="dev-roll__label">{text.devSinkLabel}</span>
         <select

@@ -1001,6 +1001,54 @@ button:disabled {
   line-height: 1.4;
 }
 
+.log-hint {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  color: #7a6350;
+}
+
+/* 開發者回溯：整列是一顆按鈕，點了先出確認；盤面一變（新的一步）確認就失效 */
+.log-list li.log-jump {
+  padding: 0;
+}
+
+.log-row {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.log-row > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.log-confirm {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.log-confirm > span {
+  flex: 1 1 100%;
+}
+
+.log-confirm button {
+  min-height: 44px;
+}
+
 .log-list li.log-turn {
   color: #7a6350;
   font-size: 0.75rem;
@@ -1847,11 +1895,7 @@ button:disabled {
   min-height: 44px;
 }
 
-/* 翻板塊的背面篩選：大螢幕一排按鈕；小螢幕（窄直式、矮橫式）改下拉選單，卡片只佔一行 */
-.dev-sink__select {
-  display: none;
-}
-
+/* 翻板塊的背面篩選：所有尺寸都用下拉選單，卡片只佔一行 */
 .dev-sink__select select {
   flex: 1 1 auto;
   min-width: 0;
@@ -1862,15 +1906,4 @@ button:disabled {
   background: var(--paper);
   border: 2px solid var(--ink);
   border-radius: 8px;
-}
-
-@media (orientation: portrait) and (max-width: 599px),
-  (orientation: landscape) and (max-height: 499px) {
-  .dev-sink__chips {
-    display: none;
-  }
-
-  .dev-sink__select {
-    display: flex;
-  }
 }
