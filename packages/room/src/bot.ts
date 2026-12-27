@@ -39,6 +39,14 @@ function gap(a: CellKey, b: CellKey): number {
   return rows + Math.max(0, (Math.abs(ac - bc) - rows) / 2);
 }
 
+/**
+ * 拖太久（例如挑戰 #2：場上剩幾個泳者被生物圍著，誰都不敢動，遊戲永遠不結束）時，
+ * 超過這個回合數，電腦開始不怕冒險：不動的代價逐回合加大，往岸邊靠的泳者加分。
+ * 只看公開的回合數；平常的局根本到不了。
+ */
+const STALL_AFTER = 100;
+const STALL_RATE = 0.5;
+
 const REACH: Readonly<Record<Creature, number>> = { serpent: 1, shark: 2, whale: 3 };
 const TERRAIN_SAFETY: Readonly<Record<Terrain, number>> = { beach: 0, forest: 1, mountain: 2 };
 
@@ -94,6 +102,7 @@ type Reader = ReturnType<typeof reader>;
 function score(view: PlayerView, read: Reader, action: Action): number {
   const mine = (e: Explorer) => e.owner === view.you;
   const weight = (e: Explorer) => (mine(e) ? 1 : -0.3);
+  const stall = Math.max(0, view.turnCount - STALL_AFTER) * STALL_RATE;
 
   /** 一個人走到泳者位置：踩到海蛇或鯊魚就沒了；有海豚保護（帶著走或那格有空閒海豚）就不怕 */
   const swimTo = (cell: CellKey, carried = false): number => {
@@ -135,7 +144,11 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       const explorer = view.explorers.find((e) => e.id === action.explorer)!;
       const before = read.worth(explorer.at);
       const { to } = action;
-      if (to.kind === 'sea') return swimTo(to.cell, action.dolphin === true) - before;
+      if (to.kind === 'sea') {
+        const closer =
+          explorer.at.kind === 'sea' ? TO_SHORE.get(explorer.at.cell)! - TO_SHORE.get(to.cell)! : 0;
+        return swimTo(to.cell, action.dolphin === true) - before + stall * closer;
+      }
       if (to.kind === 'boat') {
         const cell = read.boats.get(to.boat)!;
         // MOVE-18：登上和海蛇、鯨魚同格的空船會立刻受攻擊
@@ -151,6 +164,7 @@ function score(view: PlayerView, read: Reader, action: Action): number {
       // 挑戰 #5：調走離安全島最遠、最沒用的那艘空船
       return TO_SHORE.get(read.boats.get(action.boat)!)!;
     case 'endMove':
+      return 0.01 - stall;
     case 'skipPlay':
     case 'skipCreature':
     case 'declineDefense':
