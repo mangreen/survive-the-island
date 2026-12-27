@@ -569,45 +569,46 @@ SCENARIOS['dev-sink'] = {
     await page.locator('.game').waitFor();
     await page.waitForTimeout(2500);
     const picker = page.locator('.dev-sink__select select');
-    const small = await picker.isVisible();
-    note(small ? '小螢幕：下拉選單' : '大螢幕：按鈕');
-    const options = small
-      ? page.locator('.dev-sink__select option')
-      : page.locator('.dev-sink__chips button');
-    note(`背面：${(await options.allInnerTexts()).join('／')}`);
+    note(
+      `背面（下拉選單）：${(await page.locator('.dev-sink__select option').allInnerTexts()).join('／')}`,
+    );
     await shot('all');
-    if (small) await picker.selectOption({ index: 1 });
-    else await press(options.nth(0));
+    await picker.selectOption({ index: 1 });
     await page.waitForTimeout(600);
     note(`有 ${await page.locator('.actions select option, .target-count').count()} 個選項區`);
     await shot('filtered');
   },
 };
 
-/** 開發者模式：回到上一個決定／回合開始前（DEV=1 先開著；從沉板塊那一步開始） */
+/** 開發者模式：在「紀錄」點一件事回到那之後（DEV=1 先開著；從沉板塊那一步開始） */
 SCENARIOS['dev-rewind'] = {
   position: 'dev-sink',
   async run({ page, press, shot, note }) {
     await page.locator('.game').waitFor();
     await page.waitForTimeout(2500);
-    const head = async () => {
+    const first = async () => {
       const dock = page.locator('.dock').first();
       return (await dock.count())
-        ? (await dock.innerText()).replace(/\s+/g, ' ').slice(0, 60)
+        ? (await dock.innerText()).replace(/\s+/g, ' ').slice(0, 50)
         : '（沒有提示卡）';
     };
-    const decision = page.getByRole('button', { name: '回上一個決定' });
-    const turn = page.getByRole('button', { name: '回合開始前' });
-    note(`起點：${await head()}`);
-    await shot('start');
-    await press(decision);
+    const tab = page.getByRole('button', { name: '紀錄', exact: true });
+    note(`起點：${await first()}`);
+    await press(tab);
+    await page.waitForTimeout(500);
+    const rows = page.locator('.log-row');
+    note(
+      `可點的紀錄列：${await rows.count()}；提示：${await page.locator('.log-hint').innerText()}`,
+    );
+    await shot('log');
+    await press(rows.nth(Math.max(0, (await rows.count()) - 3)));
+    await page.waitForTimeout(300);
+    note(`確認列：${await page.locator('.log-confirm > span').innerText()}`);
+    await shot('confirm');
+    await press(page.locator('.log-confirm button').first());
     await page.locator('.game').waitFor();
-    await page.waitForTimeout(3000);
-    note(`回上一個決定後：${await head()}`);
-    await shot('decision');
-    await press(turn);
-    await page.waitForTimeout(3000);
-    note(`回合開始前後：${await head()}`);
-    await shot('turn');
+    await page.waitForTimeout(3500);
+    note(`回溯後的提示：${await first()}；紀錄列：${await page.locator('.log-list li').count()}`);
+    await shot('after');
   },
 };

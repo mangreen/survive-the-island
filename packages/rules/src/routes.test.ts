@@ -108,6 +108,30 @@ describe('一次走到底的路線', () => {
     expect(carries.sort()).toEqual([false, true]);
   });
 
+  it('受海豚保護的泳者：帶著海豚可以一次走到有海蛇或鯊魚的格子，不帶就不行', () => {
+    const base = scenario({
+      explorers: [[0, { kind: 'sea', cell: '-8,0' }]],
+      sharks: ['-9,-1'],
+      serpents: ['-9,1'],
+    });
+    const state: GameState = {
+      ...base,
+      settings: { ...base.settings, rules: { dolphins: true } },
+      dolphins: [{ id: 0, cell: '-8,0', protects: 0 }],
+      dolphinsPlaced: 1,
+    };
+    const ends = moveRoutes(state).flatMap(({ steps }) => {
+      const last = steps.at(-1)!;
+      return steps.length === 1 && last.type === 'moveExplorer' && last.to.kind === 'sea'
+        ? [`${last.to.cell} ${last.dolphin === true ? '帶' : '不帶'}`]
+        : [];
+    });
+    expect(ends).toContain('-9,-1 帶');
+    expect(ends).toContain('-9,1 帶');
+    expect(ends).not.toContain('-9,-1 不帶');
+    expect(ends).not.toContain('-9,1 不帶');
+  });
+
   it('不是移動步驟就沒有路線', () => {
     expect(moveRoutes(newGame(4))).toEqual([]);
   });

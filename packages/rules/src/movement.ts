@@ -239,19 +239,20 @@ export function explorerMoves(state: GameState, phase: TurnPhase, id: number): M
     ...state.boats.map((boat): Destination => ({ kind: 'boat', boat: boat.id })),
     { kind: 'safe' },
   ];
-  const moves = destinations
-    .map((to): MoveExplorer => ({
-      type: 'moveExplorer',
-      player: phase.player,
-      explorer: id,
-      to,
-    }))
-    .filter((action) => explorerProblem(state, phase, action) === null);
-  // 受海豚保護的泳者游到相鄰海格：帶著海豚走，或把海豚留下
-  const withDolphin = moves
-    .filter(({ to }) => to.kind === 'sea')
-    .map((action): MoveExplorer => ({ ...action, dolphin: true }))
-    .filter((action) => explorerProblem(state, phase, action) === null);
+  const legal = (extra: { dolphin?: true }) =>
+    destinations
+      .map((to): MoveExplorer => ({
+        type: 'moveExplorer',
+        player: phase.player,
+        explorer: id,
+        to,
+        ...extra,
+      }))
+      .filter((action) => explorerProblem(state, phase, action) === null);
+  const moves = legal({});
+  // 受海豚保護的泳者游到相鄰海格：帶著海豚走，或把海豚留下。
+  // 帶著海豚可以去有海蛇、鯊魚的格子（MOVE-10 例外），所以要從全部目的地重新判斷，不能從 moves 衍生
+  const withDolphin = legal({ dolphin: true }).filter(({ to }) => to.kind === 'sea');
   return [...moves, ...withDolphin];
 }
 

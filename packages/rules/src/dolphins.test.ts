@@ -118,6 +118,17 @@ describe('受保護的泳者自己移動', () => {
     expect(applyAction(base, swimTo(0, B))).toEqual({ ok: false, reason: 'space-blocked' });
   });
 
+  it('合法走法清單：帶著海豚可以選有海蛇、鯊魚的格子，把海豚留下就不列出', () => {
+    const base = withDolphins({ explorers: [[0, inSea(A)]], sharks: [B], serpents: [C] }, [
+      { cell: A, protects: 0 },
+    ]);
+    const actions = legalActions(base);
+    for (const cell of [B, C]) {
+      expect(actions).toContainEqual(swimTo(0, cell, 0, true));
+      expect(actions).not.toContainEqual(swimTo(0, cell));
+    }
+  });
+
   it('沒有海豚保護的泳者不能帶海豚；上船、上岸時海豚留在原地', () => {
     const none = withDolphins({ explorers: [[0, inSea(A)]] }, [{ cell: A }]);
     expect(applyAction(none, swimTo(0, B, 0, true))).toEqual({ ok: false, reason: 'no-dolphin' });
