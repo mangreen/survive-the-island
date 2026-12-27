@@ -501,7 +501,7 @@ describe('S6 移動', () => {
     rejects(crewed, { type: 'moveBoat', player: 0, boat: 0, cell: B }, 'space-blocked');
   });
 
-  it('SQ-7：載人的船用「船移動」板塊也不能開進（或穿過）烏賊的格子', () => {
+  it('SQ-7：載人的船用「船移動」板塊不能停在烏賊的格子（可以經過）', () => {
     const state = scenario({
       explorers: [[0, aboard(0)]],
       boats: [A],
@@ -512,8 +512,11 @@ describe('S6 移動', () => {
     const plays = legalActions(state).filter((a) => a.type === 'playBoatMove');
     expect(plays.length).toBeGreaterThan(0);
     for (const play of plays) {
-      if (play.type === 'playBoatMove') expect(play.path).not.toContain(B);
+      if (play.type === 'playBoatMove') expect(play.path.at(-1)).not.toBe(B);
     }
+    expect(
+      plays.some((play) => play.type === 'playBoatMove' && play.path.slice(0, -1).includes(B)),
+    ).toBe(true);
     rejects(state, { type: 'playBoatMove', player: 0, boat: 0, path: [B] }, 'space-blocked');
   });
 });

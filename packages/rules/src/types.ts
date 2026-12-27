@@ -59,7 +59,7 @@ export type TurnPhase = {
       /** 烏賊要吃的人物（已經選定；只問這個人物的主人要不要防禦，12-22 使用者） */
       readonly victim?: number;
     }
-  /** 巨型烏賊（擴充）：翻出鯨魚板塊，翻板的人選一格放烏賊（相鄰陸地、沒有人物也沒有船的海格） */
+  /** 巨型烏賊（擴充）：翻出鯨魚板塊，翻板的人選一格放烏賊（相鄰陸地的空海格） */
   | { readonly step: 'squidPlace' }
   /** 巨型烏賊：烏賊在 cell 攻擊，可吃的人物不只一個，由移動烏賊（或翻板）的人挑一個（S5） */
   | {
@@ -362,7 +362,7 @@ export type Creature = 'serpent' | 'shark' | 'whale';
 
 /** 潛水骰第一顆：能動哪一種（海星＝任選一種） */
 export type DiveFace = Creature | 'dolphin' | 'boat' | 'starfish';
-/** 潛水骰第二顆：最多走幾格，或潛水（D）到任一個沒有人物也沒有船的海格 */
+/** 潛水骰第二顆：最多走幾格，或潛水（D）到任一個空海格（HAND-4） */
 export type DiveReach = 1 | 2 | 3 | 'dive';
 
 /** 開發者模式指定的骰面：紅骰用 die；潛水骰用 face（第一顆）與 reach（第二顆） */

@@ -84,7 +84,7 @@ describe('畫面操作', () => {
           9,
           4,
         ]);
-        const random = createRandom([players, 6, 1, 7]);
+        const random = createRandom([players, 6, 1, 8]);
         while (state.phase.kind !== 'over') {
           const actions = legalActions(state);
           const view = viewFor(state, actions[0]!.player);

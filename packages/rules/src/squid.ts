@@ -75,13 +75,6 @@ export const squidStops = (state: GameState) => (cell: CellKey) => hasPrey(state
 
 const isSea = (state: GameState) => (cell: CellKey) => seaProblem(state, cell) === null;
 
-/** 放上場的位置：相鄰陸地、沒有人物也沒有船的海格（S1；其他生物可以同格） */
-/** 這格有沒有任何海洋生物（海蛇、鯊魚、鯨魚、海豚、烏賊） */
-const creatureAt = (state: GameState, cell: CellKey): boolean =>
-  [state.serpents, state.sharks, state.whales, state.dolphins ?? [], state.squids ?? []].some(
-    (pieces) => pieces.some((piece) => piece.cell === cell),
-  );
-
 /**
  * 放烏賊的格子（S1，使用者 12-20 裁定）：相鄰陸地、而且是「空」海格——
  * 沒有泳者、船，也沒有別的海洋生物（鯨魚剛放在剛沉沒的那格，所以也不能放在那裡）
@@ -90,7 +83,6 @@ export function placeCells(state: GameState): CellKey[] {
   return CELLS.map(hexKey).filter(
     (cell) =>
       targetProblem(state, cell) === null &&
-      !creatureAt(state, cell) &&
       neighbors(cell).some((next) => Object.hasOwn(state.tiles, next)),
   );
 }
@@ -442,7 +434,7 @@ export function squidDieActions(state: GameState, phase: CreaturePhase): Action[
   }));
 }
 
-/** 鯨魚潛行板塊：把烏賊移到任一個沒有人物也沒有船的海格，然後結算攻擊 */
+/** 鯨魚潛行板塊：把烏賊移到任一個空海格（HAND-4），然後結算攻擊 */
 export function playSquidDive(
   state: GameState,
   phase: TurnPhase,

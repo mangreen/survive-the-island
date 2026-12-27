@@ -328,6 +328,7 @@ export const zhTW = {
     devUndoDecision: '回上一個決定',
     devUndoTurn: '回合開始前',
     devUndoHelp: '開發者：退回自己的上一個決定，或退回這個（或上一個）回合開始前',
+    devSinkAny: '不限（全部可選）',
     devSinkHint: '開發者：先選背面種類，棋盤上就只剩相符的板塊。',
     /** 立即生效的板塊背面（手牌的背面用牌名） */
     devBackNames: {
