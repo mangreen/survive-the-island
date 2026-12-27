@@ -7,6 +7,7 @@ import {
   attackTimes,
   dieTimes,
   dolphinTimes,
+  rideTimes,
   holdMillis,
   showFor,
   showMillis,
@@ -949,5 +950,26 @@ describe('防禦牌擊退：先演出牌的人出擊，才出現星星、生物�
       shore,
     );
     expect(squid).toMatchObject({ kind: 'repel', creature: 'squid', defender: 'explorer:4' });
+  });
+});
+
+describe('rideTimes：海豚載人的演出時間', () => {
+  it('海豚移動卡：海豚要先浮出、最後潛下', () => {
+    for (const fast of [false, true]) {
+      const times = rideTimes({}, fast);
+      expect(times).toEqual(dolphinTimes(fast));
+      expect(times.surface).toBeGreaterThan(0);
+      expect(times.dive).toBeGreaterThan(0);
+    }
+  });
+
+  it('帶著自己的海豚游：不浮出也不潛下，只剩每一格的時間', () => {
+    for (const fast of [false, true]) {
+      expect(rideTimes({ token: 4 }, fast)).toEqual({
+        surface: 0,
+        step: dolphinTimes(fast).step,
+        dive: 0,
+      });
+    }
   });
 });

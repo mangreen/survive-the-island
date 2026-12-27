@@ -11,7 +11,7 @@ import {
   tripTimes,
   volcanoTimes,
   whirlpoolTimes,
-  dolphinTimes,
+  rideTimes,
   type Show,
   type Trip,
 } from '../game/shows';
@@ -97,11 +97,16 @@ export function cuesFor(show: Show, fast: boolean): Timed[] {
     case 'travel':
       return show.trips.flatMap((trip) => tripCues(trip, fast));
     case 'dolphin': {
-      const { surface, step } = dolphinTimes(fast);
+      const { surface, step } = rideTimes(show, fast);
+      const hops = show.path
+        .slice(1)
+        .map((_, i) => ({ cue: 'splash' as const, at: surface + step * i }));
+      // 帶著自己的海豚游：不用浮出、也不潛下，只有每一跳的水花
+      if (show.token !== undefined) return hops;
       return [
         { cue: 'splash', at: 0 },
         { cue: 'dolphin', at: surface * 0.5 },
-        ...show.path.slice(1).map((_, i) => ({ cue: 'splash' as const, at: surface + step * i })),
+        ...hops,
         { cue: 'dolphin', at: surface + step * (show.path.length - 1) },
       ];
     }

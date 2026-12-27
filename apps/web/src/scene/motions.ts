@@ -111,7 +111,9 @@ export function dolphinPose(
       phase: 'swim',
     };
   }
-  const t = Math.min(1, (elapsed - times.surface - times.step * last) / times.dive);
+  // dive 是 0（帶著海豚游）就不潛下，直接結束
+  const t =
+    times.dive > 0 ? Math.min(1, (elapsed - times.surface - times.step * last) / times.dive) : 1;
   return {
     ...path[last]!,
     y: CRUISE + (DEEP - CRUISE) * smooth(t),

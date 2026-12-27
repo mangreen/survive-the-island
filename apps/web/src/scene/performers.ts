@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
 import { DOLPHIN_SIZE, dolphin, explorer, splash, withMark, type Habitat } from '../paper/pieces';
-import { rippleKey } from './layout';
+import { CARRY_TILT, rippleKey } from './layout';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { SQUID_RING, SQUID_STYLE, squid } from '../paper/squidBody';
 import { nearestCenter, peekSpot } from './peekSpot';
@@ -288,19 +288,24 @@ export function createPerformers(
       endRide();
       return [];
     }
+    // 帶著自己的海豚游：每一格的起落點是平常載人的姿勢，半途才抬頭翻躍，接上盤面不跳動
+    const carry = riding.token !== undefined;
+    const hop = Math.max(0, elapsed - riding.times.surface) / riding.times.step;
+    const arc = carry && pose.phase === 'swim' ? Math.sin((hop % 1) * Math.PI) : 1;
+    const tilt = carry ? CARRY_TILT + (pose.tilt - CARRY_TILT) * arc : pose.tilt;
     riding.dolphin.position.set(pose.x, pose.y, pose.z);
-    riding.dolphin.rotation.set(LEAN, 0, pose.tilt * pose.facing);
+    riding.dolphin.rotation.set(LEAN, 0, tilt * pose.facing);
     riding.dolphin.scale.set(DOLPHIN_SIZE * pose.facing, DOLPHIN_SIZE, DOLPHIN_SIZE);
 
     const mounted = pose.phase !== 'surface' || elapsed > riding.times.surface * 0.65;
-    const leaving = pose.phase === 'dive';
+    const leaving = pose.phase === 'dive' && riding.token === undefined;
     riding.rider.visible = !leaving;
     if (mounted) {
       // 坐在背鰭前面，跟著海豚的角度
       riding.rider.geometry = explorerShapes[riding.color]!.land;
       riding.dolphin.updateMatrix();
       riding.rider.position.set(0.16, 0.34, 0).applyMatrix4(riding.dolphin.matrix);
-      riding.rider.rotation.set(0, 0, pose.tilt * pose.facing * 0.5);
+      riding.rider.rotation.set(0, 0, tilt * pose.facing * 0.5);
       riding.rider.scale.setScalar(1.3);
     } else {
       riding.rider.geometry = explorerShapes[riding.color]!.sea;
