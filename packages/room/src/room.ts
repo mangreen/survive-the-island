@@ -12,12 +12,14 @@ import {
   type Action,
   type GameEvent,
   type GameSettings,
+  type CellKey,
   type GameState,
   type PlayerId,
   type PlayerView,
   type RejectReason,
   type Route,
   type Seed,
+  type TileKind,
 } from '@sti/rules';
 import { chooseAction } from './bot';
 
@@ -69,6 +71,11 @@ export interface Room {
   setAutoplay(seat: PlayerId, on: boolean): boolean;
   autoplay(seat: PlayerId): boolean;
   record(): GameRecord;
+  /**
+   * 開發者模式專用：每塊板塊的隱藏背面（HID：板塊背面是隱藏資訊，所以只有 `dev` 房間給，其他一律 null）。
+   * 只有單人離線的房間會開 dev；連線房間永遠是 null
+   */
+  peekBacks(): Readonly<Record<CellKey, TileKind>> | null;
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -115,6 +122,10 @@ export function createRoom(
     view: (seat) => viewFor(state, seat),
     actions,
     routes: (seat) => (actor() === seat ? copy(moveRoutes(state)) : []),
+    peekBacks: () =>
+      options.dev
+        ? Object.fromEntries(Object.entries(state.tiles).map(([cell, tile]) => [cell, tile.back]))
+        : null,
     submit(seat, action) {
       // 代打中的座位不收真人的動作：他回來之前由電腦走，避免兩邊同時操作
       if (seats[seat] !== 'human' || action.player !== seat || auto.has(seat)) {

@@ -8,7 +8,15 @@ import {
 } from 'react';
 import type { RenderStats } from '../scene/boardScene';
 import { colorsOf, ruleOptions } from '@sti/rules';
-import type { Action, CellKey, PlayerId, PlayerScore, PlayerView, Terrain } from '@sti/rules';
+import type {
+  Action,
+  CellKey,
+  PlayerId,
+  PlayerScore,
+  PlayerView,
+  Terrain,
+  TileKind,
+} from '@sti/rules';
 import { t } from '../i18n';
 import { describeLink, type LinkInfo } from '../online/linkInfo';
 import { edgeStyle } from './edge';
@@ -34,6 +42,8 @@ import {
 import { cardText, playerToAct, spaced, squidModeOf, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { DevRoll } from './DevRoll';
+import { DevSink } from './DevSink';
+import { backChoices, onlyBack } from './devSink';
 import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
@@ -209,10 +219,8 @@ export function GameScreen({
   clock,
 }: Props) {
   const text = t.game;
-  const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
-    session.subscribe,
-    session.getSnapshot,
-  );
+  const { view, actions, routes, step, events, history, paused, fast, devBacks } =
+    useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
@@ -238,6 +246,7 @@ export function GameScreen({
   const squidMode = squidModeOf(view.settings);
   const devOn = useDevMode();
   const devRoll = !online && devOn ? actions.find((a) => a.type === 'rollDie') : undefined;
+  const devSinkOn = !online && devOn && devBacks !== undefined;
   const items = logItems(history, {
     name,
     ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
@@ -260,7 +269,19 @@ export function GameScreen({
     subjects: readonly Subject[];
   } | null>(null);
   const chooser = asked?.step === step ? asked : null;
-  const board = boardChoices(view, actions, selection, routes);
+  // 開發者模式：翻板塊時先挑背面種類，棋盤上只剩背面相符的板塊可以選（只在這一步有效）
+  const [devBack, setDevBack] = useState<{ step: number; kind: TileKind | null }>({
+    step,
+    kind: null,
+  });
+  const backPick = devSinkOn && devBack.step === step ? devBack.kind : null;
+  const backKinds = devSinkOn ? backChoices(actions, devBacks) : [];
+  const board = boardChoices(
+    view,
+    devSinkOn ? onlyBack(actions, devBacks, backPick) : actions,
+    selection,
+    routes,
+  );
   const select = (next: Selection) => {
     setAsked(null);
     setHeld({ step, selection: next });
@@ -696,8 +717,12 @@ export function GameScreen({
           />
         )}
         {open && scene && !chooser && <StepBadges scene={scene} costs={board.costs} />}
-        {open && (deciding || (picking && !target)) && (
-          <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
+        {open && (deciding || (picking && !target) || (backKinds.length > 0 && !target)) && (
+          <Dock
+            scene={scene}
+            keepClear={urgent ? marks.focus : null}
+            message={cardMessage ?? (backKinds.length > 0 && !picking ? text.devSinkHint : null)}
+          >
             {playing &&
               board.tools.map((tool) => (
                 <button
@@ -716,6 +741,17 @@ export function GameScreen({
                 dive={ruleOptions(view.settings).dolphins === true}
                 squid={squidMode}
                 onRoll={(action) => submit(action)}
+              />
+            )}
+            {backKinds.length > 0 && (
+              <DevSink
+                choices={backKinds}
+                picked={backPick}
+                squid={squidMode}
+                onPick={(kind) => {
+                  select(NOTHING);
+                  setDevBack({ step, kind });
+                }}
               />
             )}
             {[...dockButtons].map(([label, action]) => (
