@@ -17,7 +17,7 @@ import {
   type GuestSaveCore,
 } from './game/guestSave';
 import { loadNickname } from './game/profile';
-import { canSave, loadSave } from './game/save';
+import { canSave, loadSave, replay } from './game/save';
 import { offlineStore } from './offline';
 import {
   HostLobbyScreen,
@@ -361,6 +361,16 @@ export function App() {
       <GameScreen
         key={screen.round}
         session={screen.session}
+        record={screen.record}
+        onRewind={(kept) =>
+          void enter(
+            () => openSolo(replay(kept)),
+            screen.settings,
+            screen.shuffle,
+            screen.round + 1,
+            screen.dispose,
+          )
+        }
         onLeave={back}
         // 重玩沿用這一局的設定；接續的局和開局畫面目前選的可能不同
         onRestart={() =>

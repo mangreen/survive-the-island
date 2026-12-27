@@ -42,8 +42,10 @@ import {
 import { cardText, playerToAct, spaced, squidModeOf, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
 import { DevRoll } from './DevRoll';
+import type { GameRecord } from '@sti/room';
 import { DevSink } from './DevSink';
 import { backChoices, onlyBack } from './devSink';
+import { rewindTargets, truncate, type RewindTargets, type RewindUnit } from './rewind';
 import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
@@ -194,6 +196,9 @@ function PlayerList({
 interface Props {
   readonly session: Session;
   readonly onLeave: () => void;
+  /** 開發者模式（單人離線）：取得目前整局的紀錄，和用截短的紀錄重開這一局 */
+  readonly record?: () => Promise<GameRecord>;
+  readonly onRewind?: (kept: GameRecord) => void;
   /** 用同樣的設定開新的一局 */
   readonly onRestart: () => void;
   /** 連線房間：不能暫停、不能重玩 */
@@ -210,6 +215,8 @@ interface Props {
 
 export function GameScreen({
   session,
+  record,
+  onRewind,
   onLeave,
   onRestart,
   online = false,
@@ -247,6 +254,22 @@ export function GameScreen({
   const devOn = useDevMode();
   const devRoll = !online && devOn ? actions.find((a) => a.type === 'rollDie') : undefined;
   const devSinkOn = !online && devOn && devBacks !== undefined;
+  // 開發者回溯：每走一步重算「能退到哪裡」（只有開發者模式才算）
+  const canRewind = !online && devOn && record !== undefined && onRewind !== undefined;
+  const [targets, setTargets] = useState<RewindTargets | null>(null);
+  useEffect(() => {
+    if (!canRewind) return;
+    let live = true;
+    void record().then((full) => live && setTargets(rewindTargets(full)));
+    return () => {
+      live = false;
+    };
+  }, [canRewind, record, step]);
+  const rewind = (unit: RewindUnit) => {
+    const keep = targets?.[unit];
+    if (keep === null || keep === undefined || !onRewind) return;
+    void record!().then((full) => onRewind(truncate(full, keep)));
+  };
   const items = logItems(history, {
     name,
     ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
@@ -855,6 +878,26 @@ export function GameScreen({
             <button type="button" onClick={() => scene?.resetView()}>
               {text.resetView}
             </button>
+            {canRewind && (
+              <>
+                <button
+                  type="button"
+                  title={text.devUndoHelp}
+                  disabled={targets?.decision === null || targets?.decision === undefined}
+                  onClick={() => rewind('decision')}
+                >
+                  {text.devUndoDecision}
+                </button>
+                <button
+                  type="button"
+                  title={text.devUndoHelp}
+                  disabled={targets?.turn === null || targets?.turn === undefined}
+                  onClick={() => rewind('turn')}
+                >
+                  {text.devUndoTurn}
+                </button>
+              </>
+            )}
             {!online && (
               <button type="button" onClick={askRestart}>
                 {text.restart}
