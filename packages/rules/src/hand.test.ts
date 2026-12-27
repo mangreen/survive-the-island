@@ -149,14 +149,21 @@ describe('海豚', () => {
   });
 
   it.each(['serpents', 'sharks'] as const)(
-    'HAND-1（改禁止）：%s 的格子不能走進、也不能經過',
+    'HAND-1（可經過、不可停留）：%s 的格子不能停，可以經過而且不會被咬',
     (key) => {
       const state = holding(['dolphin'], { ...setup, [key]: [B] });
-      rejects(state, dolphin(0, B, C), 'space-blocked');
       rejects(state, dolphin(0, B), 'space-blocked');
-      expect(legalActions(state).some((a) => a.type === 'playDolphin' && a.path.includes(B))).toBe(
-        false,
+      rejects(state, dolphin(0, B, C, B), 'space-blocked');
+      const options = legalActions(state).filter((a) => a.type === 'playDolphin');
+      expect(options.some((a) => a.type === 'playDolphin' && a.path.at(-1) === B)).toBe(false);
+      const through = options.find(
+        (a) => a.type === 'playDolphin' && a.path.slice(0, -1).includes(B),
       );
+      expect(through).toBeDefined();
+      // 經過那格：人還在、停在終點
+      const after = act(state, through!);
+      if (through!.type !== 'playDolphin') throw new Error('unreachable');
+      expect(where(after, 0)).toEqual(inSea(through!.path.at(-1)!));
     },
   );
 
@@ -197,14 +204,21 @@ describe('船移動', () => {
   });
 
   it.each(['serpents', 'whales'] as const)(
-    'HAND-2（改禁止）：%s 的格子不能開進、也不能經過',
+    'HAND-2（可經過、不可停留）：%s 的格子不能停，可以經過而且船不會被撞',
     (key) => {
       const state = holding(['boatMove'], { ...crew, [key]: [B] });
-      rejects(state, boatMove(0, B, C), 'space-blocked');
       rejects(state, boatMove(0, B), 'space-blocked');
-      expect(legalActions(state).some((a) => a.type === 'playBoatMove' && a.path.includes(B))).toBe(
-        false,
+      rejects(state, boatMove(0, B, C, B), 'space-blocked');
+      const options = legalActions(state).filter((a) => a.type === 'playBoatMove');
+      expect(options.some((a) => a.type === 'playBoatMove' && a.path.at(-1) === B)).toBe(false);
+      const through = options.find(
+        (a) => a.type === 'playBoatMove' && a.path.slice(0, -1).includes(B),
       );
+      expect(through).toBeDefined();
+      const after = act(state, through!);
+      if (through!.type !== 'playBoatMove') throw new Error('unreachable');
+      expect(after.boats).toEqual([{ id: 0, cell: through!.path.at(-1)! }]);
+      expect(where(after, 0)).toEqual(aboard(0));
     },
   );
 
@@ -242,6 +256,7 @@ describe('潛行', () => {
     ['有泳者', B, 'space-blocked'],
     ['有載人的船', C, 'space-blocked'],
     ['有空船', '10,0', 'space-blocked'],
+    ['有鯨魚', FAR, 'space-blocked'],
     ['陸地', LAND, 'not-sea'],
     ['原地', A, 'same-cell'],
     ['棋盤外', 'toString', 'unknown-cell'],
@@ -249,8 +264,15 @@ describe('潛行', () => {
     rejects(board(), dive('sharkDive', 0, cell), reason);
   });
 
-  it('HAND-4：只有其他生物的格子算空海格', () => {
-    expect(act(board(), dive('sharkDive', 0, FAR)).sharks).toEqual([{ id: 0, cell: FAR }]);
+  it('HAND-4（使用者 12-27 統一）：沒有人物、船，也沒有任何海洋生物的格子才算空海格', () => {
+    const state = board();
+    const targets = legalActions(state).flatMap((a) =>
+      a.type === 'playDive' && a.tile === 'sharkDive' ? [a.cell] : [],
+    );
+    expect(targets.length).toBeGreaterThan(0);
+    expect(targets).not.toContain(FAR);
+    const cell = targets[0]!;
+    expect(act(state, dive('sharkDive', 0, cell)).sharks).toEqual([{ id: 0, cell }]);
   });
 
   it('HAND-3：沒有那隻生物不能打', () => {
@@ -270,7 +292,7 @@ describe('潛行', () => {
 });
 
 describe('打手牌的合法動作', () => {
-  it('列出的每一個都能套用，路徑停在被攻擊的格子', () => {
+  it('列出的每一個都能套用，而且沒有一條路徑停在會被攻擊的格子', () => {
     const state = holding(['dolphin', 'boatMove', 'sharkDive'], {
       explorers: [
         [0, inSea(A)],
@@ -286,10 +308,8 @@ describe('打手牌的合法動作', () => {
       new Set(['skipPlay', 'playDolphin', 'playBoatMove', 'playDive']),
     );
     for (const option of options) expect(applyAction(state, option).ok).toBe(true);
-    const through = options.some(
-      (o) => o.type === 'playDolphin' && o.path.slice(0, -1).includes(B),
-    );
-    expect(through).toBe(false);
+    const stopsOnSerpent = options.some((o) => o.type === 'playDolphin' && o.path.at(-1) === B);
+    expect(stopsOnSerpent).toBe(false);
   });
 
   it('開局時沒有手牌', () => {
