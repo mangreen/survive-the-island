@@ -32,6 +32,10 @@ export interface Scenario {
   readonly serpents?: readonly string[];
   readonly sharks?: readonly string[];
   readonly whales?: readonly string[];
+  /** 巨型烏賊（會一併開啟擴充，預設「加入」模式） */
+  readonly squids?: readonly string[];
+  /** 規則設定（例如烏賊模式）；沒給就是基本規則 */
+  readonly rules?: GameSettings['rules'];
   /** 依玩家編號給手牌 */
   readonly hands?: GameState['hands'];
   /** 有給的話取代整座島 */
@@ -43,8 +47,10 @@ const pieces = (cells: readonly string[] = []): Piece[] => cells.map((cell, id) 
 /** 直接擺出一個盤面，輪到玩家 0 移動。沒指定的生物就是沒有。 */
 export function scenario(setup: Scenario): GameState {
   const base = newGame(4);
+  const rules = setup.rules ?? (setup.squids ? { squid: 'add' as const } : undefined);
   const state: GameState = {
     ...base,
+    ...(rules && { settings: { ...base.settings, rules } }),
     explorers: setup.explorers.map(([owner, at], id) => ({
       id,
       owner,
@@ -58,6 +64,7 @@ export function scenario(setup: Scenario): GameState {
     serpents: pieces(setup.serpents),
     sharks: pieces(setup.sharks),
     whales: pieces(setup.whales),
+    ...(setup.squids && { squids: pieces(setup.squids), squidsPlaced: setup.squids.length }),
     nextIds: {
       boat: setup.boats?.length ?? 0,
       shark: setup.sharks?.length ?? 0,

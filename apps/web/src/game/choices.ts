@@ -22,6 +22,8 @@ export type Subject = { readonly key: string; readonly cell: CellKey | null } & 
   | { readonly kind: 'explorer'; readonly id: number }
   | { readonly kind: 'boat'; readonly id: number }
   | { readonly kind: 'creature'; readonly creature: Creature; readonly id: number }
+  | { readonly kind: 'dolphin'; readonly id: number }
+  | { readonly kind: 'squid'; readonly id: number }
   /** 不用選棋子、直接點格子的步驟（放船、沉地形） */
   | { readonly kind: 'cell' }
 );
@@ -89,6 +91,18 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     id,
     cell: view[`${creature}s`].find((p) => p.id === id)!.cell,
   });
+  const squidSubject = (id: number): Subject => ({
+    key: `squid:${id}`,
+    kind: 'squid',
+    id,
+    cell: (view.squids ?? []).find((p) => p.id === id)!.cell,
+  });
+  const dolphinSubject = (id: number): Subject => ({
+    key: `dolphin:${id}`,
+    kind: 'dolphin',
+    id,
+    cell: view.dolphins.find((d) => d.id === id)!.cell,
+  });
   const make = (subject: Subject, target: Target, tool: Tool | null = null): Choice => ({
     action,
     steps: [action],
@@ -104,6 +118,7 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
       return make({ key, kind: 'value', color, value, cell: null }, action.cell);
     }
     case 'placeBoat':
+    case 'placeSquid':
     case 'sinkTile':
       return make(CELL_SUBJECT, action.cell);
     case 'moveExplorer': {
@@ -119,20 +134,69 @@ export function choiceOf(view: PlayerView, action: Action, isle?: number): Choic
     }
     case 'moveBoat':
       return make(boatSubject(action.boat), action.cell);
+    case 'driftBoat':
+      return make(boatSubject(action.boat), (view.phase as { cell: CellKey }).cell);
     case 'moveCreature': {
       const die = (view.phase as { die: Creature }).die;
+      if (action.squid) {
+        // 原地不動：不把所在格當目的地，改成獨立的按鈕（見 labels.buttonLabel）
+        if (action.path.length === 0) return null;
+        const subject = squidSubject(action.creature);
+        return make(subject, action.path.at(-1)!);
+      }
       return make(creatureSubject(die, action.creature), action.path.at(-1)!);
+    }
+    case 'diveMove': {
+      const { piece } = action;
+      // 烏賊原地攻擊：不把所在格當目的地，改成獨立的按鈕（見 labels.buttonLabel）
+      if (piece.kind === 'squid' && action.path.length === 0) return null;
+      const subject =
+        piece.kind === 'boat'
+          ? boatSubject(piece.id)
+          : piece.kind === 'dolphin'
+            ? dolphinSubject(piece.id)
+            : piece.kind === 'squid'
+              ? squidSubject(piece.id)
+              : creatureSubject(piece.kind, piece.id);
+      return make(subject, action.path.at(-1) ?? subject.cell!);
+    }
+    case 'squidEat': {
+      // 烏賊吃哪個人物：點那個人物（同格好幾個會跳出選單），再確認
+      const subject = explorerSubject(action.explorer);
+      return make(subject, subject.cell!);
     }
     case 'playDolphin':
       return make(explorerSubject(action.explorer), action.path.at(-1)!, 'dolphin');
     case 'playBoatMove':
       return make(boatSubject(action.boat), action.path.at(-1)!, 'boatMove');
     case 'playDive':
+      // 鯨魚潛行也能移烏賊（烏賊取代鯨魚時鯨魚不存在）：棋子是烏賊
       return make(
-        creatureSubject(DIVE_CREATURE[action.tile], action.creature),
+        action.squid
+          ? squidSubject(action.creature)
+          : creatureSubject(DIVE_CREATURE[action.tile], action.creature),
         action.cell,
         action.tile,
       );
+    default:
+      return null;
+  }
+}
+
+/**
+ * 專屬某個棋子的按鈕（海豚改保護、烏賊原地攻擊）屬於哪個棋子；其他按鈕回傳 null。
+ * 這種按鈕只在選到那個棋子時出現，免得選烏賊卻看到海豚的選項。
+ */
+export function buttonOwner(action: Action): string | null {
+  switch (action.type) {
+    case 'diveSwitch':
+      return `dolphin:${action.dolphin}`;
+    case 'moveCreature':
+      return action.squid && action.path.length === 0 ? `squid:${action.creature}` : null;
+    case 'diveMove':
+      return action.piece.kind === 'squid' && action.path.length === 0
+        ? `squid:${action.piece.id}`
+        : null;
     default:
       return null;
   }
@@ -164,29 +228,20 @@ function distinct(choices: readonly Choice[]): Choice[] {
   const length = ({ action, steps }: Choice) =>
     'path' in action ? action.path.length : steps.length;
   for (const choice of choices) {
-    const kind = 'to' in choice.action ? choice.action.to.kind : '';
-    const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind}`;
+    const { action } = choice;
+    const kind = 'to' in action ? action.to.kind : '';
+    // 帶不帶海豚、保護誰，結果不同，不能當成同一個做法
+    const extra =
+      action.type === 'moveExplorer'
+        ? action.dolphin === true
+        : action.type === 'diveMove'
+          ? (action.protect ?? '')
+          : '';
+    const key = `${choice.tool} ${choice.subject.key} ${choice.target} ${kind} ${extra}`;
     const old = kept.get(key);
     if (!old || length(choice) < length(old)) kept.set(key, choice);
   }
   return [...kept.values()];
-}
-
-/**
- * 生物走出去又繞回原地：和「不移動」一樣，只是白花步數，不列成目標（直接選不移動就好）。
- * 原地還有人或船時留著，因為停下來會攻擊他們，和不移動不一樣。這只影響畫面，引擎的合法動作不變。
- */
-export function isPointlessLoop(view: PlayerView, action: Action): boolean {
-  if (action.type !== 'moveCreature' || action.path.at(-1) === undefined) return false;
-  const die = (view.phase as { die: Creature }).die;
-  const start = view[`${die}s`].find((p) => p.id === action.creature)?.cell;
-  if (start === undefined || action.path.at(-1) !== start) return false;
-  const crowded =
-    view.boats.some((boat) => boat.cell === start) ||
-    view.explorers.some(
-      (e) => (e.at.kind === 'sea' || e.at.kind === 'tile') && e.at.cell === start,
-    );
-  return !crowded;
 }
 
 /** routes 是房間算出的多步走法；有給的話，移動以它為準 */
@@ -202,7 +257,6 @@ export function boardChoices(
     if (routes.length > 0 && (action.type === 'moveExplorer' || action.type === 'moveBoat')) {
       continue;
     }
-    if (isPointlessLoop(view, action)) continue;
     const choice = choiceOf(view, action);
     if (choice) parsed.push(choice);
     else buttons.push(action);
@@ -228,7 +282,28 @@ export function boardChoices(
   const pending = mine
     .filter((c) => c.target === selection.target)
     .map(({ action, steps }): Move => ({ action, steps }));
-  return { tools, subjects, selected, targets, costs, pending, buttons };
+  // 專屬某個棋子的按鈕：那個棋子可以選、而現在沒選它時先收起來（沒得選時照常顯示，避免唯一的動作消失）
+  const shown = buttons.filter((action) => {
+    const owner = buttonOwner(action);
+    return owner === null || selected?.key === owner || !subjects.some((s) => s.key === owner);
+  });
+  return { tools, subjects, selected, targets, costs, pending, buttons: shown };
+}
+
+/**
+ * 烏賊吃人：選到人物就直接問要不要吃（紅框確認），不先停在黃框。
+ * 其他動作原樣回傳。
+ */
+export function settleSelection(
+  view: PlayerView,
+  actions: readonly Action[],
+  next: Selection,
+  routes: readonly Route[] = [],
+): Selection {
+  if (next.subject === null || next.target !== null) return next;
+  if (!actions.some((a) => a.type === 'squidEat')) return next;
+  const { targets } = boardChoices(view, actions, next, routes);
+  return targets.length === 1 ? { ...next, target: targets[0]! } : next;
 }
 
 export type TapResult =

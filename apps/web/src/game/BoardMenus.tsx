@@ -98,10 +98,15 @@ export function Dock({ scene, keepClear, message, children }: DockProps) {
       role="group"
       aria-label={t.game.decisions}
     >
-      <div className={message ? 'dock-card' : 'dock-row'}>
-        {message && <p role="status">{message}</p>}
-        {children}
-      </div>
+      {message ? (
+        // 通知卡片版型：說明自己一排，按鈕集中放在下面一塊；放不下的按鈕自動換行並拉滿那一行
+        <div className="dock-card">
+          <p role="status">{message}</p>
+          <div className="dock-actions">{children}</div>
+        </div>
+      ) : (
+        <div className="dock-row">{children}</div>
+      )}
     </div>
   );
 }

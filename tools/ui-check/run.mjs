@@ -7,7 +7,7 @@
  * 需要環境裡已經裝好的 playwright 與 Chromium（不是本專案的依賴，CI 不跑）。
  * 為了讓軟體繪圖的環境跑得動，畫面每 250ms 才畫一次，所以不能用來量幀率或看動畫順不順。
  */
-/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle */
+/* global process, URL, window, document, innerWidth, innerHeight, performance, setTimeout, getComputedStyle, localStorage */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -23,7 +23,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../apps/web');
 
 const SIZES = ['390x844', '844x390', '768x1024', '1366x768', '1920x1080'];
-const FRAME_MS = 250;
+const FRAME_MS = Number(process.env.FRAME_MS ?? 250);
 /** 總覽圖裡每張截圖縮到這個高度 */
 const THUMB = 270;
 
@@ -151,11 +151,14 @@ async function run(name, size) {
     ? JSON.parse(readFileSync(join(here, 'positions', `${scenario.position}.json`), 'utf8'))
     : undefined;
   await page.addInitScript(
-    ([saved, ms]) => {
+    ([saved, ms, slow]) => {
       window.uiCheckPosition = saved;
-      window.requestAnimationFrame = (draw) => setTimeout(() => draw(performance.now()), ms);
+      // SLOW=0.15：畫面上的時間只走 15%，演出慢動作，截圖才抓得到每個階段
+      const start = performance.now();
+      const clock = () => start + (performance.now() - start) * slow;
+      window.requestAnimationFrame = (draw) => setTimeout(() => draw(clock()), ms);
     },
-    [position, FRAME_MS],
+    [position, FRAME_MS, Number(process.env.SLOW ?? 1)],
   );
 
   /** 用程式按按鈕：不必等軟體繪圖的畫面靜止 */
@@ -173,7 +176,20 @@ async function run(name, size) {
   // 要試斷網的情境用自己的伺服器，關掉它就是真的連不到
   const own = scenario.ownServer ? await serve() : null;
   try {
-    await page.goto((own ?? shared).url);
+    // QUALITY=low|medium|high：先把畫質存進這台裝置再開頁面
+    if (process.env.QUALITY)
+      await page.addInitScript((choice) => {
+        localStorage.setItem('sti.quality', JSON.stringify({ choice, cap: 'high' }));
+      }, process.env.QUALITY);
+    // DEV=1：開發者模式（擲骰直接選骰面）先開著
+    if (process.env.DEV)
+      await page.addInitScript(() => {
+        localStorage.setItem('sti.dev', JSON.stringify({ on: true }));
+      });
+    const query = process.env.QUERY ?? '';
+    // DEV=1 要同時帶 ?dev=1，開發者模式才看得到（多一道保險）
+    const search = process.env.DEV ? (query ? `${query}&dev=1` : '?dev=1') : query;
+    await page.goto((own ?? shared).url + search);
     // 沒有固定局面的情境停在開局畫面
     if (position) await press(page.getByRole('button', { name: '開始遊戲' }));
     const note = (text) => notes.push(text);

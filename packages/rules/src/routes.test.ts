@@ -54,7 +54,7 @@ describe('一次走到底的路線', () => {
     }
   });
 
-  it('載人的船繞開海蛇：不會替玩家穿過去', () => {
+  it('載人的船繞開海蛇：不會穿過去，也不能開進那一格', () => {
     const state = scenario({
       explorers: [[0, aboard(0)]],
       boats: [WEST],
@@ -63,8 +63,8 @@ describe('一次走到底的路線', () => {
     const around = sailTo(moveRoutes(state), EAST)!;
     expect(around.steps).toHaveLength(3);
     expect(cellsOf(around)).not.toContain(MIDDLE);
-    // 開進海蛇那一格仍然是合法的終點，要不要去由玩家決定
-    expect(sailTo(moveRoutes(state), MIDDLE)!.steps).toHaveLength(1);
+    // 開進海蛇那一格不再是合法終點（使用者 12-26 禁止自殺移動）
+    expect(sailTo(moveRoutes(state), MIDDLE)).toBeUndefined();
   });
 
   it('空船不受海蛇影響，直接穿過去', () => {
@@ -87,6 +87,49 @@ describe('一次走到底的路線', () => {
       kind: 'safe',
       isle: isleOf(LANDING),
     });
+  });
+
+  it('受海豚保護的泳者：帶著海豚游和把海豚留下是兩條不同的路線', () => {
+    const base = scenario({ explorers: [[0, { kind: 'sea', cell: '-8,0' }]] });
+    const state: GameState = {
+      ...base,
+      settings: { ...base.settings, rules: { dolphins: true } },
+      dolphins: [{ id: 0, cell: '-8,0', protects: 0 }],
+      dolphinsPlaced: 1,
+    };
+    const routes = moveRoutes(state).filter(({ steps }) => {
+      const last = steps.at(-1)!;
+      return last.type === 'moveExplorer' && last.to.kind === 'sea' && last.to.cell === '-9,-1';
+    });
+    const carries = routes.map(({ steps }) => {
+      const last = steps.at(-1)!;
+      return last.type === 'moveExplorer' && last.dolphin === true;
+    });
+    expect(carries.sort()).toEqual([false, true]);
+  });
+
+  it('受海豚保護的泳者：帶著海豚可以一次走到有海蛇或鯊魚的格子，不帶就不行', () => {
+    const base = scenario({
+      explorers: [[0, { kind: 'sea', cell: '-8,0' }]],
+      sharks: ['-9,-1'],
+      serpents: ['-9,1'],
+    });
+    const state: GameState = {
+      ...base,
+      settings: { ...base.settings, rules: { dolphins: true } },
+      dolphins: [{ id: 0, cell: '-8,0', protects: 0 }],
+      dolphinsPlaced: 1,
+    };
+    const ends = moveRoutes(state).flatMap(({ steps }) => {
+      const last = steps.at(-1)!;
+      return steps.length === 1 && last.type === 'moveExplorer' && last.to.kind === 'sea'
+        ? [`${last.to.cell} ${last.dolphin === true ? '帶' : '不帶'}`]
+        : [];
+    });
+    expect(ends).toContain('-9,-1 帶');
+    expect(ends).toContain('-9,1 帶');
+    expect(ends).not.toContain('-9,-1 不帶');
+    expect(ends).not.toContain('-9,1 不帶');
   });
 
   it('不是移動步驟就沒有路線', () => {

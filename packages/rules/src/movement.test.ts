@@ -203,23 +203,23 @@ describe('泳者', () => {
   });
 
   it.each([
-    ['海蛇', { serpents: [B] }, 'serpent'],
-    ['鯊魚', { sharks: [B] }, 'shark'],
-  ])('MOVE-10：游進有%s的海格立刻離場', (_, creatures, cause) => {
+    ['海蛇', { serpents: [B] }],
+    ['鯊魚', { sharks: [B] }],
+  ])('MOVE-10（改禁止）：不能自己游進有%s的海格', (_, creatures) => {
     const state = scenario({ explorers: [[0, inSea(A)]], ...creatures });
-    const result = applyAction(state, move(0, toSea(B)));
-    expect(result.ok && where(result.state, 0)).toEqual({ kind: 'lost' });
-    expect(result.ok && result.events).toContainEqual({
-      type: 'explorerLost',
-      cause,
-      explorerId: 0,
-      cell: B,
-    });
+    rejects(state, move(0, toSea(B)), 'space-blocked');
+    expect(
+      legalActions(state).some(
+        (a) => a.type === 'moveExplorer' && a.to.kind === 'sea' && a.to.cell === B,
+      ),
+    ).toBe(false);
   });
 
-  it('MOVE-10：跳進或下到鯊魚所在的海格也一樣；鯨魚不影響泳者', () => {
+  it('MOVE-10：從船上跳進、從陸地下到鯊魚所在的海格一樣不行；鯨魚不影響泳者', () => {
     const jump = scenario({ explorers: [[0, aboard(0)]], boats: [A], sharks: [A] });
-    expect(where(act(jump, move(0, toSea(A))), 0)).toEqual({ kind: 'lost' });
+    rejects(jump, move(0, toSea(A)), 'space-blocked');
+    const down = scenario({ explorers: [[0, onTile(LAND)]], sharks: [A] });
+    rejects(down, move(0, toSea(A)), 'space-blocked');
     const whale = scenario({ explorers: [[0, onTile(LAND)]], whales: [A] });
     expect(where(act(whale, move(0, toSea(A))), 0)).toEqual(inSea(A));
   });
@@ -267,16 +267,13 @@ describe('開船', () => {
   });
 
   it.each([
-    ['海蛇', { serpents: [B] }, { kind: 'lost' }],
-    ['鯨魚', { whales: [B] }, { kind: 'sea', cell: B }],
-    ['鯨魚和鯊魚', { whales: [B], sharks: [B] }, { kind: 'lost' }],
-  ])('MOVE-13：載人的船開進有%s的海格', (_, creatures, after) => {
-    const state = act(
-      scenario({ explorers: [[0, aboard(0)]], boats: [A], ...creatures }),
-      sail(0, B),
-    );
-    expect(state.boats).toEqual([]);
-    expect(where(state, 0)).toEqual(after);
+    ['海蛇', { serpents: [B] }],
+    ['鯨魚', { whales: [B] }],
+    ['鯨魚和鯊魚', { whales: [B], sharks: [B] }],
+  ])('MOVE-13（改禁止）：載人的船不能開進有%s的海格', (_, creatures) => {
+    const state = scenario({ explorers: [[0, aboard(0)]], boats: [A], ...creatures });
+    rejects(state, sail(0, B), 'space-blocked');
+    expect(legalActions(state).some((a) => a.type === 'moveBoat' && a.cell === B)).toBe(false);
   });
 
   it('MOVE-13：只有鯊魚不影響載人的船；空船不受海蛇和鯨魚影響', () => {
@@ -290,12 +287,6 @@ describe('開船', () => {
       expect(act(empty, sail(0, B)).boats).toEqual([{ id: 0, cell: B }]);
     }
   });
-
-  it('MOVE-6：開船撞鯨魚而落水、還沒用過那一次的人仍可游', () => {
-    let state = scenario({ explorers: [[0, aboard(0)]], boats: [A], whales: [B] });
-    state = act(state, sail(0, B));
-    expect(where(act(state, move(0, toSea(C))), 0)).toEqual(inSea(C));
-  });
 });
 
 describe('上到生物旁的空船', () => {
@@ -304,46 +295,35 @@ describe('上到生物旁的空船', () => {
     ['同格海裡', inSea(A)],
   ];
 
-  it.each(starts)('MOVE-17：從%s上到海蛇旁的空船，船、上船的人和該格泳者都離場', (_, from) => {
-    const state = act(
-      scenario({
-        explorers: [
-          [0, from],
-          [1, inSea(A)],
-        ],
-        boats: [A],
-        serpents: [A],
-      }),
-      move(0, toBoat(0)),
+  it.each(starts)('MOVE-17（改禁止）：從%s不能上海蛇同格的空船', (_, from) => {
+    const state = scenario({ explorers: [[0, from]], boats: [A], serpents: [A] });
+    rejects(state, move(0, toBoat(0)), 'space-blocked');
+    expect(legalActions(state).some((a) => a.type === 'moveExplorer' && a.to.kind === 'boat')).toBe(
+      false,
     );
-    expect(state.boats).toEqual([]);
-    expect([where(state, 0), where(state, 1)]).toEqual([{ kind: 'lost' }, { kind: 'lost' }]);
   });
 
-  it.each(starts)('MOVE-18：從%s上到鯨魚旁的空船，船毀、人落水且這回合停止行動', (_, from) => {
-    const result = applyAction(
-      scenario({ explorers: [[0, from]], boats: [A], whales: [A] }),
-      move(0, toBoat(0)),
+  it.each(starts)('MOVE-18（改禁止）：從%s不能上鯨魚同格的空船', (_, from) => {
+    const state = scenario({ explorers: [[0, from]], boats: [A], whales: [A] });
+    rejects(state, move(0, toBoat(0)), 'space-blocked');
+    expect(legalActions(state).some((a) => a.type === 'moveExplorer' && a.to.kind === 'boat')).toBe(
+      false,
     );
-    if (!result.ok) throw new Error(result.reason);
-    expect(result.state.boats).toEqual([]);
-    expect(where(result.state, 0)).toEqual(inSea(A));
-    expect(result.events).toContainEqual({
-      type: 'boatDestroyed',
-      cause: 'whale',
-      boatId: 0,
-      cell: A,
-    });
-    rejects(result.state, move(0, toSea(B)), 'already-moved');
   });
 
-  it('MOVE-18：從別艘船上過去也一樣；該格有鯊魚時離場', () => {
+  it('MOVE-17/18：從別艘船上過去也一樣，海蛇、鯨魚同格都不行', () => {
+    for (const creatures of [{ serpents: [A] }, { whales: [A] }, { whales: [A], sharks: [A] }]) {
+      const state = scenario({ explorers: [[0, aboard(1)]], boats: [A, B], ...creatures });
+      rejects(state, move(0, toBoat(0)), 'space-blocked');
+    }
+  });
+
+  it('只有鯊魚的格子仍可上空船（鯊魚不吃船）；同格的其他空船不受影響', () => {
     const state = act(
-      scenario({ explorers: [[0, aboard(1)]], boats: [A, B], whales: [A], sharks: [A] }),
+      scenario({ explorers: [[0, inSea(A)]], boats: [A], sharks: [A], whales: [B] }),
       move(0, toBoat(0)),
     );
-    expect(state.boats).toEqual([{ id: 1, cell: B }]);
-    expect(where(state, 0)).toEqual({ kind: 'lost' });
+    expect(where(state, 0)).toEqual(aboard(0));
   });
 });
 

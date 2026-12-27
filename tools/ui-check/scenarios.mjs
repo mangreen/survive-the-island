@@ -153,7 +153,7 @@ export const SCENARIOS = {
       await target(page, '下').or(values).first().waitFor();
       if ((await values.count()) > 0) await press(values);
       await press(target(page, '下'));
-      await press(page.getByRole('button', { name: '確認放這裡' }));
+      await press(page.getByRole('button', { name: '確認放人' }));
       for (let i = 0; i < 4; i++) await shot(`drop${i}`);
     },
   },
@@ -223,6 +223,21 @@ export const SCENARIOS = {
       if (JSON.parse(quality ?? '{}').choice !== 'low')
         throw new Error(`畫質沒有存下來：${quality}`);
       note(`畫質：${quality}`);
+      // 全螢幕：開了就真的進全螢幕，再按一次離開（不支援的瀏覽器不顯示這一列）
+      const full = panel.getByRole('checkbox', { name: '全螢幕' });
+      if ((await full.count()) > 0) {
+        const inFull = () => page.evaluate(() => document.fullscreenElement !== null);
+        await press(full);
+        await page.waitForTimeout(400);
+        if (!(await inFull())) throw new Error('打開「全螢幕」後應該進入全螢幕');
+        if (!(await full.isChecked())) throw new Error('進入全螢幕後開關應該是開的');
+        await press(full);
+        await page.waitForTimeout(400);
+        if (await inFull()) throw new Error('關掉「全螢幕」後應該離開全螢幕');
+        note('全螢幕：進入／離開正常');
+      } else {
+        note('全螢幕：這個瀏覽器不支援，沒有顯示開關');
+      }
       await shot('off');
       await press(
         page
@@ -290,6 +305,99 @@ export const SCENARIOS = {
   },
 };
 
+/** 潛水骰（挑戰 #6）：固定局面停在擲完潛水骰、要選棋子移動的那一步 */
+for (const name of ['dive-dolphin', 'dive-creature']) {
+  SCENARIOS[name] = {
+    position: name,
+    async run({ page, press, shot, note }) {
+      const pieces = page.locator('.actions .piece-list button');
+      await pieces.first().waitFor({ state: 'attached' });
+      await page.waitForTimeout(800);
+      const prompt = await page.evaluate(
+        () => document.querySelector('.dock-card, .dock-row, .actions .prompt')?.textContent ?? '',
+      );
+      note(prompt.replace(/\s+/g, ' ').trim());
+      await shot('start');
+      await press(pieces.first());
+      await shot('pick');
+      await press(target(page, '下'));
+      await shot('target');
+      const confirms = page.locator('.popup .primary');
+      note(`確認按鈕 ${await confirms.count()} 個：${(await confirms.allInnerTexts()).join('／')}`);
+      await press(confirms.first());
+      await page.waitForTimeout(1500);
+      await shot('moved');
+      // 換電腦擲骰：兩顆骰子在翻滾、停下
+      const dice = page.locator('.dice-show');
+      await dice.waitFor({ state: 'attached', timeout: 30_000 });
+      await shot('rolling');
+      await page.waitForTimeout(1500);
+      await shot('rolled');
+    },
+  };
+}
+
+/** 潛水骰把海豚移到別格：選海豚、選目的地、確認，連拍躍出水面的幾個畫面（接管頁面時鐘，一格一格推進） */
+SCENARIOS['dive-leap'] = {
+  position: 'dive-dolphin',
+  async run({ page, press, shot, note }) {
+    const pieces = page.locator('.actions .piece-list button');
+    await pieces.first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(600);
+    const count = await pieces.count();
+    for (let i = 0; i < count; i++) {
+      const label = await pieces.nth(i).innerText();
+      if (!label.includes('海豚')) continue;
+      await press(pieces.nth(i));
+      await press(target(page, '下'));
+      note(`確認按鈕：${(await page.locator('.popup .primary').allInnerTexts()).join('／')}`);
+      // 截圖本身要幾百毫秒，演出早就演完了；所以先把頁面的時鐘接管，自己一格一格推進
+      await page.clock.install();
+      await page.clock.runFor(50);
+      await page.evaluate(() => document.querySelector('.popup .primary')?.click());
+      for (let n = 1; n <= 4; n++) {
+        await page.clock.runFor(150);
+        await shot(`leap-${n}`);
+      }
+      return;
+    }
+    note('這個局面沒有可選的海豚');
+  },
+};
+
+/** 受保護的泳者帶著海豚一起游：選人、選目的地、挑「帶海豚」，演出和海豚移動卡一樣跳過去 */
+SCENARIOS['dive-carry'] = {
+  position: 'dive-carry',
+  async run({ page, press, shot, note }) {
+    const pieces = page.locator('.actions .piece-list button');
+    await pieces.first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(600);
+    const count = await pieces.count();
+    for (let i = 0; i < count; i++) {
+      await press(pieces.nth(i));
+      // 一個一個目標看過去，找到有「帶海豚」的那個
+      for (let t = 0; t < 14; t++) {
+        await press(target(page, '下'));
+        const confirms = page.locator('.popup .primary');
+        const labels = await confirms.allInnerTexts();
+        if (labels.some((x) => x.includes('帶海豚'))) {
+          note(`確認按鈕：${labels.join('／')}`);
+          await shot('choose');
+          await press(confirms.filter({ hasText: '帶海豚' }).first());
+          await page.waitForTimeout(500);
+          await shot('ride-1');
+          await page.waitForTimeout(700);
+          await shot('ride-2');
+          await page.waitForTimeout(1500);
+          await shot('after');
+          return;
+        }
+      }
+    }
+    throw new Error('找不到可以帶海豚游的目的地');
+  },
+};
+
 /**
  * 生物的場面（咬船、吃人、被擊退、翻出生物）：固定局面停在電腦動手的前一步，
  * 載入後每隔一小段拍一張，看整段演出。局面用 findShows 之類的方式從電腦對電腦的對局裡找出來。
@@ -302,6 +410,10 @@ const TRAVELS = [
   'creature-shark',
   'creature-whale',
   'creature-serpent',
+  'squid-move',
+  'squid-dive',
+  'squid-move-defend',
+  'squid-move-defend2',
   'dive-shark',
   'dive-whale',
   'boat-riders',
@@ -312,13 +424,20 @@ const TRAVELS = [
   'explorer-safe',
 ];
 
+const LIVE_CLICK = {
+  'attack-squid-eat': '知道了',
+  'repel-squid': '使用防禦',
+};
+
 for (const name of [
   ...TRAVELS.map((travel) => `travel-${travel}`),
   'attack-whale-boat',
   'attack-serpent-eat',
   'attack-serpent-boat-eat',
   'attack-shark-eat',
+  'attack-squid-eat',
   'repel-shark',
+  'repel-squid',
   'surface-whale',
   'surface-shark',
   'sink-people',
@@ -330,10 +449,21 @@ for (const name of [
     position: fixture,
     async run({ page, shot }) {
       await page.locator('.game').waitFor();
+      // PAUSE=1：先按暫停，電腦不會往下走蓋掉這一步的演出（SLOW 只放慢畫面時間，不放慢電腦的計時）
+      if (process.env.PAUSE) await page.getByRole('button', { name: '暫停' }).click();
+      // RESUME=1：載入後先暫停，等畫面穩定再繼續，電腦的下一步（局面停在它的前一步）就從頭拍到尾
+      if (process.env.RESUME) {
+        await page.getByRole('button', { name: '暫停' }).click();
+        await page.waitForTimeout(2500);
+        await page.getByRole('button', { name: '繼續' }).click();
+      }
+      // 有些局面停在真人的決定上（要不要防禦），按下去才現場演出這一步，棋子都還在盤面上
+      const press = LIVE_CLICK[name];
+      if (press) await page.getByRole('button', { name: press }).click();
       // CLIP=x,y,寬,高：只拍演出的那一塊，拍得快，才抓得到動作的每個階段
       const clip =
         process.env.CLIP === 'full' ? [0, 0, 1366, 768] : process.env.CLIP?.split(',').map(Number);
-      for (let frame = 0; frame < (clip ? 40 : 12); frame++) {
+      for (let frame = 0; frame < (clip ? Number(process.env.CLIP_FRAMES ?? 40) : 12); frame++) {
         if (clip) {
           const [x, y, width, height] = clip;
           const file = `${process.env.CLIP_OUT}/${name}-c${String(frame).padStart(2, '0')}.jpg`;
@@ -351,3 +481,149 @@ for (const name of [
     },
   };
 }
+
+/** 翻板放上巨型烏賊：綠框海格、選格、確認按鈕有字；放下後烏賊一直在場上 */
+SCENARIOS['squid-place'] = {
+  position: 'squid-place-human',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(800);
+    await shot('prompt');
+    await press(target(page, '下'));
+    await page.waitForTimeout(400);
+    const confirms = page.locator('.popup .primary');
+    note(`確認按鈕：${(await confirms.allInnerTexts()).join('／')}`);
+    await shot('chosen');
+    await press(confirms.first());
+    await page.waitForTimeout(1500);
+    await shot('placing');
+    await page.waitForTimeout(4000);
+    await shot('after');
+  },
+};
+
+/** 烏賊要吃人時，玩家自己選吃哪一個 */
+SCENARIOS['squid-eat-choose'] = {
+  position: 'squid-eat-human',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(800);
+    await shot('prompt');
+    const pieces = page.locator('.actions .piece-list button');
+    note(`可選的人物：${(await pieces.allInnerTexts()).join('／')}`);
+    await press(pieces.first());
+    await press(target(page, '下'));
+    await page.waitForTimeout(400);
+    note(`確認按鈕：${(await page.locator('.popup .primary').allInnerTexts()).join('／')}`);
+    await shot('chosen');
+  },
+};
+
+/** 骰子的鯨魚面：烏賊取代＝整面烏賊；加入＝對角切成鯨魚、烏賊。凍結翻滾動畫，直接看停下的那一面 */
+for (const name of ['addDie', 'replaceDie', 'addDive', 'replaceDive']) {
+  SCENARIOS[`die-${name}`] = {
+    position: `die-${name}`,
+    async run({ page, shot, note }) {
+      await page.addStyleTag({ content: '.die{animation:none !important}' });
+      await page.locator('.dice-show').waitFor({ timeout: 20_000 });
+      const box = await page.locator('.dice-show .die-view').first().boundingBox();
+      note(`說明文字：${await page.locator('.dice-caption').innerText()}`);
+      // 骰子的位置會浮動：以第一顆骰子為準，往旁邊與下方多截一些
+      await shot('face', {
+        clip: { x: box.x - 20, y: box.y - 20, width: box.width * 3.2, height: box.height + 110 },
+      });
+    },
+  };
+}
+
+/** 烏賊移動後問真人要不要防禦：被攻擊的那一格上要看得到烏賊 */
+SCENARIOS['squid-defend'] = {
+  position: 'squid-defend-human',
+  async run({ page, shot }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(1500);
+    await shot('ask');
+    await page.waitForTimeout(3000);
+    await shot('later');
+  },
+};
+
+/** 詢問卡（dock-card）：說明自己一排、按鈕放在下面；潛水骰海星（任選）場上的烏賊也要能選 */
+SCENARIOS['dock-card'] = {
+  position: 'dock-card-starfish',
+  async run({ page, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(1500);
+    const card = page.locator('.dock-card');
+    note(`卡片說明：${(await card.locator('p').allInnerTexts()).join('')}`);
+    note(`卡片按鈕：${(await card.locator('.dock-actions button').allInnerTexts()).join('／')}`);
+    await shot('card');
+  },
+};
+
+/** 開發者模式：單人離線擲骰時，操作區有「指定骰面」（DEV=1 先開著） */
+for (const [name, position] of [
+  ['die', 'dev-roll-die'],
+  ['dive', 'dev-roll-dive'],
+]) {
+  SCENARIOS[`dev-roll-${name}`] = {
+    position,
+    async run({ page, shot, note }) {
+      await page.locator('.game').waitFor();
+      await page.waitForTimeout(4000);
+      note(`指定骰面按鈕：${(await page.locator('.dev-roll button').allInnerTexts()).join('／')}`);
+      await shot('panel');
+    },
+  };
+}
+
+/** 開發者模式：單人離線翻板塊時，操作區有「背面」篩選（DEV=1 先開著） */
+SCENARIOS['dev-sink'] = {
+  position: 'dev-sink',
+  async run({ page, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(2500);
+    const picker = page.locator('.dev-sink__select select');
+    note(
+      `背面（下拉選單）：${(await page.locator('.dev-sink__select option').allInnerTexts()).join('／')}`,
+    );
+    await shot('all');
+    await picker.selectOption({ index: 1 });
+    await page.waitForTimeout(600);
+    note(`有 ${await page.locator('.actions select option, .target-count').count()} 個選項區`);
+    await shot('filtered');
+  },
+};
+
+/** 開發者模式：在「紀錄」點一件事回到那之後（DEV=1 先開著；從沉板塊那一步開始） */
+SCENARIOS['dev-rewind'] = {
+  position: 'dev-sink',
+  async run({ page, press, shot, note }) {
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(2500);
+    const first = async () => {
+      const dock = page.locator('.dock').first();
+      return (await dock.count())
+        ? (await dock.innerText()).replace(/\s+/g, ' ').slice(0, 50)
+        : '（沒有提示卡）';
+    };
+    const tab = page.getByRole('button', { name: '紀錄', exact: true });
+    note(`起點：${await first()}`);
+    await press(tab);
+    await page.waitForTimeout(500);
+    const rows = page.locator('.log-row');
+    note(
+      `可點的紀錄列：${await rows.count()}；提示：${await page.locator('.log-hint').innerText()}`,
+    );
+    await shot('log');
+    await press(rows.nth(Math.max(0, (await rows.count()) - 3)));
+    await page.waitForTimeout(300);
+    note(`確認列：${await page.locator('.log-confirm > span').innerText()}`);
+    await shot('confirm');
+    await press(page.locator('.log-confirm button').first());
+    await page.locator('.game').waitFor();
+    await page.waitForTimeout(3500);
+    note(`回溯後的提示：${await first()}；紀錄列：${await page.locator('.log-list li').count()}`);
+    await shot('after');
+  },
+};

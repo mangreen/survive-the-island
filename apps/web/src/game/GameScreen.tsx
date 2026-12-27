@@ -7,11 +7,20 @@ import {
   type ReactNode,
 } from 'react';
 import type { RenderStats } from '../scene/boardScene';
-import { colorsOf } from '@sti/rules';
-import type { Action, CellKey, PlayerId, PlayerView, Terrain } from '@sti/rules';
+import { colorsOf, ruleOptions } from '@sti/rules';
+import type {
+  Action,
+  CellKey,
+  PlayerId,
+  PlayerScore,
+  PlayerView,
+  Terrain,
+  TileKind,
+} from '@sti/rules';
 import { t } from '../i18n';
 import { describeLink, type LinkInfo } from '../online/linkInfo';
 import { edgeStyle } from './edge';
+import { standingOf } from './standing';
 import { Stage } from '../scene/Stage';
 import type { BoardScene } from '../scene/boardScene';
 import { NO_MARKS, type Marks } from '../scene/marks';
@@ -24,30 +33,46 @@ import {
   NOTHING,
   cancelSelection,
   boardChoices,
+  settleSelection,
   tapCell,
   type Board,
   type Selection,
   type Subject,
 } from './choices';
-import { playerToAct, spaced, statusText, type NameOf } from './describe';
+import { cardText, playerToAct, spaced, squidModeOf, statusText, type NameOf } from './describe';
 import { DiceRoll } from './DiceRoll';
+import { DevRoll } from './DevRoll';
+import type { GameRecord } from '@sti/room';
+import { DevSink } from './DevSink';
+import { backChoices, onlyBack } from './devSink';
+import { truncate } from './rewind';
+import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
 import { PanelTabs, type PanelTab } from './PanelTabs';
-import { tieBreak } from './result';
+import { tieBreak, type TieBreak } from './result';
 import { StepBadges } from './StepBadges';
 import { SubjectNumbers } from './SubjectNumbers';
 import { TargetNumbers } from './TargetNumbers';
 import { subjectTint } from './tint';
-import { buttonLabel, confirmLabel, promptText, samePlace, subjectNumber } from './labels';
+import {
+  buttonLabel,
+  cellMenuTitle,
+  confirmLabel,
+  promptText,
+  samePlace,
+  subjectNumber,
+} from './labels';
 import type { Session } from './session';
 import {
-  SHOW_TIMES,
+  rideTimes,
+  attackMoves,
   attackTimes,
   dieTimes,
   repelTimes,
   showFor,
   boatTimes,
   placeTimes,
+  showMillis,
   sinkTimes,
   surfaceTimes,
   tripTimes,
@@ -56,9 +81,11 @@ import {
   type Show,
 } from './shows';
 import { ColorGlyph } from './ColorGlyph';
+import { useSceneBusy } from './useSceneBusy';
 import { useShow } from './useShow';
 import { sound } from '../audio';
 import { SettingsPanel } from './SettingsPanel';
+import { useDevMode } from '../scene/devMode';
 import { marks as shapeMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 import { PerfReadout } from '../scene/PerfReadout';
@@ -75,7 +102,20 @@ function marksFor(view: PlayerView, board: Board, selection: Selection): Marks {
   const { phase } = view;
   // 防禦和上船的詢問要指出是哪一格
   let asking: CellKey | null = null;
-  if (phase.kind === 'turn' && phase.step === 'defend') asking = phase.cell;
+  if (phase.kind === 'turn' && phase.step === 'defend') {
+    asking = phase.cell;
+    // 烏賊已選定要吃誰：紅框標在那個人物所在的格子
+    const victim = phase.squid === true ? view.explorers.find((e) => e.id === phase.victim) : null;
+    if (victim) {
+      const { at } = victim;
+      asking =
+        at.kind === 'tile' || at.kind === 'sea'
+          ? at.cell
+          : at.kind === 'boat'
+            ? (view.boats.find((b) => b.id === at.boat)?.cell ?? asking)
+            : asking;
+    }
+  }
   if (phase.kind === 'turn' && phase.step === 'board') {
     asking = view.boats.find((b) => b.id === phase.boat)?.cell ?? null;
   }
@@ -119,7 +159,7 @@ function PlayerList({
     <ul className="players" aria-label={text.players}>
       {view.handCounts.map((cards, player: PlayerId) => {
         const colors = colorsOf(view.settings, player);
-        const mine = view.explorers.filter((e) => e.owner === player);
+        const stand = standingOf(view, player);
         const waiting = colors.reduce((sum, color) => sum + (view.unplacedCounts[color] ?? 0), 0);
         return (
           <li
@@ -138,7 +178,7 @@ function PlayerList({
               {/* 還在放人物時，上岸和手牌一定是 0，只顯示未放數量 */}
               {waiting > 0
                 ? text.waiting(waiting)
-                : `${text.rescued(mine.filter((e) => e.at.kind === 'safe').length)}・${text.hand(cards)}`}
+                : `${text.rescued(stand.rescued)}・${text.hand(cards)}・${text.left(stand.left)}`}
             </span>
           </li>
         );
@@ -156,6 +196,9 @@ function PlayerList({
 interface Props {
   readonly session: Session;
   readonly onLeave: () => void;
+  /** 開發者模式（單人離線）：取得目前整局的紀錄，和用截短的紀錄重開這一局 */
+  readonly record?: () => Promise<GameRecord>;
+  readonly onRewind?: (kept: GameRecord) => void;
   /** 用同樣的設定開新的一局 */
   readonly onRestart: () => void;
   /** 連線房間：不能暫停、不能重玩 */
@@ -172,6 +215,8 @@ interface Props {
 
 export function GameScreen({
   session,
+  record,
+  onRewind,
   onLeave,
   onRestart,
   online = false,
@@ -181,10 +226,8 @@ export function GameScreen({
   clock,
 }: Props) {
   const text = t.game;
-  const { view, actions, routes, step, events, history, paused, fast } = useSyncExternalStore(
-    session.subscribe,
-    session.getSnapshot,
-  );
+  const { view, actions, routes, step, events, history, paused, fast, devBacks } =
+    useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [failed, setFailed] = useState(false);
   const onError = useCallback(() => setFailed(true), []);
@@ -201,12 +244,27 @@ export function GameScreen({
   };
   const inline = spaced(name);
   // 有演出時先看完：結果揭曉前不開放操作，也不先講結果
-  const { show, busy, fast: showFast } = useShow(showFor(events, view), step, fast);
+  const ticking = useShow(showFor(events, view), step, fast);
+  const { show, fast: showFast } = ticking;
+  // 計時走完還不夠：場景裡的演出真的收場了才開放（沒有演出的下一步，也要等上一場演完）
+  const sceneBusy = useSceneBusy(scene);
+  const busy = ticking.busy || sceneBusy;
 
+  const squidMode = squidModeOf(view.settings);
+  const devOn = useDevMode();
+  const devRoll = !online && devOn ? actions.find((a) => a.type === 'rollDie') : undefined;
+  const devSinkOn = !online && devOn && devBacks !== undefined;
+  // 開發者回溯：在「紀錄」分頁點一件事，回到那件事剛發生之後（使用者 12-27）
+  const canRewind = !online && devOn && record !== undefined && onRewind !== undefined;
+  const rewindTo = (keep: number) => {
+    if (!onRewind) return;
+    void record!().then((full) => onRewind(truncate(full, keep)));
+  };
   const items = logItems(history, {
     name,
     ownerOf: (id) => view.explorers.find((e) => e.id === id)!.owner,
     creaturesSteered: view.settings.creatures === 'player',
+    squid: squidMode,
   });
   const news = items
     .filter((item): item is LogItem & { kind: 'news' } => item.kind === 'news')
@@ -224,11 +282,26 @@ export function GameScreen({
     subjects: readonly Subject[];
   } | null>(null);
   const chooser = asked?.step === step ? asked : null;
-  const board = boardChoices(view, actions, selection, routes);
+  // 開發者模式：翻板塊時先挑背面種類，棋盤上只剩背面相符的板塊可以選（只在這一步有效）
+  const [devBack, setDevBack] = useState<{ step: number; kind: TileKind | null }>({
+    step,
+    kind: null,
+  });
+  const backPick = devSinkOn && devBack.step === step ? devBack.kind : null;
+  const backKinds = devSinkOn ? backChoices(actions, devBacks) : [];
+  const board = boardChoices(
+    view,
+    devSinkOn ? onlyBack(actions, devBacks, backPick) : actions,
+    selection,
+    routes,
+  );
   const select = (next: Selection) => {
     setAsked(null);
     setHeld({ step, selection: next });
   };
+  // 烏賊吃人：選到人物就直接問要不要吃（紅框），不先停在黃框
+  const eating = actions.some((a) => a.type === 'squidEat');
+  const settle = (next: Selection): Selection => settleSelection(view, actions, next, routes);
   const submit = (...steps: readonly Action[]) => {
     setAsked(null);
     sound.play('tick');
@@ -246,7 +319,7 @@ export function GameScreen({
       // 在棋盤上操作就回到行動頁，才看得到可以做什麼
       setTab('act');
       if (result.kind === 'submit') submit(...result.move.steps);
-      else if (result.kind === 'select') select(result.selection);
+      else if (result.kind === 'select') select(settle(result.selection));
       else setAsked({ step, place: cell, subjects: result.subjects });
     };
   });
@@ -280,17 +353,24 @@ export function GameScreen({
     played.current = step;
     sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
-      const { explorer, color, path } = show;
-      scene.rideDolphin({ explorer, color, path, times: SHOW_TIMES.dolphin });
+      const { explorer, color, path, token } = show;
+      scene.rideDolphin({ explorer, color, path, token, times: rideTimes(show, showFast) });
     } else if (show.kind === 'whirlpool') {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
       scene.playVolcano({ ...show, times: volcanoTimes(showFast) });
     } else if (show.kind === 'attack') {
-      const times = attackTimes(showFast, show.path.length > 1, show.creature);
-      scene.playAttack({ ...show, times });
+      const times = attackTimes(showFast, attackMoves(show), show.creature);
+      const { prelude: untimed, driven, ...rest } = show;
+      const prelude = untimed?.map((trip) => ({ ...trip, times: tripTimes(trip, showFast) }));
+      scene.playAttack({
+        ...rest,
+        times,
+        ...(prelude ? { prelude } : {}),
+        ...(driven ? { driven: driven.map((d) => ({ ...d, times: repelTimes(showFast) })) } : {}),
+      });
     } else if (show.kind === 'repel') {
-      scene.playRepel({ ...show, times: repelTimes(showFast) });
+      scene.playRepel({ ...show, times: repelTimes(showFast, show.defender !== undefined) });
     } else if (show.kind === 'sink') {
       scene.playSink({ ...show, times: sinkTimes(showFast, show.caught.length) });
     } else if (show.kind === 'surface') {
@@ -312,6 +392,12 @@ export function GameScreen({
   // 只有被選到的東西做提示動作：選中的棋子，或正要沉掉的板塊
   const acting: string[] = [];
   if (open && board.selected && board.selected.kind !== 'cell') acting.push(board.selected.key);
+  // 選到有海豚保護的人物：保護他的海豚也一起被選中、做提示動作
+  const picked = board.selected;
+  if (open && picked?.kind === 'explorer') {
+    const guard = view.dolphins.find((d) => d.protects === picked.id);
+    if (guard) acting.push(`dolphin:${guard.id}`);
+  }
   if (open && selection.target && board.pending.some((m) => m.action.type === 'sinkTile')) {
     acting.push(`tile:${selection.target}`);
   }
@@ -356,7 +442,7 @@ export function GameScreen({
   // 目標格上還有別的可選棋子時，讓玩家能改選它
   const others = board.subjects.filter((s) => s.cell === target && s.key !== board.selected?.key);
   const choose = (subject: Subject) =>
-    select({ tool: selection.tool, subject: subject.key, target: null });
+    select(settle({ tool: selection.tool, subject: subject.key, target: null }));
 
   // 看不出差別的上船組合只列一個
   const dockButtons = new Map(
@@ -380,7 +466,10 @@ export function GameScreen({
   const cardMessage =
     deciding && !picking && !target
       ? chosenTool
-        ? text.cardChosen(text.cards[chosenTool].label, text.cards[chosenTool].effect)
+        ? text.cardChosen(
+            cardText(chosenTool, squidMode).label,
+            cardText(chosenTool, squidMode).effect,
+          )
         : promptText(view, actions)
       : null;
   const playing = view.phase.kind === 'turn' && view.phase.step === 'play' && open && !picking;
@@ -422,20 +511,30 @@ export function GameScreen({
     const shows = text.show;
     switch (shown.kind) {
       case 'die':
+      case 'dive':
       case 'travel':
         return null;
       case 'attack': {
-        const { creature, wrecked, eaten, spared } = shown;
+        const { creature, wrecked, eaten, spared, expelled } = shown;
+        if (expelled.length > 0 && wrecked.length + eaten.length === 0) return shows.squidExpelled;
+        if (creature === 'squid') return shows.attackSquid;
         if (wrecked.length > 0 && eaten.length > 0) return shows.attackBoth;
         if (spared) return shows.attackSpared;
         return (wrecked.length > 0 ? shows.attackBoat : shows.attackSwimmer)[creature];
       }
       case 'repel':
-        return shows.repel(text.creatures[shown.creature]);
+        if (shown.by === 'squid') return shows.whaleExpelled;
+        return shows.repel(
+          shown.creature === 'squid' ? text.log.squidName : text.creatures[shown.creature],
+        );
       case 'place':
         return null;
       case 'surface':
         return shows.surface(inline(shown.player), text.creatures[shown.creature]);
+      case 'dolphin':
+        return (shown.token === undefined ? shows.dolphin : shows.dolphinCarry)(
+          inline(shown.player),
+        );
       default:
         return shows[shown.kind](inline(shown.player));
     }
@@ -444,6 +543,16 @@ export function GameScreen({
   const left = (terrain: Terrain) => view.tiles.filter((tile) => tile.terrain === terrain).length;
   const over = view.phase.kind === 'over' && !busy ? view.phase.result : null;
 
+  // 海豚保護了泳者：演出快結束時響一聲柔和的提示音（有演出就等它演到尾聲，沒有就立刻響）
+  const guarded = useRef(step);
+  useEffect(() => {
+    if (guarded.current === step) return;
+    guarded.current = step;
+    const count = events.filter((e) => e.type === 'dolphinProtects').length;
+    if (count === 0) return;
+    const wait = show ? showMillis(show, showFast) * 0.8 : 0;
+    for (let i = 0; i < Math.min(count, 3); i++) sound.play('guard', wait + i * 280);
+  }, [step, events, show, showFast]);
   // 輪到你（演出看完、可以操作了）響一聲；同一個回合的後續步驟不重複
   const turnForYou = events.some((e) => e.type === 'turnStarted' && e.player === view.you);
   const pinged = useRef(step);
@@ -460,6 +569,20 @@ export function GameScreen({
     sound.play(over.winners.includes(view.you) ? 'fanfare' : 'lose');
   }, [over, view.you]);
   const tie = over ? tieBreak(over) : ({ kind: 'none' } as const);
+  /** 結算的一行：挑戰 #3 先列上岸人數；同分要比回合數的人多列回合數 */
+  const standingLine = (s: PlayerScore, headcount: boolean, how: TieBreak) => {
+    const withTurns =
+      (how.kind === 'turns' || how.kind === 'headTurns') && how.compared.has(s.player);
+    const [who, score, rescued, turns] = [name(s.player), s.score, s.rescued, s.turns] as const;
+    if (headcount) {
+      return withTurns
+        ? text.standingHeadTurns(who, score, rescued, turns)
+        : text.standingHead(who, score, rescued);
+    }
+    return withTurns
+      ? text.standingTurns(who, score, rescued, turns)
+      : text.standing(who, score, rescued);
+  };
   const banner = show && busy ? bannerFor(show) : null;
   const rolling = busy && show?.kind === 'die';
   const header = (
@@ -494,6 +617,20 @@ export function GameScreen({
             key={step}
             roller={inline(show.player)}
             die={show.die}
+            squid={squidMode}
+            wasted={show.wasted}
+            rolling={busy}
+            rollMs={dieTimes(showFast).roll}
+            holdMs={dieTimes(showFast).hold}
+          />
+        )}
+        {show?.kind === 'dive' && (
+          <DiveRoll
+            key={step}
+            roller={inline(show.player)}
+            face={show.face}
+            squid={squidMode}
+            reach={show.reach}
             wasted={show.wasted}
             rolling={busy}
             rollMs={dieTimes(showFast).roll}
@@ -532,10 +669,18 @@ export function GameScreen({
           </CellMenu>
         )}
         {open && scene && !chooser && target && (
-          <CellMenu scene={scene} place={target} title={text.menuTitle}>
+          <CellMenu
+            scene={scene}
+            place={target}
+            title={cellMenuTitle(board.pending.map((m) => m.action))}
+          >
             {board.pending.map(({ action, steps }, i) => (
               <button key={i} type="button" className="primary" onClick={() => submit(...steps)}>
-                {confirmLabel(action, board.costs.size > 0 ? steps.length : null)}
+                {confirmLabel(action, board.costs.size > 0 ? steps.length : null, {
+                  view,
+                  name,
+                  others: board.pending.map((m) => m.action),
+                })}
               </button>
             ))}
             {others.map((subject) => (
@@ -550,7 +695,10 @@ export function GameScreen({
                 onClick={() => choose(subject)}
               />
             ))}
-            <button type="button" onClick={() => select({ ...selection, target: null })}>
+            <button
+              type="button"
+              onClick={() => select(eating ? NOTHING : { ...selection, target: null })}
+            >
               {text.close}
             </button>
           </CellMenu>
@@ -582,8 +730,12 @@ export function GameScreen({
           />
         )}
         {open && scene && !chooser && <StepBadges scene={scene} costs={board.costs} />}
-        {open && (deciding || (picking && !target)) && (
-          <Dock scene={scene} keepClear={urgent ? marks.focus : null} message={cardMessage}>
+        {open && (deciding || (picking && !target) || (backKinds.length > 0 && !target)) && (
+          <Dock
+            scene={scene}
+            keepClear={urgent ? marks.focus : null}
+            message={cardMessage ?? (backKinds.length > 0 && !picking ? text.devSinkHint : null)}
+          >
             {playing &&
               board.tools.map((tool) => (
                 <button
@@ -593,9 +745,28 @@ export function GameScreen({
                   aria-pressed={chosenTool === tool}
                   onClick={() => select({ ...NOTHING, tool: chosenTool === tool ? null : tool })}
                 >
-                  {text.cards[tool].label}
+                  {cardText(tool, squidMode).label}
                 </button>
               ))}
+            {devRoll?.type === 'rollDie' && (
+              <DevRoll
+                roll={devRoll}
+                dive={ruleOptions(view.settings).dolphins === true}
+                squid={squidMode}
+                onRoll={(action) => submit(action)}
+              />
+            )}
+            {backKinds.length > 0 && (
+              <DevSink
+                choices={backKinds}
+                picked={backPick}
+                squid={squidMode}
+                onPick={(kind) => {
+                  select(NOTHING);
+                  setDevBack({ step, kind });
+                }}
+              />
+            )}
             {[...dockButtons].map(([label, action]) => (
               <button key={label} type="button" className="primary" onClick={() => submit(action)}>
                 {label}
@@ -632,15 +803,14 @@ export function GameScreen({
         {over && !confirming && !peeking && (
           <div className="result">
             {show?.kind === 'volcano' && <p>{text.show.volcanoResult(inline(show.player))}</p>}
+            {view.phase.kind === 'over' && view.phase.cause !== 'volcano' && (
+              <p>{text.overBy[view.phase.cause]}</p>
+            )}
             <h2>{text.winners(over.winners.map(name).join('、'))}</h2>
             {tie.kind !== 'none' && <p>{text.tie[tie.kind]}</p>}
             <ol>
               {over.standings.map((s) => (
-                <li key={s.player}>
-                  {tie.kind === 'turns' && tie.compared.has(s.player)
-                    ? text.standingTurns(name(s.player), s.score, s.rescued, s.turns)
-                    : text.standing(name(s.player), s.score, s.rescued)}
-                </li>
+                <li key={s.player}>{standingLine(s, over.ranking === 'headcount', tie)}</li>
               ))}
             </ol>
             <button type="button" onClick={() => setPeeking(true)}>
@@ -660,7 +830,7 @@ export function GameScreen({
               actions={actions}
               board={board}
               selection={selection}
-              onSelect={select}
+              onSelect={(next) => select(settle(next))}
             />
           ) : (
             <section className="actions" aria-label={text.actions}>
@@ -711,13 +881,17 @@ export function GameScreen({
         {tab === 'log' && (
           <section className="side-pane actions" aria-label={text.actions}>
             {header}
-            <LogList items={items} name={name} />
+            <LogList
+              items={items}
+              name={name}
+              {...(canRewind ? { now: step, onRewind: rewindTo } : {})}
+            />
           </section>
         )}
         {tab === 'set' && (
           <section className="side-pane actions" aria-label={text.tabs.set}>
             {header}
-            <SettingsPanel />
+            <SettingsPanel online={online} />
           </section>
         )}
       </div>

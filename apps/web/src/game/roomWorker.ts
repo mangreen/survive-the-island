@@ -19,7 +19,9 @@ export type ToRoom =
       readonly seat: PlayerId;
       readonly steps: readonly Action[];
     }
-  | { readonly n: number; readonly op: 'stepBot'; readonly seat: PlayerId };
+  | { readonly n: number; readonly op: 'stepBot'; readonly seat: PlayerId }
+  /** 開發者回溯用：要目前整局的紀錄（開局設定＋動作） */
+  | { readonly n: number; readonly op: 'record' };
 
 export type FromRoom =
   | {
@@ -49,7 +51,9 @@ export function createRoomHost(send: (reply: FromRoom) => void): (message: ToRoo
       try {
         switch (message.op) {
           case 'init': {
-            room = createRoom(message.record.setup, message.record.actions);
+            room = createRoom(message.record.setup, message.record.actions, undefined, {
+              dev: true,
+            });
             port = localPort(room);
             const viewer = Math.max(0, room.seats.indexOf('human'));
             const reply: InitReply = { seats: room.seats, state: await stateOf(viewer) };
@@ -66,6 +70,8 @@ export function createRoomHost(send: (reply: FromRoom) => void): (message: ToRoo
               ...(result ? { save: encodeSave(room!) } : {}),
             });
           }
+          case 'record':
+            return send({ n: message.n, ok: true, value: room!.record() });
           case 'stepBot': {
             const result = await port!.stepBot(message.seat);
             return send({
@@ -100,6 +106,8 @@ export interface WorkerRoom {
   readonly state: RoomState;
   /** 最近一次回覆附的存檔；`undefined` = 還沒有、null = 這局打完了不用存 */
   readonly latestSave: () => string | null | undefined;
+  /** 目前整局的紀錄（打完了也拿得到；開發者回溯用） */
+  readonly record: () => Promise<GameRecord>;
   readonly close: () => void;
 }
 
@@ -164,7 +172,13 @@ export function openWorkerRoom(
           submit: (seat, steps) => call<StepResult | null>({ op: 'submit', seat, steps }),
           stepBot: (seat) => call<StepResult | null>({ op: 'stepBot', seat }),
         };
-        resolve({ port, state: init.state, latestSave: () => save, close });
+        resolve({
+          port,
+          state: init.state,
+          latestSave: () => save,
+          record: () => call<GameRecord>({ op: 'record' }),
+          close,
+        });
       },
       (error: unknown) => {
         clearTimeout(timer);

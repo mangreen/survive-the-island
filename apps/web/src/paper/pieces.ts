@@ -10,6 +10,8 @@ import {
   place,
   slab,
   textured,
+  withWater,
+  WATER_LAYER,
   type Point,
 } from './cut';
 import { PALETTE } from './palette';
@@ -448,6 +450,9 @@ const HULL: readonly Point[] = [
   [-0.72, 0.2],
 ];
 
+/** 船腳下水紋圈的半徑（船身 1.5 × 0.7） */
+const BOAT_RIPPLE = { rx: 1.0, rz: 0.58 } as const;
+
 export function boat(): THREE.BufferGeometry {
   const bottom = slab(HULL, PALETTE.woodDark, 0, 0.08);
   const parts = [bottom];
@@ -489,7 +494,8 @@ export function boat(): THREE.BufferGeometry {
       ),
     );
   }
-  return merge(parts);
+  // 船腳下的水紋圈：和海蛇、鯊魚、鯨魚一樣，船一停（或在漂）就看得出它在水面上
+  return withWater(merge(parts), ripple(BOAT_RIPPLE.rx, BOAT_RIPPLE.rz));
 }
 
 /** 沿折線剪出一條紙條，寬度從起點到終點漸漸收窄 */
@@ -521,6 +527,18 @@ export function ripple(rx: number, rz: number): THREE.BufferGeometry {
  */
 const DOLPHIN_BODY = 1.22;
 const DOLPHIN_TAIL = 1.4;
+/** 加長前後的 x 對應：胸鰭接點（加長前 x≈0.2）加長後在哪裡 */
+const stretchX = (x: number) => {
+  const [pivot, knee] = [0.3, -0.7];
+  return x >= pivot
+    ? x
+    : x >= knee
+      ? pivot + (x - pivot) * DOLPHIN_BODY
+      : pivot + (knee - pivot) * DOLPHIN_BODY + (x - knee) * DOLPHIN_TAIL;
+};
+/** 胸鰭和身體的接點（模型座標）：載人時抬頭低尾，繞著這裡轉 */
+export const DOLPHIN_JOINT = { x: stretchX(0.2), y: 0.03 } as const;
+
 function stretched(figure: THREE.BufferGeometry): THREE.BufferGeometry {
   const [pivot, knee] = [0.3, -0.7];
   const map = (x: number) =>
@@ -621,6 +639,24 @@ export function dolphin(): THREE.BufferGeometry {
 
 /** 游動時海豚的倍率：加長後約 2.4 長，乘上它整隻不超過一格寬（2） */
 export const DOLPHIN_SIZE = 0.84;
+
+/**
+ * 停在海裡的海豚腳下的水紋圈（半徑與中心是世界座標、棋子倍率 = 格子裡的擁擠倍率；
+ * 照身體貼著水面的位置量：閒置和載人兩種姿勢都蓋得住露出水面的部分）。海豚是歪著擺的，圈不能黏在身上，
+ * 所以單獨成一個棋子，平放在水面（見 layout 的 ripple）。
+ * 圈的中心在身體中段：x 是模型座標、乘上海豚倍率後沿著身體方向偏移。
+ */
+export const DOLPHIN_RIPPLE = { rx: 0.66, rz: 0.31, centerX: -0.13, centerZ: -0.08 } as const;
+export function dolphinRipple(): THREE.BufferGeometry {
+  const water = ripple(DOLPHIN_RIPPLE.rx, DOLPHIN_RIPPLE.rz);
+  // 只有水的材質：groups 指向水那一層
+  water.addGroup(
+    0,
+    water.index ? water.index.count : water.getAttribute('position').count,
+    WATER_LAYER,
+  );
+  return water;
+}
 
 /** 浮出和潛下時的水花圈 */
 export const splash = (): THREE.BufferGeometry => ripple(0.9, 0.55);

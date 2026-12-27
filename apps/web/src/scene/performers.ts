@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { CELLS, toWorld } from '../board/atlantis';
 import { PLAYER_COLORS } from '../paper/palette';
 import { DOLPHIN_SIZE, dolphin, explorer, splash, withMark, type Habitat } from '../paper/pieces';
+import { CARRY_TILT, rippleKey } from './layout';
 import { serpent, shark, whale } from '../paper/seaBodies';
+import { SQUID_RING, SQUID_STYLE, squid } from '../paper/squidBody';
 import { nearestCenter, peekSpot } from './peekSpot';
 import {
   PEEK_RISE_MS,
@@ -29,7 +31,17 @@ export interface Actor {
   readonly key: string | undefined;
   /** 站在哪塊板塊或坐在哪艘船上 */
   readonly on: string | undefined;
-  readonly kind: 'tile' | 'boat' | 'land' | 'sea' | 'serpent' | 'shark' | 'whale' | 'still';
+  readonly kind:
+    | 'tile'
+    | 'boat'
+    | 'land'
+    | 'sea'
+    | 'serpent'
+    | 'shark'
+    | 'whale'
+    | 'squid'
+    | 'dolphin'
+    | 'still';
   /** 人物的紙色 */
   readonly color: number | undefined;
 }
@@ -37,6 +49,8 @@ export interface Actor {
 export interface Ride {
   readonly explorer: number;
   readonly color: number;
+  /** 帶著自己的海豚一起游時，那隻海豚的編號：演出期間盤面上的那隻先不畫 */
+  readonly token?: number | undefined;
   /** 起點加每一步的地面座標 */
   readonly path: readonly { x: number; z: number }[];
   readonly times: DolphinTimes;
@@ -76,6 +90,14 @@ function buildFrames(kind: string, color: number | undefined): Frames | null {
         perSecond: 9,
         geometries: [0.25, 0.6, 1, 1.3, 1.45, 1.35, 0.95, 0.55].map((spray) => whale(spray)),
       };
+    case 'squid':
+      // 被選到：腕和長觸腕一路蠕動，身子保持不動
+      return {
+        perSecond: 10,
+        geometries: loop(12, (i) =>
+          squid(SQUID_STYLE, true, SQUID_RING, { wriggle: turn(i, 12), flare: 0.3 }),
+        ),
+      };
     default:
       return null;
   }
@@ -90,10 +112,15 @@ const SWAY: Readonly<Record<Actor['kind'], SwayKind>> = {
   // 鯊魚、鯨魚被選到時在水面上輕輕搖；不往上抬，腳下的水紋要一直留在框線下面
   shark: 'rock',
   whale: 'rock',
+  squid: 'rock',
+  dolphin: 'rock',
   still: 'still',
 };
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+/** 海豚腳下的水紋圈跟著海豚一起藏、一起放回 */
+const withRipples = (keys: readonly string[]) =>
+  keys.flatMap((key) => (key.startsWith('dolphin:') ? [key, rippleKey(key)] : [key]));
 /** 探頭的海豚比游動的再小一點，才放得進一格的後方 */
 const PEEK_SIZE = 0.7;
 const CELL_CENTERS = CELLS.map(toWorld);
@@ -201,11 +228,12 @@ export function createPerformers(
   const unseen = (key: string | undefined) =>
     key !== undefined && (concealed.has(key) || veiled.has(key));
 
-  function hide(extra: string | null) {
-    if (concealed.size === 0 && veiled.size === 0 && extra === null) return;
+  function hide(more: readonly string[]) {
+    const extra = withRipples(more);
+    if (concealed.size === 0 && veiled.size === 0 && extra.length === 0) return;
     for (const actor of actors) {
       if (actor.key === undefined) continue;
-      if (actor.key !== extra && !unseen(actor.key)) continue;
+      if (!extra.includes(actor.key) && !unseen(actor.key)) continue;
       actor.mesh.setMatrixAt(actor.index, HIDDEN);
       actor.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -251,28 +279,33 @@ export function createPerformers(
   }
 
   /** 回傳這一格要藏起來的人物：他現在騎在海豚上 */
-  function animateRide(seconds: number): string | null {
-    if (!riding) return null;
+  function animateRide(seconds: number): readonly string[] {
+    if (!riding) return [];
     riding.started ??= seconds;
     const elapsed = (seconds - riding.started) * 1000;
     const pose = dolphinPose(riding.path, elapsed, riding.times);
     if (pose.phase === 'done') {
       endRide();
-      return null;
+      return [];
     }
+    // 帶著自己的海豚游：每一格的起落點是平常載人的姿勢，半途才抬頭翻躍，接上盤面不跳動
+    const carry = riding.token !== undefined;
+    const hop = Math.max(0, elapsed - riding.times.surface) / riding.times.step;
+    const arc = carry && pose.phase === 'swim' ? Math.sin((hop % 1) * Math.PI) : 1;
+    const tilt = carry ? CARRY_TILT + (pose.tilt - CARRY_TILT) * arc : pose.tilt;
     riding.dolphin.position.set(pose.x, pose.y, pose.z);
-    riding.dolphin.rotation.set(LEAN, 0, pose.tilt * pose.facing);
+    riding.dolphin.rotation.set(LEAN, 0, tilt * pose.facing);
     riding.dolphin.scale.set(DOLPHIN_SIZE * pose.facing, DOLPHIN_SIZE, DOLPHIN_SIZE);
 
     const mounted = pose.phase !== 'surface' || elapsed > riding.times.surface * 0.65;
-    const leaving = pose.phase === 'dive';
+    const leaving = pose.phase === 'dive' && riding.token === undefined;
     riding.rider.visible = !leaving;
     if (mounted) {
       // 坐在背鰭前面，跟著海豚的角度
       riding.rider.geometry = explorerShapes[riding.color]!.land;
       riding.dolphin.updateMatrix();
       riding.rider.position.set(0.16, 0.34, 0).applyMatrix4(riding.dolphin.matrix);
-      riding.rider.rotation.set(0, 0, pose.tilt * pose.facing * 0.5);
+      riding.rider.rotation.set(0, 0, tilt * pose.facing * 0.5);
       riding.rider.scale.setScalar(1.3);
     } else {
       riding.rider.geometry = explorerShapes[riding.color]!.sea;
@@ -287,7 +320,11 @@ export function createPerformers(
       riding.water.position.set(pose.x, 0.08, pose.z);
       riding.water.scale.setScalar(1.1 + Math.sin(elapsed / 70) * 0.18);
     }
-    return leaving ? null : `explorer:${riding.explorer}`;
+    if (leaving) return [];
+    const { explorer, token } = riding;
+    return token === undefined
+      ? [`explorer:${explorer}`]
+      : [`explorer:${explorer}`, `dolphin:${token}`];
   }
 
   return {
@@ -311,14 +348,30 @@ export function createPerformers(
       peeking = key === null ? null : { key, started: null };
     },
     conceal(keys: readonly string[]) {
-      concealed = new Set(keys);
+      concealed = new Set(withRipples(keys));
+    },
+    /** 有棋子正被演出藏著 */
+    hasVeil: () => veiled.size > 0,
+    /**
+     * 全部放回去。演出都收場了還藏著的棋子（演出被打斷、沒人來放回去）用這個救回來，
+     * 不然那隻會一直消失，直到下一次剛好重排。
+     */
+    unveilAll() {
+      if (veiled.size === 0) return;
+      const keys = new Set(veiled.keys());
+      veiled.clear();
+      for (const actor of actors) {
+        if (actor.key === undefined || !keys.has(actor.key) || concealed.has(actor.key)) continue;
+        actor.mesh.setMatrixAt(actor.index, actor.base);
+        actor.mesh.instanceMatrix.needsUpdate = true;
+      }
     },
     /**
      * 暫時藏起這些棋子（連被選到時的替身也藏），回傳「放回去」的函式。
      * 每段演出只放回自己藏的；兩段演出重疊時，不會把對方還在演的棋子提早放出來。
      */
     veil(keys: readonly string[]) {
-      const mine = [...new Set(keys)];
+      const mine = [...new Set(withRipples(keys))];
       for (const key of mine) veiled.set(key, (veiled.get(key) ?? 0) + 1);
       let released = false;
       return () => {
@@ -362,7 +415,7 @@ export function createPerformers(
           actor.mesh.setMatrixAt(actor.index, actor.base);
           actor.mesh.instanceMatrix.needsUpdate = true;
         }
-        hide(null);
+        hide([]);
         animatePeek(seconds, false);
         return tileMoves;
       }

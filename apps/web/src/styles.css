@@ -897,7 +897,6 @@ button:disabled {
 }
 
 .popup,
-.dock-card,
 .dock-row {
   display: flex;
   flex-wrap: wrap;
@@ -1000,6 +999,54 @@ button:disabled {
   border-bottom: 1px solid var(--paper-shade);
   font-size: 0.8125rem;
   line-height: 1.4;
+}
+
+.log-hint {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  color: #7a6350;
+}
+
+/* 開發者回溯：整列是一顆按鈕，點了先出確認；盤面一變（新的一步）確認就失效 */
+.log-list li.log-jump {
+  padding: 0;
+}
+
+.log-row {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.log-row > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.log-confirm {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.log-confirm > span {
+  flex: 1 1 100%;
+}
+
+.log-confirm button {
+  min-height: 44px;
 }
 
 .log-list li.log-turn {
@@ -1105,22 +1152,41 @@ button:disabled {
   pointer-events: auto;
 }
 
-/* 說明和按鈕放在同一張卡片：寬度夠就排一列，不夠就說明在上、按鈕在下 */
+/*
+ * 說明和按鈕放在同一張卡片（通知卡片版型）：說明自己一排，按鈕放在下面一塊。
+ * 按鈕寬度隨文字、全放同一排，一排放不下就往下一排，每排都拉滿，不留孤格。
+ */
 .dock-card {
-  max-width: 600px;
-  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(600px, 100%);
+  padding: 10px 12px;
   background: var(--paper);
   border: 2px solid var(--ink);
   border-radius: 10px;
   box-shadow: 3px 4px 0 rgb(58 42 32 / 28%);
+  overflow-y: auto;
 }
 
 .dock-card p {
-  flex: 1 1 15em;
   margin: 0;
   font-size: 0.875rem;
   font-weight: 700;
-  text-align: center;
+  line-height: 1.4;
+  text-align: start;
+}
+
+.dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dock-actions > button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
 }
 
 .dock button.card {
@@ -1498,12 +1564,49 @@ button:disabled {
   backface-visibility: hidden;
 }
 
-.die-face.shark {
+.die-face.shark,
+.die-face.light {
   color: #3a2a20;
+}
+
+.dice-pair {
+  display: flex;
+  gap: calc(var(--die) * 0.45);
+}
+
+.die-number {
+  font-size: calc(var(--die) * 0.62);
+  line-height: 1;
 }
 
 .die-face svg {
   width: 76%;
+}
+
+/* 烏賊加入時的鯨魚面：對角切成兩個三角形，左上鯨魚、右下烏賊 */
+.die-face .half {
+  position: absolute;
+  display: block;
+}
+
+.die-face .half.whale {
+  top: 8%;
+  left: 5%;
+  width: 54%;
+}
+
+.die-face .half.squid {
+  right: 2%;
+  bottom: 3%;
+  width: 62%;
+}
+
+.die-face > svg[data-creature='squid'] {
+  width: 100%;
+}
+
+.die-face .half svg {
+  width: 100%;
 }
 
 @keyframes tumble {
@@ -1713,4 +1816,94 @@ button:disabled {
   height: 1.05em;
   margin-right: 0.25em;
   vertical-align: -0.2em;
+}
+
+/* 規則版本、擴充、挑戰：分組收合，快捷按鈕要有足夠的觸控面積 */
+.room-settings .rule-group {
+  margin: 0.5rem 0;
+}
+.room-settings .rule-group > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.room-settings .rule-group > summary::-webkit-details-marker {
+  display: none;
+}
+/* 右側的箭頭表示可以點：收起向下、展開向上 */
+.room-settings .rule-group > summary::after {
+  content: '▾';
+  margin-left: auto;
+}
+.room-settings .rule-group[open] > summary::after {
+  content: '▴';
+}
+.room-settings .rule-group[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.room-settings .presets {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0 0.5rem;
+}
+.room-settings .presets button {
+  min-height: 44px;
+  padding: 0 1rem;
+}
+
+/* 開發者模式的擲骰面板：一排一個骰子（標籤在左、選項換行），指定按鈕自己一整排（寬度同「擲骰」） */
+.dev-roll {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dev-roll__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dev-roll__label {
+  flex: 0 0 4.5em;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.dev-roll__row > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dev-roll__row > button[aria-pressed='true'] {
+  outline: 3px solid currentcolor;
+}
+
+.dev-roll__go {
+  width: 100%;
+  min-height: 44px;
+}
+
+/* 翻板塊的背面篩選：所有尺寸都用下拉選單，卡片只佔一行 */
+.dev-sink__select select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
 }

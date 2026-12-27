@@ -1,16 +1,20 @@
 /** 生物骰、生物移動、防禦和回合交接（CREA-1～7、DEF-1～3）。 */
-import type { CellKey } from './board';
+import { CELLS, hexKey, type CellKey } from './board';
+import { exposedSwimmersAt } from './dolphins';
 import { createEffects, crewOf, type Effects } from './effects';
+import { targetProblem } from './hand';
 import { seaProblem } from './movement';
 import { leaders } from './nature';
 import { pathProblem, paths } from './path';
 import { createRandom, type Random } from './random';
-import { turnStart } from './turn';
+import { moveStart, turnStart } from './turn';
 import type {
   Action,
   ActionResult,
   Creature,
+  ForcedRoll,
   GameState,
+  Phase,
   PlayerId,
   RejectReason,
   TurnPhase,
@@ -28,8 +32,9 @@ const MAX_STEPS: Readonly<Record<Creature, number>> = { serpent: 1, shark: 2, wh
 /** 海蛇不能防禦 */
 const DEFENSE = { shark: 'sharkDefense', whale: 'whaleDefense' } as const;
 
+/** 這格上會被海蛇和鯊魚攻擊的泳者（受海豚保護的不算） */
 const swimmersAt = (state: GameState, cell: CellKey) =>
-  state.explorers.filter(({ at }) => at.kind === 'sea' && at.cell === cell);
+  exposedSwimmersAt(state, cell).map((id) => state.explorers[id]!);
 
 /** 這格上載人的船裡的乘客 */
 const passengersAt = (state: GameState, cell: CellKey) =>
@@ -42,12 +47,20 @@ function targets(state: GameState, creature: Creature, cell: CellKey) {
   return [...swimmersAt(state, cell), ...passengersAt(state, cell)];
 }
 
+/** 鯨魚走進有巨型烏賊的格子也要停下，並把烏賊趕走（擴充規則書） */
+const squidHere = (state: GameState, cell: CellKey) =>
+  (state.squids ?? []).some((piece) => piece.cell === cell);
+
 /** CREA-3～5：有目標的格子，進去就停下 */
-const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
-  targets(state, creature, cell).length > 0;
+export const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
+  targets(state, creature, cell).length > 0 || (creature === 'whale' && squidHere(state, cell));
+
+/** 潛水（D）能去的格子：空海格＝沒有人物、船，也沒有任何海洋生物（HAND-4，12-27 統一） */
+export const diveCells = (state: GameState): CellKey[] =>
+  CELLS.map(hexKey).filter((cell) => targetProblem(state, cell) === null);
 
 /** 回合結束，換下一位（END-4：場上沒人也繼續輪） */
-function endTurn(effects: Effects, current: PlayerId): ActionResult {
+export function endTurn(effects: Effects, current: PlayerId): ActionResult {
   const state = effects.state();
   const player = (current + 1) % state.settings.playerCount;
   effects.events.push({ type: 'turnStarted', cause: 'turn', player });
@@ -58,15 +71,20 @@ function endTurn(effects: Effects, current: PlayerId): ActionResult {
   };
 }
 
-export function rollDie(state: GameState, phase: TurnPhase): ActionResult {
+/** 一個動作能走幾格：數字，或潛水（D） */
+export type Reach = number | 'dive';
+
+export function rollDie(state: GameState, phase: TurnPhase, force?: ForcedRoll): ActionResult {
   const { player, movesLeft, spent } = phase;
   const random = createRandom.resume(state.rng);
-  const die = FACES[random.int(FACES.length)]!;
+  const rolled = FACES[random.int(FACES.length)]!;
+  const die = force?.die ?? rolled;
   const effects = createEffects(state, spent);
   effects.patch({ rng: random.state() });
   effects.events.push({ type: 'dieRolled', cause: 'die', player, die });
-  // CREA-1：場上沒有這種生物就略過
-  if (state[`${die}s`].length === 0) return endTurn(effects, player);
+  // CREA-1：場上沒有這種生物就略過（鯨魚面也能動巨型烏賊，所以有烏賊就不算沒有）
+  const squids = die === 'whale' ? (state.squids ?? []).length : 0;
+  if (state[`${die}s`].length + squids === 0) return endTurn(effects, player);
   return {
     ok: true,
     state: {
@@ -94,18 +112,27 @@ function attack(effects: Effects, creature: Creature, cell: CellKey) {
     for (const { id } of swimmersAt(state, cell)) effects.lose(id, 'shark', cell);
     return;
   }
+  if (creature === 'whale' && squidHere(state, cell)) {
+    // 鯨魚遇到巨型烏賊：烏賊離場（同格有載人的船時，船照常被撞毀）
+    const squids = state.squids ?? [];
+    for (const squid of squids.filter((s) => s.cell === cell)) {
+      effects.events.push({ type: 'squidRemoved', cause: 'whale', id: squid.id, cell });
+    }
+    effects.patch({ squids: squids.filter((s) => s.cell !== cell) });
+  }
   const boat = state.boats.find((b) => b.cell === cell);
   // CREA-3、CREA-6：空船留下。鯨魚撞出來的泳者還能對同格的鯊魚防禦（Q15）
   if (boat && crewOf(state, boat.id).length > 0) {
     effects.wreck(boat, creature, creature === 'whale');
   }
-  if (creature === 'serpent') {
+  // 海豚：撞毀的船落水的人比海豚多時，要等選完誰受保護才咬
+  if (creature === 'serpent' && !effects.state().pendingProtect) {
     for (const { id } of swimmersAt(effects.state(), cell)) effects.lose(id, 'serpent', cell);
   }
 }
 
 /** DEF-3：能防禦的人（含當回合玩家，Q13），從當回合玩家起依回合順序排（Q14） */
-function defenders(
+export function defenders(
   state: GameState,
   current: PlayerId,
   creature: Creature,
@@ -119,7 +146,7 @@ function defenders(
   );
 }
 
-type TurnInfo = Pick<TurnPhase, 'player' | 'movesLeft' | 'spent'>;
+export type TurnInfo = Pick<TurnPhase, 'player' | 'movesLeft' | 'spent'>;
 
 /** DEF-3：有人要被攻擊就回傳等待回應的階段，沒有人能回應時回傳 null */
 export function defensePhase(
@@ -150,7 +177,7 @@ export function defensePhase(
  * 一次攻擊生效或被擋下之後：同格還有鯊魚威脅泳者（撞船落水、或鯊魚不只一隻）
  * 就再問一輪，否則回到原本的流程。
  */
-function settle(
+export function afterAttack(
   effects: Effects,
   turn: TurnInfo,
   cell: CellKey,
@@ -161,14 +188,13 @@ function settle(
   const asking = shark && defensePhase(state, turn, 'shark', shark.id, cell, resume);
   if (!asking && resume === 'nextTurn') return endTurn(effects, turn.player);
   const { player, movesLeft, spent } = turn;
-  return {
-    ok: true,
-    state: {
-      ...state,
-      phase: asking ?? { kind: 'turn', player, step: 'roll', movesLeft, spent },
-    },
-    events: effects.events,
-  };
+  // 打手牌（鯨魚潛行板塊）造成的攻擊，結算完回到移動步驟
+  const next: Phase =
+    asking ??
+    (resume === 'move'
+      ? moveStart(state, player)
+      : { kind: 'turn', player, step: 'roll', movesLeft, spent });
+  return { ok: true, state: { ...state, phase: next }, events: effects.events };
 }
 
 /** 自然模式有得攻擊時，攻擊的百分比 */
@@ -178,9 +204,14 @@ const ATTACK_PERCENT = 60;
  * ROOM-4：回傳電腦要走的路，null 表示不動。一種走法用「起點＋停止點」區分
  * （Q11，所以疊在同一格的同種生物算同一種），路取最短的一條；只用公開資訊決定。
  */
-function natureChoice(state: GameState, die: Creature, random: Random) {
+export function natureChoice(
+  state: GameState,
+  die: Creature,
+  random: Random,
+  reach: Reach = MAX_STEPS[die],
+) {
   const outcomes = new Map<string, ReturnType<typeof creatureMoves>[number]>();
-  for (const move of creatureMoves(state, die)) {
+  for (const move of creatureMoves(state, die, reach)) {
     const end = move.path.at(-1)!;
     // 繞回原地等於不動
     if (end === move.start) continue;
@@ -202,13 +233,14 @@ function natureChoice(state: GameState, die: Creature, random: Random) {
 }
 
 /** 照路徑移動生物；停在有目標的格子時，先問能防禦的人 */
-function advance(
+export function advance(
   effects: Effects,
-  phase: CreaturePhase,
+  phase: TurnInfo,
+  die: Creature,
   id: number,
   path: readonly CellKey[],
+  plunge = false,
 ): ActionResult {
-  const { die } = phase;
   for (const cell of path) {
     const key = `${die}s` as const;
     const pieces = effects.state()[key];
@@ -221,6 +253,7 @@ function advance(
       id,
       from,
       to: cell,
+      ...(plunge ? { plunge: true as const } : {}),
     });
   }
 
@@ -230,7 +263,7 @@ function advance(
     return { ok: true, state: { ...effects.state(), phase: asking }, events: effects.events };
   }
   if (stopsAt(effects.state(), die)(cell)) attack(effects, die, cell);
-  return settle(effects, phase, cell, 'nextTurn');
+  return afterAttack(effects, phase, cell, 'nextTurn');
 }
 
 const wrongMode: ActionResult = { ok: false, reason: 'wrong-creature-mode' };
@@ -243,7 +276,7 @@ export function moveCreature(
   if (state.settings.creatures !== 'player') return wrongMode;
   const problem = creatureProblem(state, phase, action);
   if (problem) return { ok: false, reason: problem };
-  return advance(createEffects(state, phase.spent), phase, action.creature, action.path);
+  return advance(createEffects(state, phase.spent), phase, phase.die, action.creature, action.path);
 }
 
 export function skipCreature(state: GameState, { player, spent }: TurnPhase): ActionResult {
@@ -259,7 +292,7 @@ export function creatureRandom(state: GameState, phase: CreaturePhase): ActionRe
   const choice = natureChoice(state, phase.die, random);
   const effects = createEffects(state, phase.spent);
   effects.patch({ rng: random.state() });
-  if (choice) return advance(effects, phase, choice.creature, choice.path);
+  if (choice) return advance(effects, phase, phase.die, choice.creature, choice.path);
   effects.events.push({ type: 'creatureSkipped', cause: 'die', player: phase.player });
   return endTurn(effects, phase.player);
 }
@@ -286,7 +319,7 @@ export function defend(state: GameState, phase: DefendPhase): ActionResult {
     { type: 'tilePlayed', cause: 'tile', player: responder, tile },
     { type: 'creatureRemoved', cause: 'defense', creature: die, id, cell },
   );
-  return settle(effects, phase, cell, phase.resume);
+  return afterAttack(effects, phase, cell, phase.resume);
 }
 
 export function declineDefense(state: GameState, phase: DefendPhase): ActionResult {
@@ -301,19 +334,22 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
     };
   }
   attack(effects, phase.die, phase.cell);
-  return settle(effects, phase, phase.cell, phase.resume);
+  return afterAttack(effects, phase, phase.cell, phase.resume);
 }
 
 /** 擲到的生物所有合法的走法 */
-function creatureMoves(state: GameState, die: Creature) {
+export function creatureMoves(state: GameState, die: Creature, reach: Reach = MAX_STEPS[die]) {
   const isSea = (cell: CellKey) => seaProblem(state, cell) === null;
-  return state[`${die}s`].flatMap(({ id, cell }) =>
-    paths(cell, isSea, stopsAt(state, die), MAX_STEPS[die]).map((path) => ({
-      creature: id,
-      start: cell,
-      path,
-    })),
-  );
+  return state[`${die}s`].flatMap(({ id, cell }) => {
+    // 潛水（D）：直接到任一個空海格
+    const routes =
+      reach === 'dive'
+        ? diveCells(state)
+            .filter((to) => to !== cell)
+            .map((to) => [to])
+        : paths(cell, isSea, stopsAt(state, die), reach);
+    return routes.map((path) => ({ creature: id, start: cell, path }));
+  });
 }
 
 export function creatureActions(state: GameState, { player, die }: CreaturePhase): Action[] {

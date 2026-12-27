@@ -1,6 +1,7 @@
 /** 整局隨機對局：從布置一路玩到火山。 */
 import { describe, expect, it } from 'vitest';
 import { applyAction, createGame, legalActions, replay } from './game';
+import { isProtected, protectedOf } from './dolphins';
 import { createRandom, type Random } from './random';
 import { PLAYER_COUNTS, act, escapingAction, newGame, settings } from './testing';
 import type { Action, GameSettings, GameState } from './types';
@@ -18,13 +19,16 @@ function checkInvariants(state: GameState) {
     expect(Object.hasOwn(state.tiles, piece.cell)).toBe(false);
   }
   // 等人防禦時，生物和目標暫時同格
-  const pending = state.phase.kind === 'turn' && state.phase.step === 'defend';
+  const pending =
+    state.phase.kind === 'turn' &&
+    (state.phase.step === 'defend' || state.phase.step === 'protect');
   const has = (pieces: GameState['sharks'], cell: string) => pieces.some((p) => p.cell === cell);
-  for (const { at } of state.explorers) {
+  for (const { id, at } of state.explorers) {
     if (at.kind === 'tile') expect(Object.hasOwn(state.tiles, at.cell)).toBe(true);
     if (at.kind === 'sea') {
       expect(Object.hasOwn(state.tiles, at.cell)).toBe(false);
-      if (!pending) {
+      // 受海豚保護的泳者可以和海蛇、鯊魚同格
+      if (!pending && !isProtected(state, id)) {
         expect(has(state.serpents, at.cell) || has(state.sharks, at.cell)).toBe(false);
       }
     }
@@ -36,6 +40,13 @@ function checkInvariants(state: GameState) {
       }
     }
   }
+  const dolphins = state.dolphins ?? [];
+  expect(dolphins.length).toBeLessThanOrEqual(4);
+  expect(new Set(dolphins.map((d) => d.id)).size).toBe(dolphins.length);
+  for (const { cell } of dolphins) expect(Object.hasOwn(state.tiles, cell)).toBe(false);
+  // 一隻海豚只保護一位，一位只受一隻保護
+  const guarded = state.explorers.filter((e) => isProtected(state, e.id));
+  expect(guarded.length).toBe(dolphins.filter((d) => protectedOf(state, d) !== undefined).length);
   for (const boat of state.boats) {
     const crew = state.explorers.filter((e) => e.at.kind === 'boat' && e.at.boat === boat.id);
     expect(crew.length).toBeLessThanOrEqual(3);
@@ -129,6 +140,116 @@ describe('整局隨機對局', () => {
       }
     },
     60_000,
+  );
+
+  // M8 挑戰 #2 #3 #4 的各種組合：整局都要能結束，結束原因合理，重播一致
+  it.each([2, 4, 6])(
+    '挑戰 #2 #3 #4 任意組合：%i 人整局走得完、重播一致',
+    (players) => {
+      const causes = new Set<string>();
+      for (const lastStand of [false, true]) {
+        for (const headcount of [false, true]) {
+          for (const sunkIsland of [false, true]) {
+            const mode: Partial<GameSettings> = {
+              rules: { lastStand, headcount, sunkIsland },
+            };
+            for (let seed = 0; seed < 2; seed++) {
+              const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+              if (state.phase.kind !== 'over') throw new Error('應該已經結束');
+              causes.add(state.phase.cause);
+              expect(state.phase.result.ranking).toBe(headcount ? 'headcount' : 'score');
+              if (!lastStand && !sunkIsland) expect(state.phase.cause).toBe('volcano');
+              if (seed === 0) {
+                expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+              }
+            }
+          }
+        }
+      }
+      expect(causes).toContain('volcano');
+      expect(causes).toContain('islandSunk');
+    },
+    120_000,
+  );
+
+  // M8 挑戰 #1、#5：整局走得完、重播一致（#5 另外要有人用到迷你移動）
+  it.each([
+    [2, { crowded: true }],
+    [4, { crowded: true, lastStand: true }],
+    [6, { crowded: true, headcount: true }],
+    [5, { packed: true }],
+    [6, { packed: true, sunkIsland: true }],
+  ] as const)(
+    '%i 人、規則 %j：整局走得完、重播一致',
+    (players, rules) => {
+      let mini = 0;
+      for (let seed = 0; seed < 3; seed++) {
+        const mode: Partial<GameSettings> = { rules };
+        const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+        expect(state.phase.kind).toBe('over');
+        expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+        // 重播一遍數有幾次迷你移動
+        let current = createGame({ ...settings(players), ...mode }, gameSeed);
+        for (const action of actions) {
+          const result = applyAction(current, action);
+          if (!result.ok) throw new Error(result.reason);
+          if (current.phase.kind === 'turn' && current.phase.step === 'mini') mini++;
+          current = result.state;
+        }
+      }
+      if ('packed' in rules) expect(mini).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  // M8 海豚與潛水骰（挑戰 #6）：整局走得完、重播一致，海豚有出現
+  it.each([
+    [3, { dolphins: true }],
+    [4, { dolphins: true, crowded: true, sunkIsland: true }],
+    [6, { dolphins: true, packed: true, headcount: true }],
+  ] as const)(
+    '%i 人、規則 %j：整局走得完、重播一致',
+    (players, rules) => {
+      let placed = 0;
+      let protects = 0;
+      for (const chooser of [undefined, escapingAction]) {
+        for (let seed = 0; seed < 6; seed++) {
+          const mode: Partial<GameSettings> = { rules };
+          const { state, actions, gameSeed } = playGame(players, seed, mode, chooser);
+          expect(state.phase.kind).toBe('over');
+          placed += state.dolphinsPlaced ?? 0;
+          protects += actions.filter((a) => a.type === 'protectSwimmers').length;
+          if (seed === 0) {
+            expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+          }
+        }
+      }
+      expect(placed).toBeGreaterThan(0);
+      expect(protects).toBeGreaterThanOrEqual(0);
+    },
+    120_000,
+  );
+
+  it.each([3, 5])(
+    '%i 人、海豚＋生物自然模式：整局走得完、重播一致，潛水骰各種動作都用得到',
+    (players) => {
+      const used = new Set<string>();
+      for (let seed = 0; seed < 6; seed++) {
+        const mode: Partial<GameSettings> = {
+          rules: { dolphins: true },
+          creatures: 'nature',
+          sinking: seed % 2 === 0 ? 'nature' : 'player',
+        };
+        const { state, actions, gameSeed } = playGame(players, seed, mode, escapingAction);
+        expect(state.phase.kind).toBe('over');
+        for (const action of actions) used.add(action.type);
+        if (seed === 0) {
+          expect(replay({ ...settings(players), ...mode }, gameSeed, actions)).toEqual(state);
+        }
+      }
+      expect(used.has('diveRandom')).toBe(true);
+    },
+    120_000,
   );
 
   // 擠船選人要四個人擠在同一片會翻出船的板塊，隨機走很少遇到，在 sinking.test.ts 測

@@ -256,3 +256,170 @@ describe('板塊單純沉下去', () => {
     expect(ended).toBe(1);
   });
 });
+
+describe('人物自己游進生物那格再被吃', () => {
+  const times = { approach: 1000, strike: 1000, after: 200 };
+  for (const kind of ['shark', 'serpent', 'whale'] as const) {
+    it(`${kind}：先游到那一格，再下口；演完通知放回`, () => {
+      const paper = new THREE.MeshBasicMaterial();
+      const spectacles = createSpectacles(paper, paper);
+      let ended = 0;
+      // 人在 x=-3 的隔壁格，生物和攻擊目標在原點
+      const hunter = ghost(`creature:${kind}:0`, 0);
+      const person = ghost('explorer:3', -3);
+      spectacles.attack(
+        kind,
+        [{ x: 0, z: 0 }],
+        [hunter, person],
+        new Set(),
+        times,
+        () => ended++,
+        new Map([
+          [
+            'explorer:3',
+            [
+              { x: -1.5, z: 0 },
+              { x: 0, z: 0 },
+            ],
+          ],
+        ]),
+      );
+      const personAt = () => {
+        const mesh = spectacles.group.children[0]!.children.find(
+          (child) => child instanceof THREE.Mesh && child.matrixAutoUpdate === false,
+        );
+        return mesh;
+      };
+      spectacles.update(100, true);
+      const x = (ms: number) => {
+        spectacles.update(100 + ms / 1000, true);
+        const meshes = spectacles.group.children[0]!.children.filter(
+          (child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.matrixAutoUpdate,
+        );
+        // 第二個是人
+        return new THREE.Vector3().setFromMatrixPosition(meshes[1]!.matrix).x;
+      };
+      expect(personAt()).toBeDefined();
+      const start = x(0);
+      const middle = x(500);
+      const landed = x(1000);
+      expect(start).toBeCloseTo(-3, 1);
+      expect(middle).toBeGreaterThan(start);
+      expect(Math.abs(landed)).toBeLessThan(0.5);
+      spectacles.update(100 + 2.3, true);
+      expect(ended).toBe(1);
+    });
+  }
+});
+
+describe('烏賊的場面', () => {
+  const times = { approach: 600, strike: 1000, after: 200 };
+  const sample = (build: (s: ReturnType<typeof createSpectacles>, onEnd: () => void) => void) => {
+    const paper = new THREE.MeshBasicMaterial();
+    const spectacles = createSpectacles(paper, paper);
+    let ended = 0;
+    build(spectacles, () => ended++);
+    spectacles.update(100, true);
+    const matrices = () =>
+      spectacles.group.children[0]?.children.flatMap((child) =>
+        child instanceof THREE.Mesh ? [child.matrix.elements] : [],
+      ) ?? [];
+    return { spectacles, matrices, ended: () => ended };
+  };
+
+  it('烏賊吃人：每個時刻矩陣都是有限的數；演完通知放回', () => {
+    const { spectacles, matrices, ended } = sample((s, onEnd) =>
+      s.attack(
+        'squid',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('squid:1', -2), ghost('explorer:3', 1)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    for (let ms = 0; ms <= 1800; ms += 100) {
+      spectacles.update(100 + ms / 1000, true);
+      for (const m of matrices()) expect(m.every(Number.isFinite)).toBe(true);
+    }
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+
+  it('烏賊吃人：長觸手伸出去、跟著人拉回來，吞下後收起來', () => {
+    const { spectacles, ended } = sample((s, onEnd) =>
+      s.attack(
+        'squid',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('squid:1', -2), ghost('explorer:3', 1)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    const visible = () =>
+      spectacles.group.children[0]!.children.filter(
+        (child) => child instanceof THREE.Mesh && child.visible,
+      ).length;
+    let most = 0;
+    for (let ms = 0; ms <= 1800; ms += 50) {
+      spectacles.update(100 + ms / 1000, true);
+      most = Math.max(most, visible());
+    }
+    // 兩個替身以外，還有一條 12 節的觸手
+    expect(most).toBeGreaterThanOrEqual(2 + 12);
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+
+  it('烏賊被防禦趕走、鯨魚被烏賊趕走：矩陣有限、演完通知放回', () => {
+    for (const [kind, key] of [
+      ['squid', 'squid:1'],
+      ['whale', 'creature:whale:2'],
+    ] as const) {
+      const { spectacles, matrices, ended } = sample((s, onEnd) =>
+        s.repel(kind, { x: 1, z: 1 }, [ghost(key, 1)], { strike: 1000, after: 200 }, onEnd),
+      );
+      for (let ms = 0; ms <= 1200; ms += 100) {
+        spectacles.update(100 + ms / 1000, true);
+        for (const m of matrices()) expect(m.every(Number.isFinite)).toBe(true);
+      }
+      spectacles.update(103, true);
+      expect(ended(), kind).toBe(1);
+    }
+  });
+
+  it('鯨魚撞走烏賊：烏賊被拋起、縮小；演完通知放回', () => {
+    const { spectacles, ended } = sample((s, onEnd) =>
+      s.attack(
+        'whale',
+        [
+          { x: -2, z: 0 },
+          { x: 0, z: 0 },
+        ],
+        [ghost('creature:whale:2', -2), ghost('squid:1', 0)],
+        new Set(),
+        times,
+        onEnd,
+      ),
+    );
+    const scaleOf = () => {
+      const meshes = spectacles.group.children[0]!.children.filter(
+        (child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.matrixAutoUpdate,
+      );
+      return new THREE.Vector3().setFromMatrixScale(meshes[1]!.matrix).x;
+    };
+    spectacles.update(100.7, true);
+    const before = scaleOf();
+    spectacles.update(101.7, true);
+    expect(scaleOf()).toBeLessThan(before);
+    spectacles.update(103, true);
+    expect(ended()).toBe(1);
+  });
+});

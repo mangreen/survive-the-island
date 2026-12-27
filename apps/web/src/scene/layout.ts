@@ -12,7 +12,12 @@ import {
   type Hex,
   type Terrain,
 } from '../board/atlantis';
-import { EXPLORER_ON_TILE as ON_TILE } from '../paper/pieces';
+import {
+  DOLPHIN_JOINT,
+  DOLPHIN_RIPPLE,
+  DOLPHIN_SIZE,
+  EXPLORER_ON_TILE as ON_TILE,
+} from '../paper/pieces';
 
 export type Creature = 'serpent' | 'shark' | 'whale';
 
@@ -35,12 +40,17 @@ export interface BoardLayout {
   readonly serpents: readonly Hex[];
   readonly sharks: readonly Hex[];
   readonly whales: readonly Hex[];
+  /** 巨型烏賊（M8 擴充）；沒有就是沒開 */
+  readonly squids?: readonly Hex[];
+  /** 海豚；protects 是正受保護的泳者（人物編號），他會騎在這隻海豚背上 */
+  readonly dolphins?: readonly { hex: Hex; id?: number; protects?: number }[];
   /** 船和生物的引擎編號，順序和上面的清單相同 */
   readonly ids?: {
     readonly boats: readonly number[];
     readonly serpents: readonly number[];
     readonly sharks: readonly number[];
     readonly whales: readonly number[];
+    readonly squids?: readonly number[];
   };
   /** 獲救者的紙色和上的是哪座島 */
   readonly rescued?: readonly { player: number; isle: number; id?: number }[];
@@ -52,6 +62,10 @@ export interface Spot {
   readonly z: number;
   readonly yaw: number;
   readonly scale: number;
+  /** 往後仰（繞 x 軸）、抬頭（繞自己的 z 軸）、轉動的中心（模型座標）；沒有就是平放 */
+  readonly lean?: number;
+  readonly tilt?: number;
+  readonly pivot?: { readonly x: number; readonly y: number };
 }
 
 export type PlacedPiece = Spot &
@@ -61,7 +75,7 @@ export type PlacedPiece = Spot &
         readonly player: number;
         readonly habitat: 'land' | 'sea' | 'camp';
       }
-    | { readonly kind: 'boat' | 'flame' | Creature }
+    | { readonly kind: 'boat' | 'flame' | 'dolphin' | 'ripple' | 'squid' | Creature }
   ) & {
     /** 有值表示漂在海上；同一個值的棋子一起起伏 */
     readonly bob?: number;
@@ -70,6 +84,9 @@ export type PlacedPiece = Spot &
     /** 站在哪塊板塊（tile:格子）或坐在哪艘船（boat:編號） */
     readonly on?: string | undefined;
   };
+
+/** 海豚腳下水紋圈的鍵：跟著海豚一起被演出藏起來 */
+export const rippleKey = (key: string) => `ripple:${key}`;
 
 const explorerKey = (id: number | undefined) => (id === undefined ? undefined : `explorer:${id}`);
 
@@ -83,8 +100,57 @@ export const SEA_PIECE_Y = 0.1;
 const BOAT_SEATS = [-0.42, 0.02, 0.46];
 const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
-const SEA_SIZE: Readonly<Record<Creature, number>> = { serpent: 1.3, shark: 1.15, whale: 1.05 };
-const SEA_SPIN: Readonly<Record<Creature, number>> = { serpent: 0.7, shark: 0.7, whale: 0.7 };
+export const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
+  serpent: 1.02,
+  shark: 1.15,
+  whale: 0.86,
+  squid: 0.98,
+};
+/** 生物連同水紋圈的整體中心不在棋子原點：整隻平移（世界座標，乘上和人共用一格時的縮放），讓圈和身體都留在格子內 */
+export const SEA_SHIFT: Readonly<
+  Record<Creature | 'squid', { readonly x: number; readonly z: number }>
+> = {
+  serpent: { x: 0.12, z: 0 },
+  shark: { x: 0.14, z: 0 },
+  whale: { x: -0.12, z: 0 },
+  squid: { x: 0.1, z: 0 },
+};
+const SEA_SPIN: Readonly<Record<Creature | 'squid', number>> = {
+  serpent: 0.7,
+  shark: 0.7,
+  whale: 0.7,
+  squid: 0.7,
+};
+/** 海豚擺在海裡的倍率；背上的泳者站在背鰭前面（和騎海豚演出的位置一致） */
+const DOLPHIN_YAW = { min: -0.45, range: 0.3 };
+const RIDER_AT = { along: 0.16, up: 0.34, scale: 1.1 };
+/** 和海上其他生物一樣往後仰，俯視鏡頭才看得到側面（同探頭、騎海豚演出） */
+export const DOLPHIN_LEAN = -0.42;
+/** 沒載人：和「海豚移動」選人時探頭的姿勢一樣——抬著頭、露出背，尾巴在水下 */
+const IDLE_POSE = { tilt: 0.4, lift: 0.04, size: 0.7 };
+/** 載人：繞著胸鰭接點抬頭，尾巴再沉進水裡一點 */
+export const CARRY_TILT = 0.5;
+/** 載人時整隻再往下沉一點（乘上大小） */
+const CARRY_SINK = 0.1;
+
+/** 模型座標的點，經縮放、抬頭、轉向、後仰之後，離中心點多遠 */
+function posed(
+  point: readonly [number, number],
+  pose: { scale: number; tilt: number; yaw: number; lean: number },
+  pivot: { x: number; y: number },
+) {
+  const x0 = (point[0] - pivot.x) * pose.scale;
+  const y0 = (point[1] - pivot.y) * pose.scale;
+  const x1 = x0 * Math.cos(pose.tilt) - y0 * Math.sin(pose.tilt);
+  const y1 = x0 * Math.sin(pose.tilt) + y0 * Math.cos(pose.tilt);
+  const x2 = x1 * Math.cos(pose.yaw);
+  const z2 = -x1 * Math.sin(pose.yaw);
+  return {
+    x: x2,
+    y: y1 * Math.cos(pose.lean),
+    z: z2 + y1 * Math.sin(pose.lean),
+  };
+}
 
 /** 地面上一點落在哪座島的營地；不在任何營地回傳 null */
 export function isleAtPoint(x: number, z: number): number | null {
@@ -240,19 +306,37 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
   // 海上：船、生物、泳者共用一格的空間
   type Afloat =
     | { type: 'boat'; hex: Hex; index: number }
-    | { type: Creature; hex: Hex; id: number | undefined }
+    | { type: Creature | 'squid'; hex: Hex; id: number | undefined }
+    | { type: 'dolphin'; hex: Hex; id: number | undefined; rider: LayoutExplorer | undefined }
     | { type: 'swimmer'; hex: Hex; player: number; id: number | undefined };
   const boatKey = (index: number) => {
     const id = layout.ids?.boats[index];
     return id === undefined ? undefined : `boat:${id}`;
   };
+  const swimmers = layout.explorers.filter((e) => !e.onTile && e.boat === undefined);
+  const dolphins = (layout.dolphins ?? []).map((d): Afloat => {
+    const rider =
+      d.protects === undefined
+        ? undefined
+        : swimmers.find((e) => e.id === d.protects && hexKey(e.hex) === hexKey(d.hex));
+    return { type: 'dolphin', hex: d.hex, id: d.id, rider };
+  });
+  const riding = new Set(
+    dolphins.flatMap((d) => (d.type === 'dolphin' && d.rider ? [d.rider] : [])),
+  );
   const afloat: Afloat[] = [
+    ...dolphins,
     ...layout.boats.map((hex, index): Afloat => ({ type: 'boat', hex, index })),
     ...(['serpent', 'whale', 'shark'] as const).flatMap((type) =>
       layout[`${type}s`].map((hex, i): Afloat => ({ type, hex, id: layout.ids?.[`${type}s`][i] })),
     ),
-    ...layout.explorers
-      .filter((e) => !e.onTile && e.boat === undefined)
+    ...(layout.squids ?? []).map((hex, i): Afloat => ({
+      type: 'squid',
+      hex,
+      id: layout.ids?.squids?.[i],
+    })),
+    ...swimmers
+      .filter((e) => !riding.has(e))
       .map((e): Afloat => ({ type: 'swimmer', hex: e.hex, player: e.player, id: e.id })),
   ];
   const boatSpots = new Map<number, Spot & { bob: number }>();
@@ -272,6 +356,71 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
         const boat = { ...spot, yaw: swing(seed, BOAT_YAW_RANGE * 2), scale: size };
         boatSpots.set(item.index, boat);
         placed.push({ kind: 'boat', ...boat, key: boatKey(item.index) });
+      } else if (item.type === 'dolphin') {
+        // 尾巴一律朝畫面裡側偏：往後仰時尾巴才會沉進水裡，不會有時露出尾鰭
+        const yaw = DOLPHIN_YAW.min + swing(seed, DOLPHIN_YAW.range) + DOLPHIN_YAW.range / 2;
+        const key = item.id === undefined ? undefined : `dolphin:${item.id}`;
+        if (!item.rider) {
+          const scale = IDLE_POSE.size * size;
+          const lifted = { ...spot, y: spot.y + IDLE_POSE.lift };
+          placed.push({
+            kind: 'dolphin',
+            ...lifted,
+            yaw,
+            scale,
+            lean: DOLPHIN_LEAN,
+            tilt: IDLE_POSE.tilt,
+            key,
+          });
+        } else {
+          const scale = DOLPHIN_SIZE * size;
+          const pivot = DOLPHIN_JOINT;
+          const sunk = { ...spot, y: spot.y - CARRY_SINK * scale };
+          placed.push({
+            kind: 'dolphin',
+            ...sunk,
+            yaw,
+            scale,
+            lean: DOLPHIN_LEAN,
+            tilt: CARRY_TILT,
+            pivot,
+            key,
+          });
+          const at = posed(
+            [RIDER_AT.along, RIDER_AT.up],
+            { scale, tilt: CARRY_TILT, yaw, lean: DOLPHIN_LEAN },
+            pivot,
+          );
+          placed.push({
+            kind: 'explorer',
+            player: item.rider.player,
+            habitat: 'land',
+            x: spot.x + at.x,
+            y: sunk.y + at.y,
+            z: spot.z + at.z,
+            yaw: swing(seed, ON_TILE.yawRange * 2),
+            scale: RIDER_AT.scale * size,
+            bob: spot.bob,
+            key: explorerKey(item.rider.id),
+            on: key,
+          });
+        }
+
+        // 腳下的水紋圈（不論載不載人）：平放在水面，中心在身體中段，和海豚同一個起伏
+        {
+          // 圈的中心（沿著身體、橫向）換成世界座標：身體朝 yaw 轉
+          const along = DOLPHIN_RIPPLE.centerX * size;
+          const side = DOLPHIN_RIPPLE.centerZ * size;
+          placed.push({
+            kind: 'ripple',
+            ...spot,
+            x: spot.x + Math.cos(yaw) * along + Math.sin(yaw) * side,
+            z: spot.z - Math.sin(yaw) * along + Math.cos(yaw) * side,
+            yaw,
+            scale: size,
+            key: key === undefined ? undefined : rippleKey(key),
+          });
+        }
       } else if (item.type === 'swimmer') {
         placed.push({
           kind: 'explorer',
@@ -283,12 +432,20 @@ export function arrange(layout: BoardLayout, heights: Heights): PlacedPiece[] {
           key: explorerKey(item.id),
         });
       } else {
+        const shift = SEA_SHIFT[item.type];
         placed.push({
           kind: item.type,
           ...spot,
+          x: spot.x + shift.x * size,
+          z: spot.z + shift.z * size,
           yaw: swing(seed, SEA_SPIN[item.type]),
           scale: SEA_SIZE[item.type] * size,
-          key: item.id === undefined ? undefined : `creature:${item.type}:${item.id}`,
+          key:
+            item.id === undefined
+              ? undefined
+              : item.type === 'squid'
+                ? `squid:${item.id}`
+                : `creature:${item.type}:${item.id}`,
         });
       }
     });

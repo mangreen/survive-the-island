@@ -8,6 +8,8 @@ import { createLocalSession, createSession, type Session } from './session';
 export interface SoloGame {
   readonly session: Session;
   readonly dispose: () => void;
+  /** 目前整局的紀錄（開發者回溯用） */
+  readonly record: () => Promise<GameRecord>;
 }
 
 /** 開 Web Worker 的方法；瀏覽器不支援或測試環境沒有就是 null，直接用主執行緒的房間 */
@@ -41,7 +43,7 @@ export async function openSolo(
         history,
         onStep: () => writeSave(remote.latestSave() ?? null),
       });
-      return { session, dispose: remote.close };
+      return { session, dispose: remote.close, record: remote.record };
     } catch (error) {
       console.warn('房間的 Web Worker 開不起來，改用主執行緒：', error);
     }
@@ -51,7 +53,7 @@ export async function openSolo(
     history,
     onStep: () => keepSave(room),
   });
-  return { session, dispose: () => {} };
+  return { session, dispose: () => {}, record: async () => room.record() };
 }
 
 /** 開一局新的 */
@@ -124,11 +126,16 @@ function newRoom(settings: GameSettings, shuffle: boolean): Replayed {
   }
   const [a, b, c, d, botSeed] = crypto.getRandomValues(new Uint32Array(5));
   const placed = assignSeats(settings, shuffle, crypto.getRandomValues(new Uint32Array(12)));
-  const room = createRoom({
-    settings: placed.settings,
-    seed: [a!, b!, c!, d!],
-    botSeed: botSeed!,
-    seats: placed.seats,
-  });
+  const room = createRoom(
+    {
+      settings: placed.settings,
+      seed: [a!, b!, c!, d!],
+      botSeed: botSeed!,
+      seats: placed.seats,
+    },
+    [],
+    undefined,
+    { dev: true },
+  );
   return { room, history: [] };
 }

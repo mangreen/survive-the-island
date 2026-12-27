@@ -56,6 +56,56 @@ describe('遊戲紀錄', () => {
     ]);
   });
 
+  it('烏賊：出現、被擲骰移動、吃人、被趕走，各有一句', () => {
+    const cell = '1,1';
+    expect(
+      one(
+        { type: 'squidPlaced', cause: 'sink', id: 0, cell },
+        { type: 'squidMoved', cause: 'die', id: 0, from: cell, to: '2,1' },
+        { type: 'squidMoved', cause: 'die', id: 0, from: '2,1', to: '3,1' },
+        { type: 'explorerLost', cause: 'squid', explorerId: 2, cell: '3,1' },
+        { type: 'creatureRemoved', cause: 'squid', creature: 'whale', id: 1, cell: '3,1' },
+        { type: 'squidRemoved', cause: 'whale', id: 0, cell: '3,1' },
+      ),
+    ).toEqual([
+      '巨型烏賊出現在這一格。',
+      '烏賊移動 2 格。',
+      '玩家2號的 1 個人物被烏賊吃掉，出局。',
+      '鯨魚被烏賊趕走，離開棋盤。',
+      '烏賊被鯨魚撞走，離開棋盤。',
+    ]);
+    expect(one({ type: 'squidMoved', cause: 'tile', id: 0, from: cell, to: '2,1' })).toEqual([
+      '一隻烏賊潛到別的海格。',
+    ]);
+    // 文字跟著牌的說法：取代鯨魚時那張牌叫「烏賊防禦」，不能寫成鯨魚
+    for (const [mode, label] of [
+      ['replace', '烏賊防禦'],
+      ['add', '鯨魚防禦'],
+    ] as const) {
+      const said = lines(
+        [{ step: 1, events: [{ type: 'squidRemoved', cause: 'defense', id: 0, cell }] }],
+        {
+          ...names,
+          squid: mode,
+        },
+      );
+      expect(said).toEqual([`烏賊被「${label}」牌趕走，離開棋盤。`]);
+    }
+    expect(one({ type: 'squidRemoved', cause: 'whirlpool', id: 0, cell })).toEqual([
+      '大漩渦捲走 1 隻烏賊。',
+    ]);
+  });
+
+  it('挑戰 #2、#4：火山當作大漩渦時，紀錄說明這局不爆發', () => {
+    const cell = '1,1';
+    expect(
+      one(
+        { type: 'tileRevealed', cause: 'sink', cell, back: 'volcano', asWhirlpool: true },
+        { type: 'gameEnded', cause: 'lastExplorer' },
+      ),
+    ).toEqual([t.game.log.revealed.volcanoWhirlpool]);
+  });
+
   it('一次走一步的移動合成一句；換了棋子就分開', () => {
     const history: LogStep[] = [
       { step: 1, events: [walk(1, 'a')] },

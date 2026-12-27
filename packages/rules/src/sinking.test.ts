@@ -19,7 +19,6 @@ import { viewFor } from './view';
 const LAND = '-6,0';
 const LAND2 = '-4,0';
 const A = '-8,0';
-const B = '-9,-1';
 
 const tile = (terrain: Terrain, back: TileKind): Tile => ({ terrain, back });
 const onTile = (cell: string): ExplorerAt => ({ kind: 'tile', cell });
@@ -249,17 +248,16 @@ describe('板塊效果', () => {
   });
 
   it('新放的船不會和場上或離場過的船撞號', () => {
-    // 編號 0 的船先被撞毀，之後翻出的船要拿新編號
-    let state = scenario({
+    // 編號 0 的船已經離場，之後翻出的船要拿新編號
+    const base = scenario({
       explorers: [
-        [0, aboard(0)],
+        [0, onTile(LAND)],
         [1, onTile(LAND)],
       ],
       boats: [A, '8,0'],
-      whales: [B],
       tiles: { [LAND]: tile('beach', 'boat') },
     });
-    state = act(state, { type: 'moveBoat', player: 0, boat: 0, cell: B });
+    let state: GameState = { ...base, boats: base.boats.filter((boat) => boat.id !== 0) };
     state = act(state, { type: 'endMove', player: 0 });
     state = act(state, sink(LAND));
     expect(state.boats.map((boat) => boat.id)).toEqual([1, 2]);

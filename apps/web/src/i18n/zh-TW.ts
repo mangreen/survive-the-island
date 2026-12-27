@@ -16,6 +16,63 @@ type RoomSettingText = {
 const creatureNames = { serpent: '海蛇', shark: '鯊魚', whale: '鯨魚' } as const;
 
 const roomSettings: RoomSettingText = {
+  version: {
+    title: '規則版本',
+    options: {
+      atlantis: { label: 'Atlantis', effect: '逃離亞特蘭提斯，可加擴充。' },
+    },
+  },
+  dolphins: {
+    title: '潛水骰與海豚',
+    options: {
+      off: { label: '關閉', effect: '用原本的生物骰。' },
+      on: { label: '開啟', effect: '改擲潛水骰，海豚護泳者。' },
+    },
+  },
+  squid: {
+    title: '巨型烏賊',
+    options: {
+      off: { label: '關閉', effect: '沒有巨型烏賊。' },
+      add: { label: '加入遊戲', effect: '烏賊與鯨魚並存。' },
+      replace: { label: '取代鯨魚', effect: '烏賊接手鯨魚的位置。' },
+    },
+  },
+  squidStrength: {
+    title: '烏賊強度',
+    options: {
+      standard: { label: '標準', effect: '放上場時移除一人。' },
+      mild: { label: '溫和', effect: '放上場時不移除人。' },
+    },
+  },
+  crowding: {
+    title: '擁擠',
+    options: {
+      off: { label: '關閉', effect: '開局每格 1 人。' },
+      crowded: { label: '擁擠（#1）', effect: '海岸1人、內陸2人，同色不疊。' },
+      packed: { label: '大擁擠（#5）', effect: '10 人全上場，可共站。' },
+    },
+  },
+  lastStand: {
+    title: '撐到最後',
+    options: {
+      off: { label: '關閉', effect: '火山翻出就結束。' },
+      on: { label: '開啟', effect: '人物都處理完才結束。' },
+    },
+  },
+  headcount: {
+    title: '人數決勝',
+    options: {
+      off: { label: '關閉', effect: '比人物分值總和。' },
+      on: { label: '開啟', effect: '比救出幾人，忽略分值。' },
+    },
+  },
+  sunkIsland: {
+    title: '全島沉沒',
+    options: {
+      off: { label: '關閉', effect: '火山翻出就結束。' },
+      on: { label: '開啟', effect: '板塊全沉光才結束。' },
+    },
+  },
   tileBacks: {
     title: '板塊背面內容',
     options: {
@@ -256,8 +313,36 @@ export const zhTW = {
     noteOk: '知道了',
     markGroup: '辨識',
     markShapes: '玩家形狀',
+    screenGroup: '畫面',
+    fullscreen: '全螢幕',
+    fullscreenHelp: '收起網址列和工具列，棋盤更大。按 Esc 可以離開。',
     perfGroup: '效能',
     perfShow: '顯示 FPS 與三角形',
+    devGroup: '開發者模式',
+    devOn: '擲骰、翻板塊時直接指定結果',
+    devHelp:
+      '只有單人離線有：輪到你擲骰時，可以直接指定骰面；翻板塊時，可以先挑背面種類再選板塊；在「紀錄」點任何一件事，就能回到那之後，不用等運氣；測試用。',
+    devRoll: '指定骰面',
+    devFirst: '生物骰',
+    devSecond: '步數骰',
+    devGo: '擲出這個骰面',
+    devSink: '指定板塊背面',
+    devSinkLabel: '背面',
+    devLogHint: '開發者：點一件事，可以回到那件事剛發生之後。',
+    devLogAsk: (step: number) => `回到第 ${step} 步之後？之後的都會消失。`,
+    devLogYes: '回到這裡',
+    devLogNo: '取消',
+    devSinkAny: '不限（全部可選）',
+    devSinkHint: '開發者：先選背面種類，棋盤上就只剩相符的板塊。',
+    /** 立即生效的板塊背面（手牌的背面用牌名） */
+    devBackNames: {
+      shark: '鯊魚',
+      whale: '鯨魚',
+      boat: '船',
+      whirlpool: '漩渦',
+      volcano: '火山',
+      dolphin: '海豚',
+    },
     perfHelp: '左上角顯示每秒畫面數、最慢 1%、draw calls、三角形數，回報卡頓時用；只影響這台裝置。',
     markHelp: '人物頭頂與名單旁的形狀，分不清顏色時靠它認人；只影響這台裝置。',
     soundGroup: '聲音',
@@ -300,12 +385,23 @@ export const zhTW = {
       move: '移動：點綠框的人物或船，再點目的地。格子上的數字是要花的步數。',
       sink: '點一塊綠框板塊沉掉。順序是沙灘、森林、山，靠海的優先。',
       roll: '擲生物骰，決定哪一種生物可以移動。',
+      squidPlace: '點一個綠框海格，放上巨型烏賊。',
+      squidEat: '烏賊只能吃一個人物：選一個。',
       creature: (die: string) => `選一隻${die}移動，也可以不移動。`,
       creatureNature: '這局的生物由電腦移動。',
       sinkNature: '這局沉哪一塊由電腦決定。',
       defend: (die: string) => `${die}要攻擊紅框那一格。要用防禦板塊趕走牠嗎？`,
       defendNoTile: (die: string) => `${die}要攻擊紅框那一格。你沒有能用的防禦板塊。`,
+      /** 烏賊已選定要吃你的某個人物 */
+      defendVictim: (die: string) => `${die}選定要吃紅框那一格你的人物。要用防禦板塊趕走牠嗎？`,
+      defendVictimNoTile: (die: string) =>
+        `${die}選定要吃紅框那一格你的人物。你沒有能用的防禦板塊。`,
       board: '船坐不下所有人，選誰上船。',
+      mini: '落水的人物可以免費移動 1 步（也可以不動）。',
+      drift: '船都用完了：選一艘空船，移到剛沉的那一格。',
+      dive: (face: string, reach: string) => `潛水骰：${face}、${reach}。`,
+      diveReaches: { 1: '最多 1 格', 2: '最多 2 格', 3: '最多 3 格', dive: 'D（任一空海格）' },
+      protect: (slots: number) => `海豚不夠保護所有落水的人：選 ${slots} 位受保護。`,
     },
     yourHand: '你的手牌',
     cardChosen: (name: string, effect: string) => `${name}：${effect}點綠框的棋子。`,
@@ -318,6 +414,21 @@ export const zhTW = {
       noSwimmer: '現在用不了：你沒有能游動的泳者。',
       noBoat: '現在用不了：沒有由你控制、又開得動的船。',
       noDive: '現在用不了：場上沒有可以移動的那種生物。',
+    },
+    /** 烏賊加入（add）或取代鯨魚（replace）時，鯨魚防禦、鯨魚潛行兩張牌的說法 */
+    squidCards: {
+      add: {
+        whaleDefense: { label: '鯨魚防禦', effect: '趕走一隻正要攻擊你的鯨魚或烏賊。' },
+        whaleDive: { label: '鯨魚潛行', effect: '把一隻鯨魚或烏賊移到任一個空海格。' },
+      },
+      replace: {
+        whaleDefense: { label: '烏賊防禦', effect: '趕走一隻正要攻擊你的烏賊。' },
+        whaleDive: { label: '烏賊潛行', effect: '把一隻烏賊移到任一個空海格。' },
+      },
+    },
+    squidCardStatus: {
+      add: '防禦牌：鯨魚或烏賊要攻擊你時，才會問你要不要用。',
+      replace: '防禦牌：烏賊要攻擊你時，才會問你要不要用。',
     },
     cards: {
       sharkDefense: { label: '鯊魚防禦', effect: '趕走一條正要攻擊你的鯊魚。' },
@@ -332,6 +443,9 @@ export const zhTW = {
       skipPlay: '不打牌',
       carryOn: '繼續',
       endMove: '結束移動',
+      skipMini: '不移動',
+      skipDive: '不移動',
+      diveRandom: '讓電腦移動',
       rollDie: '擲骰',
       skipCreature: '不移動生物',
       creatureRandom: '讓電腦移動生物',
@@ -342,14 +456,26 @@ export const zhTW = {
     },
     confirm: {
       place: '確認放這裡',
+      placeExplorer: '確認放人',
+      placeBoat: '確認放船',
+      placeSquid: '確認放烏賊',
       walk: '確認走過去',
       swim: '確認游過去',
+      enterSea: '確認要下海',
+      withDolphin: '確認帶海豚一起游',
+      leaveDolphin: '確認自己游，海豚留下',
       board: '確認上船',
       rescue: '確認上安全島',
       sail: '確認開過去',
       sink: '確認沉掉',
+      eat: '確認讓烏賊吃這個',
       creature: '確認移過去',
+      protect: (who: string) => `確認移過去，保護${who}`,
+      dolphinProtect: (who: string) => `確認改保護${who}`,
+      dolphinOnly: '確認離開人游過去',
     },
+    squidStay: (n: number | null) =>
+      n === null ? '不移動，直接攻擊' : `烏賊 ${n} 不移動，直接攻擊`,
     confirmSteps: (label: string, steps: number) => `${label}（${steps} 步）`,
     stepCost: (steps: number) => `走 ${steps} 步`,
     subjects: {
@@ -358,6 +484,8 @@ export const zhTW = {
       explorerBrief: (n: number) => `人物 ${n}`,
       boat: (n: number, crew: number) => `船 ${n}（${crew} 人）`,
       creature: (name: string, n: number) => `${name} ${n}`,
+      dolphin: (n: number) => `海豚 ${n}`,
+      squid: (n: number) => `烏賊 ${n}`,
     },
     places: { beach: '沙灘', forest: '森林', mountain: '山', sea: '海中', boat: '船上' },
     safeIsle: '安全島',
@@ -370,16 +498,32 @@ export const zhTW = {
     close: '取消',
     chooser: '這一格要選哪一個？',
     menuTitle: '要在這裡做什麼？',
+    menuTitlePlace: {
+      placeExplorer: '要在這裡放人？',
+      placeBoat: '要在這裡放船？',
+      placeSquid: '要在這裡放烏賊？',
+    },
     switchTo: '改選 ',
     decisions: '現在可以按的按鈕',
     boarders: (names: string) => `上船：${names}`,
+    protecting: (names: string) => `受保護：${names}`,
+    switchProtect: (n: number, who: string) => `海豚 ${n} 改保護${who}`,
     you: '你',
-    rescued: (n: number) => `上岸 ${n}`,
-    hand: (n: number) => `手牌 ${n}`,
+    rescued: (n: number) => `岸 ${n}`,
+    hand: (n: number) => `牌 ${n}`,
+    /** 場上剩下的人物：還在海上或板塊上、還沒上岸也沒出局 */
+    left: (n: number) => `剩 ${n}`,
     waiting: (n: number) => `未放 ${n}`,
     tilesLeft: (beach: number, forest: number, mountain: number) =>
       `剩下的地形：沙灘 ${beach}、森林 ${forest}、山 ${mountain}`,
     creatures: creatureNames,
+    /** 骰到鯨魚面時，場上有烏賊的叫法 */
+    whaleDie: { both: '鯨魚／烏賊', squid: '烏賊' },
+    /** 翻開鯨魚板塊時，依烏賊模式的說法 */
+    revealedWhale: {
+      add: '翻開「鯨魚」：這一格出現一隻鯨魚，烏賊另外放。',
+      replace: '翻開「烏賊」：烏賊取代鯨魚，不放鯨魚。',
+    },
     showBoard: '看棋盤',
     tabs: { label: '面板分頁', act: '行動', yourTurn: '輪到你', log: '紀錄', set: '設定' },
     moreNews: (n: number) => `還有 ${n} 件事，到「紀錄」分頁看全部。`,
@@ -399,6 +543,19 @@ export const zhTW = {
         safe: '登上安全島，獲救了',
       },
       sailed: (who: string, n: number) => `${who}開船前進 ${n} 格。`,
+      drifted: (who: string) => `${who}把一艘空船移到剛沉的那一格。`,
+      boatMissing: '船用完了，也沒有空船，這格不放船。',
+      dolphinPlaced: '海豚出現在這一格。',
+      dolphinProtects: (who: string) => `${who}受到海豚保護，不怕海蛇和鯊魚。`,
+      dolphinMoved: '海豚跟著受保護的人一起游。',
+      dolphinRemoved: '海豚被大漩渦捲走了。',
+      squidPlaced: '巨型烏賊出現在這一格。',
+      squidRemoved: {
+        whirlpool: (n: number) => `大漩渦捲走 ${n} 隻烏賊。`,
+        defense: (card: string) => `烏賊被「${card}」牌趕走，離開棋盤。`,
+        whale: '烏賊被鯨魚撞走，離開棋盤。',
+      },
+      whaleEaten: '鯨魚被烏賊趕走，離開棋盤。',
       steered: (who: string, creature: string, n: number) => `${who}讓${creature}移動 ${n} 格。`,
       crawled: (creature: string, n: number) => `${creature}移動 ${n} 格。`,
       dived: (creature: string) => `一隻${creature}潛到別的海格。`,
@@ -411,7 +568,10 @@ export const zhTW = {
         whale: '翻開「鯨魚」：這一格出現一隻鯨魚。',
         boat: '翻開「船」：這一格出現一艘船。',
         whirlpool: '翻開「大漩渦」：這一格和相鄰海格上的東西全部捲走。',
+        dolphin: '翻開「海豚」：這一格出現一隻海豚。',
         volcano: '翻開「火山爆發」：遊戲結束。',
+        // 挑戰 #2、#4 開著時，火山不爆發
+        volcanoWhirlpool: '翻開「火山」：這局當作大漩渦，這一格和相鄰海格上的東西全部捲走。',
       },
       wrecked: {
         serpent: (n: number) => `海蛇撞毀 ${n} 艘船。`,
@@ -426,12 +586,26 @@ export const zhTW = {
       lost: {
         serpent: (who: string, n: number) => `${who}的 ${n} 個人物被海蛇吃掉，出局。`,
         shark: (who: string, n: number) => `${who}的 ${n} 個人物被鯊魚吃掉，出局。`,
+        squid: (who: string, n: number) => `${who}的 ${n} 個人物被烏賊吃掉，出局。`,
         whirlpool: (who: string, n: number) => `${who}的 ${n} 個人物被大漩渦捲走，出局。`,
       },
       boarded: (who: string, n: number) => `${who}的 ${n} 個泳者爬上這艘船。`,
+      squidName: '烏賊',
       repelled: (creature: string) => `${creature}被防禦趕走，離開棋盤。`,
       swept: (creature: string, n: number) => `大漩渦捲走 ${n} 隻${creature}。`,
       rolled: (who: string, creature: string) => `${who}擲出${creature}。`,
+      wastedDive: '場上沒有能動的棋子，換下一位。',
+      diveRolled: (who: string, face: string, reach: string) =>
+        `${who}擲出潛水骰：${face}、${reach}。`,
+      diveFaces: {
+        serpent: '海蛇',
+        shark: '鯊魚',
+        whale: '鯨魚',
+        dolphin: '海豚',
+        boat: '空船',
+        starfish: '海星（任選）',
+      },
+      diveReaches: { 1: '最多 1 格', 2: '最多 2 格', 3: '最多 3 格', dive: '潛水（D）' },
       wasted: (creature: string) => `場上沒有${creature}，換下一位。`,
       skipped: (who: string) => `${who}這次不移動生物。`,
       stayed: '生物這次沒有移動。',
@@ -441,8 +615,21 @@ export const zhTW = {
     show: {
       rolling: (name: string) => `${name}擲生物骰…`,
       rolled: (name: string, die: string) => `${name}擲出${die}！`,
+      rollingDive: (name: string) => `${name}擲潛水骰…`,
+      rolledDive: (name: string, face: string, reach: string) => `${name}擲出${face}、${reach}！`,
+      wastedDive: '場上沒有能動的棋子，換下一位。',
+      diveReachShort: { 1: '1', 2: '2', 3: '3', dive: 'D' },
+      diveFaceShort: {
+        serpent: '海蛇',
+        shark: '鯊魚',
+        whale: '鯨魚',
+        dolphin: '海豚',
+        boat: '空船',
+        starfish: '海星',
+      },
       wasted: (die: string) => `場上沒有${die}，換下一位。`,
       dolphin: (name: string) => `${name}打出海豚牌！`,
+      dolphinCarry: (name: string) => `${name}帶著海豚一起游！`,
       whirlpool: (name: string) => `${name}沉掉的板塊翻出「大漩渦」！`,
       volcano: (name: string) => `${name}沉掉的板塊翻出「火山爆發」！`,
       sink: (name: string) => `${name}沉掉了一塊板塊。`,
@@ -458,9 +645,12 @@ export const zhTW = {
         serpent: '海蛇把泳者拖進海裡！',
         shark: '鯊魚把泳者吃掉了！',
       },
+      attackSquid: '烏賊伸出腕，把一個人物抓走吃掉了！',
       attackSpared: '海蛇把泳者拖進海裡；船上沒有人，空船不受影響。',
       attackBoth: '海蛇纏碎了船，還把泳者拖進海裡！',
       repel: (creature: string) => `防禦成功，${creature}被打飛出去！`,
+      whaleExpelled: '烏賊衝進來，把鯨魚趕走了！',
+      squidExpelled: '鯨魚衝向烏賊，把烏賊撞走了！',
       surface: (name: string, creature: string) => `${name}沉掉的板塊翻出${creature}！`,
       watchingDie: '擲骰中…',
       watching: '看看發生什麼事…',
@@ -472,12 +662,32 @@ export const zhTW = {
       move: (name: string, moves: number) => `${name}：移動，剩 ${moves} 步`,
       sink: (name: string) => `${name}：沉掉一塊地形`,
       roll: (name: string) => `${name}：擲生物骰`,
+      squidPlace: (name: string) => `${name}：放置烏賊`,
+      squidEat: (name: string) => `${name}：選烏賊吃哪個人物`,
       creature: (name: string, die: string) => `${name}：擲到${die}，可以移動一隻`,
       defend: (name: string, die: string) => `${name}：決定要不要防禦${die}`,
       board: (name: string) => `${name}：決定誰上船`,
-      over: '火山爆發，遊戲結束',
+      mini: (name: string) => `${name}：用 1 點迷你移動`,
+      drift: (name: string) => `${name}：選一艘空船補位`,
+      dive: (name: string) => `${name}：潛水骰移動`,
+      protect: (name: string) => `${name}：選誰受海豚保護`,
+      over: {
+        volcano: '火山爆發，遊戲結束',
+        lastExplorer: '場上沒有人物了，遊戲結束',
+        islandSunk: '板塊全沉了，遊戲結束',
+      },
     },
     winners: (names: string) => `勝利：${names}`,
+    // 遊戲不是火山爆發結束時，結算畫面上先說明原因
+    overBy: {
+      lastExplorer: '最後一個人物離場，遊戲結束。',
+      islandSunk: '最後一片板塊沉沒，遊戲結束。',
+    },
+    // 挑戰 #3（人數決勝）：先列上岸人數，再列分數
+    standingHead: (name: string, score: number, rescued: number) =>
+      `${name}：上岸 ${rescued} 人（${score} 分）`,
+    standingHeadTurns: (name: string, score: number, rescued: number, turns: number) =>
+      `${name}：上岸 ${rescued} 人（${score} 分，進行 ${turns} 回合）`,
     standing: (name: string, score: number, rescued: number) =>
       `${name}：${score} 分（上岸 ${rescued} 人）`,
     standingTurns: (name: string, score: number, rescued: number, turns: number) =>
@@ -486,12 +696,18 @@ export const zhTW = {
       rescued: '最高分同分，上岸人數多的勝。',
       turns: '最高分同分、上岸人數也一樣，比自己進行過的回合數，少的勝（翻出火山的那回合也算）。',
       shared: '分數、上岸人數、進行的回合數都一樣，並列勝利。',
+      // 挑戰 #3（人數決勝）：先比上岸人數，同人數再比分數
+      score: '上岸人數一樣，總分高的勝。',
+      headTurns: '上岸人數、總分都一樣，比自己進行過的回合數，少的勝（翻出火山的那回合也算）。',
+      headShared: '上岸人數、總分、進行的回合數都一樣，並列勝利。',
     },
   },
   roomSettings: {
     heading: '房間設定',
     intro: '房主開局前設定；不確定就用預設。',
     defaultTag: '預設',
+    groups: { version: '規則版本', expansion: '擴充', challenge: '挑戰', advanced: '進階設定' },
+    presets: { expansions: '全部擴充', reset: '恢復預設' },
     ...roomSettings,
   },
 } as const;

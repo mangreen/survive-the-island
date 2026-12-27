@@ -14,7 +14,17 @@ import {
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
 import { setMarksEnabled } from '../paper/playerShapes';
-import { TILE_TOP, TILE_YAW, boat, flame, explorerForms, tile } from '../paper/pieces';
+import {
+  TILE_TOP,
+  TILE_YAW,
+  boat,
+  dolphin,
+  dolphinRipple,
+  flame,
+  explorerForms,
+  tile,
+} from '../paper/pieces';
+import { squid } from '../paper/squidBody';
 import { serpent, shark, whale } from '../paper/seaBodies';
 import { createRng } from '../paper/random';
 import {
@@ -24,7 +34,13 @@ import {
   type VolcanoTimes,
   type WhirlpoolTimes,
 } from './motions';
-import { createSpectacles, type Ghost, type SeaCreature, type TravelPlan } from './spectacles';
+import {
+  createSpectacles,
+  type Ghost,
+  type Hunter,
+  type SeaCreature,
+  type TravelPlan,
+} from './spectacles';
 import { createPerformers, type Actor } from './performers';
 import { createStrengthData } from '../paper/strengthMap';
 import { demoLayout, type Load } from './demoLayout';
@@ -36,6 +52,10 @@ import { arrange, cellAtPoint, isleAtPoint, jitter, type BoardLayout, type Spot 
 import { MARK_HEIGHT, createMarkLayer, isleOfPlace, islePlace, type Marks } from './marks';
 import { createTapTracker } from './tap';
 import { toHex } from './viewLayout';
+
+/** 攻擊或被擊退的那隻，在盤面上的替身代號 */
+const hunterKey = (creature: Hunter, id: number) =>
+  creature === 'squid' ? `squid:${id}` : `creature:${creature}:${id}`;
 
 export type Quality = 'high' | 'medium' | 'low';
 
@@ -86,6 +106,7 @@ export interface BoardScene {
   rideDolphin(ride: {
     explorer: number;
     color: number;
+    token?: number | undefined;
     path: readonly string[];
     times: DolphinTimes;
   }): void;
@@ -114,21 +135,39 @@ export interface BoardScene {
   }): void;
   /** 生物游過去攻擊：撞翻或纏碎船、吃掉人。要在重排盤面之前呼叫 */
   playAttack(show: {
-    creature: SeaCreature;
+    creature: Hunter;
     id: number | null;
     cell: string;
     path: readonly string[];
     wrecked: readonly string[];
     eaten: readonly string[];
     fallen: readonly string[];
+    /** 被鯨魚撞走的烏賊 */
+    expelled: readonly string[];
+    /** 自己游進這一格才被吃的人：先沿路走過去 */
+    arrivals: readonly { key: string; path: readonly string[] }[];
     times: ClashTimes;
+    /** 烏賊先趕走的鯨魚：先演打飛，再演吃人 */
+    driven?: readonly {
+      readonly creature: Hunter;
+      readonly id: number;
+      readonly cell: string;
+      readonly times: { strike: number; after: number };
+    }[];
+    /** 攻擊前先演的移動（海豚離開保護的泳者） */
+    prelude?: readonly (Omit<TravelPlan, 'via' | 'creature'> & {
+      readonly via: readonly string[];
+      readonly creature?: SeaCreature;
+    })[];
   }): void;
   /** 防禦成功，生物被打飛。要在重排盤面之前呼叫 */
   playRepel(show: {
-    creature: SeaCreature;
+    creature: Hunter;
     id: number;
     cell: string;
-    times: { strike: number; after: number };
+    /** 出牌防禦的人物（key）：先演他出擊 */
+    defender?: string;
+    times: { lead?: number; strike: number; after: number };
   }): void;
   /** 板塊沉下去，生物從水裡冒出來。要在重排盤面之前呼叫（生物自己在重排後才拍得到） */
   playSurface(show: {
@@ -148,6 +187,10 @@ export interface BoardScene {
       readonly creature?: SeaCreature;
     })[];
   }): void;
+  /** 場景裡有演出在跑（或等著開演）。電腦下一步、玩家的選擇都要等它演完 */
+  busy(): boolean;
+  /** 忙或閒有變就通知（不是每一格畫面）；回傳取消訂閱 */
+  onBusy(listener: (busy: boolean) => void): () => void;
   /** 點一下棋盤格時呼叫；拖曳和雙指縮放不算 */
   onCellTap(handler: ((cell: string) => void) | null): void;
   setGrid(visible: boolean): void;
@@ -240,8 +283,10 @@ export function createBoardScene(
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
 
   const seaTexture = createSeaTexture();
+  const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
   const sea = new THREE.Mesh(
-    textured(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), 'water'),
+    // 海面紙紋照舊貼：只有高畫質看得到，中、低畫質本來就沒有
+    textured(seaPlane, 'water'),
     createPaperMaterial({ map: seaTexture, transparent: true, opacity: WATER_OPACITY }, seaDetail),
   );
   sea.receiveShadow = true;
@@ -266,6 +311,9 @@ export function createBoardScene(
     serpent: serpent(),
     shark: shark(),
     whale: whale(),
+    dolphin: dolphin(),
+    ripple: dolphinRipple(),
+    squid: squid(),
     flame: flame(),
   };
 
@@ -273,12 +321,23 @@ export function createBoardScene(
   scene.add(pieces);
   let floating: Floating[] = [];
 
-  const matrixOf = ({ x, y, z, yaw, scale }: Spot) =>
-    new THREE.Matrix4().compose(
+  const matrixOf = ({ x, y, z, yaw, scale, lean, tilt, pivot }: Spot) => {
+    const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromAxisAngle(UP, yaw),
       new THREE.Vector3(scale, scale, scale),
     );
+    if (lean === undefined && tilt === undefined && pivot === undefined) return matrix;
+    // 先繞自己的 z 軸抬頭（轉動中心在 pivot），再轉向，最後整隻往後仰
+    const step = new THREE.Matrix4();
+    const home = new THREE.Matrix4().makeTranslation(x, y, z);
+    home.multiply(step.makeRotationX(lean ?? 0));
+    home.multiply(step.makeRotationY(yaw));
+    home.multiply(step.makeRotationZ(tilt ?? 0));
+    home.multiply(step.makeScale(scale, scale, scale));
+    home.multiply(step.makeTranslation(-(pivot?.x ?? 0), -(pivot?.y ?? 0), 0));
+    return home;
+  };
 
   const performers = createPerformers(paper, water, explorerShapes);
   scene.add(performers.group);
@@ -287,6 +346,40 @@ export function createBoardScene(
   scene.add(spectacles.group);
 
   /** 把這些棋子現在的樣子拍下來，盤面重排後由特效接手 */
+  /**
+   * 載人的船開進生物的格子被毀：船和船上的人（落水或被吃）從原本的格子搬到那一格。
+   * 回傳每個要搬的東西各自的搬法；沒有這種船就是空的
+   */
+  function shiftsOfSailors(
+    prelude: readonly {
+      readonly key: string;
+      readonly role: string;
+      readonly riders: readonly string[];
+    }[],
+    wrecked: readonly string[],
+    cell: string,
+    staged: readonly Ghost[],
+  ): Map<string, (ghost: Ghost) => Ghost> {
+    const shifts = new Map<string, (ghost: Ghost) => Ghost>();
+    const target = toWorld(toHex(cell));
+    for (const trip of prelude) {
+      if (trip.role !== 'boat' || !wrecked.includes(trip.key)) continue;
+      const boat = staged.find((g) => g.key === trip.key);
+      if (!boat) continue;
+      const at = new THREE.Vector3().setFromMatrixPosition(boat.base);
+      const from = cellAtPoint(at.x, at.z);
+      if (!from) continue;
+      const origin = toWorld(toHex(from));
+      const move = new THREE.Matrix4().makeTranslation(target.x - origin.x, 0, target.z - origin.z);
+      const shift = (ghost: Ghost): Ghost => ({
+        ...ghost,
+        base: move.clone().multiply(ghost.base),
+      });
+      for (const key of [trip.key, ...trip.riders]) shifts.set(key, shift);
+    }
+    return shifts;
+  }
+
   const ghostsOf = (keys: readonly string[]): Ghost[] => {
     const wanted = new Set(keys);
     return actors
@@ -358,6 +451,7 @@ export function createBoardScene(
         ...layout.serpents,
         ...layout.sharks,
         ...layout.whales,
+        ...(layout.dolphins ?? []).map(({ hex }) => hex),
       ].map(hexKey),
     );
     strengthData.set(createStrengthData(CELLS, occupied));
@@ -387,7 +481,10 @@ export function createBoardScene(
         const role = piece.habitat === 'camp' ? 'still' : piece.habitat;
         add(geometry, { ...piece, role, color: piece.player });
       } else {
-        add(geometry, { ...piece, role: piece.kind === 'flame' ? 'still' : piece.kind });
+        add(geometry, {
+          ...piece,
+          role: piece.kind === 'flame' || piece.kind === 'ripple' ? 'still' : piece.kind,
+        });
       }
     }
     for (const [geometry, spots] of batches) instances(geometry, spots);
@@ -506,6 +603,22 @@ export function createBoardScene(
     }
   }
 
+  /** 場景裡還有演出在跑，或等著重排後開演。畫面用它決定什麼時候才算演完、才能開放操作 */
+  const busy = () => spectacles.active() || pendingSurface !== null;
+  const busyListeners = new Set<(busy: boolean) => void>();
+  let wasBusy = false;
+  /** 每一格畫面收尾：演出都收場了就不該還有棋子被藏著；忙或閒有變就通知畫面 */
+  function settle() {
+    const now = busy();
+    if (!now && performers.hasVeil()) performers.unveilAll();
+    // 演出收場時，盤面一律照最新的局面重排一次：演出裡被吃掉、沉掉的棋子，
+    // 不管中途發生什麼，場上都不會留下舊紙偶
+    if (!now && wasBusy && lastLayout) showLayout(lastLayout);
+    if (now === wasBusy) return;
+    wasBusy = now;
+    for (const listener of busyListeners) listener(now);
+  }
+
   let sampler: ((frameMs: number) => void) | null = null;
   let recent: number[] = [];
   let last = 0;
@@ -519,6 +632,7 @@ export function createBoardScene(
     animate(now / 1000);
     markLayer.follow(performers.update(now / 1000, motion));
     spectacles.update(now / 1000, motion);
+    settle();
     controls.update();
     renderer.info.reset();
     renderer.render(scene, camera);
@@ -578,21 +692,105 @@ export function createBoardScene(
       const ghosts = ghostsOf([`tile:${cell}`, ...swallowed]);
       spectacles.whirlpool(toWorld(toHex(cell)), ghosts, times);
     },
-    playAttack({ creature, id, cell, path, wrecked, eaten, fallen, times }) {
+    playAttack({
+      creature,
+      id,
+      cell,
+      path,
+      wrecked,
+      eaten,
+      fallen,
+      expelled,
+      arrivals,
+      times,
+      prelude = [],
+      driven = [],
+    }) {
       if (!motion) return;
-      const hunter = id === null ? [] : [`creature:${creature}:${id}`];
-      const ghosts = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen]);
+      const hunter = id === null ? [] : [hunterKey(creature, id)];
+      const staged = ghostsOf([...hunter, ...wrecked, ...eaten, ...fallen, ...expelled]);
+      // 開進生物格子才被毀的船：船和船上的人演完航行後就停在那一格，攻擊的替身要從那裡開始
+      const sailing = shiftsOfSailors(prelude, wrecked, cell, staged);
+      const ghosts = staged.map((g) => sailing.get(g.key)?.(g) ?? g);
       // 真的那隻和落水的人先藏起來，演完才露面
-      const release = performers.veil([...hunter, ...fallen]);
+      const release = performers.veil([...hunter, ...fallen, ...expelled]);
       const route = (path.length > 1 ? path : [cell]).map((c) => toWorld(toHex(c)));
-      spectacles.attack(creature, route, ghosts, new Set(fallen), times, release);
+      const coming = new Map(
+        arrivals.map(({ key, path: walked }) => [
+          key,
+          walked.slice(1).map((c) => toWorld(toHex(c))),
+        ]),
+      );
+      // 被趕走的鯨魚：替身演被打飛，真身先藏起來
+      const dispatched = driven.map(({ creature: kind, id: which, cell: where, times: own }) => ({
+        kind,
+        center: toWorld(toHex(where)),
+        ghosts: ghostsOf([hunterKey(kind, which)]),
+        times: own,
+        key: hunterKey(kind, which),
+      }));
+      const releaseDriven = performers.veil(dispatched.map((d) => d.key));
+      if (prelude.length === 0) {
+        const releaseBoth = () => {
+          release();
+          releaseDriven();
+        };
+        spectacles.attack(
+          creature,
+          route,
+          ghosts,
+          new Set(fallen),
+          times,
+          releaseBoth,
+          coming,
+          undefined,
+          dispatched,
+        );
+        return;
+      }
+      // 海豚先游走：它的真身也先藏起來，盤面重排後才拍得到它到達的位置
+      const keys = prelude.flatMap((trip) => [trip.key, ...trip.riders]);
+      const olds = ghostsOf(keys);
+      const releaseDolphin = performers.veil(keys);
+      const plans = prelude.map((trip) => ({
+        ...trip,
+        via: trip.via.map((c) => toWorld(toHex(c))),
+      }));
+      const releaseAll = () => {
+        release();
+        releaseDolphin();
+        releaseDriven();
+      };
+      defer(() => {
+        // 毀掉的船航行後已不在盤面上：用搬到終點的替身當航行的終點
+        const news = [
+          ...ghostsOf(prelude.map((trip) => trip.key)),
+          ...olds.flatMap((g) => {
+            const moved = sailing.get(g.key);
+            return moved && prelude.some((trip) => trip.key === g.key) ? [moved(g)] : [];
+          }),
+        ];
+        spectacles.attack(
+          creature,
+          route,
+          ghosts,
+          new Set(fallen),
+          times,
+          releaseAll,
+          coming,
+          { plans, olds, news },
+          dispatched,
+          new Set(sailing.keys()),
+        );
+      }, releaseAll);
     },
-    playRepel({ creature, id, cell, times }) {
+    playRepel({ creature, id, cell, defender, times }) {
       if (!motion) return;
-      const key = `creature:${creature}:${id}`;
-      const ghosts = ghostsOf([key]);
-      // 被打飛的那隻由替身演，真的那隻演完才露面
-      const release = performers.veil([key]);
+      const key = hunterKey(creature, id);
+      const keys = defender === undefined ? [key] : [key, defender];
+      const ghosts = ghostsOf(keys);
+      // 被打飛的那隻和出擊的人由替身演，真的演完才露面
+      const release = performers.veil(keys);
       spectacles.repel(creature, toWorld(toHex(cell)), ghosts, times, release);
     },
     playSurface({ creature, id, cell, caught, times }) {
@@ -667,6 +865,11 @@ export function createBoardScene(
         const ghosts = [...old, ...ghostsOf([key])];
         spectacles.surface('boat', toWorld(toHex(cell)), ghosts, ghostsOf(caught), times, release);
       }, release);
+    },
+    busy,
+    onBusy(listener) {
+      busyListeners.add(listener);
+      return () => void busyListeners.delete(listener);
     },
     reserveBottom(pixels) {
       if (pixels === bottomReserve) return;

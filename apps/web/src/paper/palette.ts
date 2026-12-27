@@ -2,8 +2,8 @@
 export const PALETTE = {
   ink: '#3a2a20',
   cream: '#f4ead2',
-  sea: '#4f8c99',
-  seaDeep: '#3f7787',
+  sea: '#478290',
+  seaDeep: '#376e7f',
   seaLight: '#79aeb1',
   seaFoam: '#cfe2d6',
   gridLine: '#d7e6da',
@@ -66,10 +66,10 @@ export const PALETTE = {
 
 /** 六位玩家的紙色：橘、亮藍、檸檬黃、亮薄荷綠、亮紫、粉紅。另外靠棋子底座形狀區分的做法留到 M6。 */
 export const PLAYER_COLORS = [
-  '#ff7a12',
+  '#ff9500',
   '#3f95ff',
   '#fff200',
   '#33f0b0',
   '#b25ce0',
-  '#ff7ab8',
+  '#ff9cd2',
 ] as const;

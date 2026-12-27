@@ -5,13 +5,17 @@ import { CHOICES, type QualityChoice } from '../scene/qualitySettings';
 import { marks, useMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 import { perf, usePerfOn } from '../scene/perfReadout';
+import { dev, devAllowed, useDevMode } from '../scene/devMode';
+import { fullscreenSupported, setFullscreen, useFullscreen } from './fullscreen';
 
-export function SettingsPanel() {
+export function SettingsPanel({ online = false }: { readonly online?: boolean }) {
   const text = t.game;
   const settings = useSoundSettings();
   const view = useQuality();
   const shapes = useMarks();
   const perfOn = usePerfOn();
+  const devOn = useDevMode();
+  const full = useFullscreen();
   const auto = view.settings.choice === 'auto';
   return (
     <div className="settings-panel">
@@ -119,6 +123,20 @@ export function SettingsPanel() {
         </label>
         <p>{text.markHelp}</p>
       </section>
+      {fullscreenSupported() && (
+        <section>
+          <h2>{text.screenGroup}</h2>
+          <label className="setting-row">
+            <input
+              type="checkbox"
+              checked={full}
+              onChange={(event) => void setFullscreen(event.target.checked)}
+            />
+            <span>{text.fullscreen}</span>
+          </label>
+          <p>{text.fullscreenHelp}</p>
+        </section>
+      )}
       <section>
         <h2>{text.perfGroup}</h2>
         <label className="setting-row">
@@ -131,6 +149,20 @@ export function SettingsPanel() {
         </label>
         <p>{text.perfHelp}</p>
       </section>
+      {!online && devAllowed() && (
+        <section>
+          <h2>{text.devGroup}</h2>
+          <label className="setting-row">
+            <input
+              type="checkbox"
+              checked={devOn}
+              onChange={(event) => dev.set(event.target.checked)}
+            />
+            <span>{text.devOn}</span>
+          </label>
+          <p>{text.devHelp}</p>
+        </section>
+      )}
     </div>
   );
 }

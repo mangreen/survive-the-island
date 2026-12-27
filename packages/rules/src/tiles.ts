@@ -23,6 +23,12 @@ export type TileKind = (typeof TILE_KINDS)[number];
 export const IMMEDIATE_KINDS = ['shark', 'whale', 'boat', 'whirlpool', 'volcano'] as const;
 
 export type ImmediateKind = (typeof IMMEDIATE_KINDS)[number];
+
+/**
+ * 翻板塊時公開的背面：立即類，加上開了海豚擴充時變成立即類的海豚板塊
+ * （原本是收進手牌的「海豚」牌）
+ */
+export type RevealedKind = ImmediateKind | 'dolphin';
 export type HandKind = Exclude<TileKind, ImmediateKind>;
 
 /** 潛行板塊和它能移動的生物 */
@@ -36,6 +42,10 @@ export type DiveKind = keyof typeof DIVE_CREATURE;
 
 export const isImmediate = (kind: TileKind): kind is ImmediateKind =>
   (IMMEDIATE_KINDS as readonly TileKind[]).includes(kind);
+
+/** 這一局翻到這種背面要不要馬上執行（開海豚時，海豚板塊也是） */
+export const revealsNow = (kind: TileKind, dolphins: boolean): kind is RevealedKind =>
+  isImmediate(kind) || (dolphins && kind === 'dolphin');
 
 export type BackCounts = Readonly<Record<Terrain, Readonly<Record<TileKind, number>>>>;
 

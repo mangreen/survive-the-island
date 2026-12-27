@@ -2,7 +2,7 @@
 import type { Action, HandKind, PlayerView } from '@sti/rules';
 import { t } from '../i18n';
 import type { Subject } from './choices';
-import type { NameOf } from './describe';
+import { dieName, squidModeOf, whaleFaceName, type NameOf } from './describe';
 
 /** 人物現在在哪裡（地形、船上、海中） */
 export function explorerPlace(view: PlayerView, id: number): string {
@@ -50,14 +50,69 @@ export function subjectLabel(
     }
     case 'creature':
       return text.creature(t.game.creatures[subject.creature], number);
+    case 'dolphin':
+      return text.dolphin(number);
+    case 'squid':
+      return text.squid(number);
     case 'cell':
       return '';
   }
 }
 
+/** 保護對象在選項裡的名字：玩家名字，同一位玩家有好幾位泳者時加上順序 */
+function swimmerName(view: PlayerView, id: number, name: NameOf, among: readonly number[]): string {
+  const owner = view.explorers.find((e) => e.id === id)!.owner;
+  const same = among.filter((other) => view.explorers.find((e) => e.id === other)!.owner === owner);
+  return same.length > 1 ? `${name(owner)}（${same.indexOf(id) + 1}）` : name(owner);
+}
+
 /** steps 是要花的移動步數；不花步數的動作給 null */
-export function confirmLabel(action: Action, steps: number | null = null): string {
-  const label = confirmVerb(action);
+export function confirmLabel(
+  action: Action,
+  steps: number | null = null,
+  context?: { view: PlayerView; name: NameOf; others: readonly Action[] },
+): string {
+  if (action.type === 'diveMove' && action.protect !== undefined && context) {
+    const among = context.others.flatMap((a) =>
+      a.type === 'diveMove' && a.protect !== undefined ? [a.protect] : [],
+    );
+    const who = swimmerName(context.view, action.protect, context.name, [...new Set(among)]);
+    return action.piece.kind === 'dolphin'
+      ? withSteps(t.game.confirm.dolphinProtect(who), null)
+      : t.game.confirm.protect(who);
+  }
+  if (action.type === 'diveMove' && action.piece.kind === 'dolphin' && context) {
+    // 移動有保護人的海豚：只有海豚動，人留在原地
+    const { id } = action.piece;
+    if (context.view.dolphins.find((d) => d.id === id)?.protects !== undefined) {
+      return t.game.confirm.dolphinOnly;
+    }
+  }
+  if (action.type === 'moveExplorer' && action.to.kind === 'sea' && action.dolphin === true) {
+    return withSteps(t.game.confirm.withDolphin, steps);
+  }
+  if (action.type === 'moveExplorer' && action.to.kind === 'sea' && context) {
+    // 受保護的人也可以自己游走、把海豚留下：兩種做法的字要分得出來
+    const { to } = action;
+    const alsoCarry = context.others.some(
+      (other) =>
+        other.type === 'moveExplorer' &&
+        other.dolphin === true &&
+        other.explorer === action.explorer &&
+        other.to.kind === 'sea' &&
+        other.to.cell === to.cell,
+    );
+    if (alsoCarry) return withSteps(t.game.confirm.leaveDolphin, steps);
+    // 人在船上、跳進同一格的海裡：花一步下海，不是游到別處
+    const { view } = context;
+    const from = view.explorers.find((e) => e.id === action.explorer)?.at;
+    const boat = from?.kind === 'boat' ? view.boats.find((b) => b.id === from.boat) : undefined;
+    if (boat && boat.cell === action.to.cell) return withSteps(t.game.confirm.enterSea, steps);
+  }
+  return withSteps(confirmVerb(action), steps);
+}
+
+function withSteps(label: string, steps: number | null): string {
   return steps === null ? label : t.game.confirmSteps(label, steps);
 }
 
@@ -74,23 +129,56 @@ function confirmVerb(action: Action): string {
     case 'playDolphin':
       return text.swim;
     case 'moveBoat':
+    case 'driftBoat':
     case 'playBoatMove':
       return text.sail;
+    case 'diveMove':
+      return action.piece.kind === 'boat'
+        ? text.sail
+        : action.piece.kind === 'dolphin'
+          ? text.swim
+          : text.creature;
     case 'sinkTile':
       return text.sink;
+    case 'squidEat':
+      return text.eat;
     case 'moveCreature':
     case 'playDive':
       return text.creature;
+    case 'placeExplorer':
+      return text.placeExplorer;
+    case 'placeBoat':
+      return text.placeBoat;
+    case 'placeSquid':
+      return text.placeSquid;
     default:
       return text.place;
   }
+}
+
+/** 點了一格後跳出的選單標題：放置時直接說放什麼，其他時候問「要做什麼」 */
+export function cellMenuTitle(actions: readonly Action[]): string {
+  const text = t.game;
+  const first = actions[0];
+  if (
+    first &&
+    (first.type === 'placeExplorer' || first.type === 'placeBoat' || first.type === 'placeSquid') &&
+    actions.every((a) => a.type === first.type)
+  ) {
+    return text.menuTitlePlace[first.type];
+  }
+  return text.menuTitle;
 }
 
 /** 這張手牌現在能不能打；不能的話說明原因 */
 export function cardStatus(view: PlayerView, card: HandKind, usable: boolean): string {
   const text = t.game.cardStatus;
   if (usable) return text.usable;
-  if (card === 'sharkDefense' || card === 'whaleDefense') return text[card];
+  if (card === 'whaleDefense') {
+    const mode = squidModeOf(view.settings);
+    return mode === 'off' ? text.whaleDefense : t.game.squidCardStatus[mode];
+  }
+  if (card === 'sharkDefense') return text[card];
   const { phase } = view;
   const myPlay = phase.kind === 'turn' && phase.step === 'play' && phase.player === view.you;
   if (!myPlay) return text.notNow;
@@ -111,6 +199,28 @@ export function buttonLabel(
     );
     return t.game.boarders(owners.join('、'));
   }
+  if (action.type === 'protectSwimmers') {
+    const owners = action.explorers.map((id) => swimmerName(view, id, name, action.explorers));
+    return t.game.protecting(owners.join('、'));
+  }
+  if (action.type === 'diveSwitch') {
+    const n = view.dolphins.findIndex((d) => d.id === action.dolphin) + 1;
+    const among = actionsSwimmers(view, action);
+    return t.game.switchProtect(n, swimmerName(view, action.swimmer, name, among));
+  }
+  const stayer =
+    action.type === 'moveCreature' && action.squid && action.path.length === 0
+      ? action.creature
+      : action.type === 'diveMove' && action.piece.kind === 'squid' && action.path.length === 0
+        ? action.piece.id
+        : null;
+  if (stayer !== null) {
+    const squids = view.squids ?? [];
+    const n = squids.findIndex((squid) => squid.id === stayer) + 1;
+    return t.game.squidStay(squids.length > 1 ? n : null);
+  }
+  if (action.type === 'endMove' && view.phase.kind === 'turn' && view.phase.step === 'mini')
+    return t.game.buttons.skipMini;
   if (action.type === 'declineDefense' && !canDefend) return t.game.buttons.noTile;
   if (action.type === 'skipPlay' && !canPlay) return t.game.buttons.carryOn;
   return t.game.buttons[action.type as keyof typeof t.game.buttons];
@@ -128,16 +238,39 @@ export function promptText(view: PlayerView, actions: readonly Action[]): string
   const has = (type: Action['type']) => actions.some((a) => a.type === type);
   switch (phase.step) {
     case 'creature':
-      return has('creatureRandom')
-        ? text.creatureNature
-        : text.creature(t.game.creatures[phase.die]);
+      return has('creatureRandom') ? text.creatureNature : text.creature(dieName(view, phase.die));
     case 'defend':
-      return (has('defend') ? text.defend : text.defendNoTile)(t.game.creatures[phase.die]);
+      if (phase.squid === true && phase.victim !== undefined) {
+        return (has('defend') ? text.defendVictim : text.defendVictimNoTile)(
+          dieName(view, phase.die, true),
+        );
+      }
+      return (has('defend') ? text.defend : text.defendNoTile)(
+        dieName(view, phase.die, phase.squid === true),
+      );
     case 'sink':
       return has('sinkRandom') ? text.sinkNature : text.sink;
     case 'play':
       return actions.length > 1 ? text.play : text.playNothing;
+    case 'protect':
+      return text.protect(phase.slots);
+    case 'dive':
+      return text.dive(
+        phase.face === 'whale'
+          ? whaleFaceName(squidModeOf(view.settings))
+          : t.game.log.diveFaces[phase.face],
+        text.diveReaches[phase.reach],
+      );
     default:
       return text[phase.step];
   }
+}
+
+/** 這隻海豚同格可以改保護的所有泳者（用來分辨同一位玩家的好幾位泳者） */
+function actionsSwimmers(
+  view: PlayerView,
+  action: Extract<Action, { type: 'diveSwitch' }>,
+): number[] {
+  const cell = view.dolphins.find((d) => d.id === action.dolphin)!.cell;
+  return view.explorers.flatMap((e) => (e.at.kind === 'sea' && e.at.cell === cell ? [e.id] : []));
 }

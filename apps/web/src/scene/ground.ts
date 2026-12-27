@@ -12,7 +12,7 @@ import {
 } from '../board/atlantis';
 import { hexagon } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
-import { between, createRng } from '../paper/random';
+import { paintContours } from './seaStyles';
 
 /** 底紙邊長（世界單位）。要大到任何畫面比例都看不到邊。 */
 export const GROUND_SIZE = 60;
@@ -45,41 +45,28 @@ function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
 
 export function createSeaTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = canvas2d();
-  const half = GROUND_SIZE / 2;
-  ctx.fillStyle = PALETTE.seaDeep;
-  ctx.fillRect(-half, -half, GROUND_SIZE, GROUND_SIZE);
+  paintContours(ctx, { pixels: PIXELS, world: GROUND_SIZE });
+  return withShallowsAndGrid(canvas, ctx, { color: PALETTE.gridLine, alpha: 0.55 });
+}
 
-  // 一層層剪下來的波浪紙片
-  const rng = createRng(21);
-  const inks = [PALETTE.sea, PALETTE.seaDeep, PALETTE.sea, PALETTE.seaLight];
-  ctx.shadowColor = 'rgba(14,46,56,0.35)';
-  ctx.shadowBlur = 5;
-  ctx.shadowOffsetY = 3;
-  for (let i = 0; i < 520; i++) {
-    const x = between(rng, -half, half);
-    const z = between(rng, -half, half);
-    const width = between(rng, 0.7, 2.8);
-    ctx.globalAlpha = between(rng, 0.2, 0.5);
-    ctx.fillStyle = inks[i % inks.length]!;
-    ctx.beginPath();
-    ctx.moveTo(x - width, z);
-    ctx.quadraticCurveTo(x - width * 0.4, z - width * 0.34, x, z - width * 0.05);
-    ctx.quadraticCurveTo(x + width * 0.5, z - width * 0.3, x + width, z);
-    ctx.quadraticCurveTo(x, z + width * 0.16, x - width, z);
-    ctx.fill();
-  }
+/** 島嶼區的淺灘（板塊沉掉後仍看得出原本的範圍）和格線，疊在畫好的海面上 */
+function withShallowsAndGrid(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  grid: { readonly color: string; readonly alpha: number },
+): THREE.CanvasTexture {
   ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
   ctx.globalAlpha = 1;
-
-  // 島嶼區的淺灘：板塊沉掉後仍看得出原本的範圍
   ctx.fillStyle = 'rgba(207,226,214,0.14)';
   for (const hex of ISLAND_CELLS) {
     hexPath(ctx, hex, HEX_RADIUS);
     ctx.fill();
   }
 
-  ctx.strokeStyle = PALETTE.gridLine;
-  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = grid.color;
+  ctx.globalAlpha = grid.alpha;
   ctx.lineWidth = 0.065;
   for (const hex of CELLS) {
     hexPath(ctx, hex, HEX_RADIUS);

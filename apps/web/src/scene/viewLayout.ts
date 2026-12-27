@@ -31,11 +31,16 @@ export function viewLayout(view: PlayerView): BoardLayout {
     serpents: cells(view.serpents),
     sharks: cells(view.sharks),
     whales: cells(view.whales),
+    ...(view.squids === undefined ? {} : { squids: cells(view.squids) }),
+    dolphins: view.dolphins.map(({ id, cell, protects }) =>
+      protects === undefined ? { id, hex: toHex(cell) } : { id, hex: toHex(cell), protects },
+    ),
     ids: {
       boats: view.boats.map((piece) => piece.id),
       serpents: view.serpents.map((piece) => piece.id),
       sharks: view.sharks.map((piece) => piece.id),
       whales: view.whales.map((piece) => piece.id),
+      ...(view.squids === undefined ? {} : { squids: view.squids.map((piece) => piece.id) }),
     },
     rescued,
   };

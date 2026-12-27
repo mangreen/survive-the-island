@@ -80,6 +80,20 @@ describe('生物骰與回合交接', () => {
     expect(legalActions(after)).toEqual([roll]);
   });
 
+  it('開發者模式：指定骰面時照指定的擲，場上沒有那種生物照樣略過', () => {
+    const base = scenario({ explorers: [], serpents: [A], sharks: [B], whales: [] });
+    const ready: GameState = {
+      ...base,
+      phase: { kind: 'turn', player: 0, step: 'roll', movesLeft: 0, spent: [] },
+    };
+    const shark = run(ready, { ...roll, force: { die: 'shark' } });
+    expect(shark.events[0]).toMatchObject({ type: 'dieRolled', die: 'shark' });
+    expect(turn(shark.state)).toMatchObject({ step: 'creature', die: 'shark' });
+    const whale = run(ready, { ...roll, force: { die: 'whale' } });
+    expect(whale.events[0]).toMatchObject({ type: 'dieRolled', die: 'whale' });
+    expect(turn(whale.state).step).not.toBe('creature');
+  });
+
   it('PART-2：三種生物機率相同', () => {
     const base = scenario({ explorers: [], serpents: [A], sharks: [B], whales: [C] });
     const counts = { serpent: 0, shark: 0, whale: 0 };
@@ -148,9 +162,10 @@ describe('生物移動', () => {
     rejects(state, move(0), 'bad-path');
   });
 
-  it('CREA-7：可以走回頭路', () => {
+  it('CREA-7：可以走回頭路，但不能停在原本那一格（繞回原格等於沒移動，12-22 使用者）', () => {
     const state = moving('whale', { explorers: [], whales: [A] });
-    expect(act(state, move(0, B, A)).whales).toEqual([{ id: 0, cell: A }]);
+    rejects(state, move(0, B, A), 'bad-path');
+    expect(act(state, move(0, B, A, B)).whales).toEqual([{ id: 0, cell: B }]);
   });
 
   it('CREA-2：只在海格走，可以和其他生物同格', () => {
@@ -372,21 +387,27 @@ describe('防禦', () => {
     expect(turn(after).step).not.toBe('defend');
   });
 
-  const own: readonly (readonly [string, Scenario, Action])[] = [
+  /** 使用者 12-26：自殺移動一律禁止，所以不會有「自己撞上去卻要不要防禦」的問題 */
+  const banned: readonly (readonly [string, Scenario, Action])[] = [
+    [
+      '登上和鯨魚同格的空船（MOVE-18）',
+      { explorers: [[0, inSea(B)]], boats: [B], whales: [B] },
+      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
+    ],
+    [
+      '登上和海蛇同格的空船（MOVE-17）',
+      { explorers: [[0, inSea(B)]], boats: [B], serpents: [B] },
+      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
+    ],
     [
       '游進鯊魚格（MOVE-10）',
       { explorers: [[0, inSea(A)]], sharks: [B] },
       { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'sea', cell: B } },
     ],
     [
-      '開船進鯨魚格、落水遇鯊魚（MOVE-13）',
+      '開船進鯨魚格（MOVE-13）',
       { explorers: [[0, aboard(0)]], boats: [A], whales: [B], sharks: [B] },
       { type: 'moveBoat', player: 0, boat: 0, cell: B },
-    ],
-    [
-      '登上和鯨魚同格的空船（MOVE-18）',
-      { explorers: [[0, inSea(B)]], boats: [B], whales: [B] },
-      { type: 'moveExplorer', player: 0, explorer: 0, to: { kind: 'boat', boat: 0 } },
     ],
     [
       '海豚游進鯊魚格（HAND-1）',
@@ -400,15 +421,12 @@ describe('防禦', () => {
     ],
   ];
 
-  it.each(own)('DEF-4：自己行動撞上生物不能防禦：%s', (_, setup, action) => {
+  it.each(banned)('自殺移動一律禁止，自己的牌也不會被浪費：%s', (_, setup, action) => {
     const cards: HandKind[] = ['sharkDefense', 'whaleDefense', 'dolphin', 'boatMove'];
     let state = scenario({ tiles, ...setup, hands: [cards] });
     if (!action.type.startsWith('play')) state = act(state, { type: 'skipPlay', player: 0 });
-    const after = act(state, action);
-    expect(turn(after).step).not.toBe('defend');
-    expect(after.hands[0]).toEqual(expect.arrayContaining(['sharkDefense', 'whaleDefense']));
-    if (setup.sharks) expect(where(after, 0)).toEqual({ kind: 'lost' });
-    else expect(where(after, 0)).toEqual(inSea(B));
+    expect(applyAction(state, action).ok).toBe(false);
+    expect(legalActions(state)).not.toContainEqual(action);
   });
 
   it('防禦板塊要對得上生物', () => {

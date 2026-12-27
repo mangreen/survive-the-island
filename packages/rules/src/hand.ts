@@ -2,7 +2,7 @@
 import { CELLS, hexKey, type CellKey } from './board';
 import { pathProblem, paths } from './path';
 import { boatOf, createEffects, crewOf, isAt, type Effects } from './effects';
-import { controls, seaProblem } from './movement';
+import { controls, eatsSwimmer as eats, seaProblem, wrecksCrewedBoat as wrecks } from './movement';
 import { DIVE_CREATURE, type DiveKind, type HandKind } from './tiles';
 import { moveStart } from './turn';
 import type {
@@ -24,13 +24,14 @@ const MAX_STEPS = 3;
 const holds = (state: GameState, player: PlayerId, tile: HandKind): boolean =>
   state.hands[player]!.includes(tile);
 
-/** HAND-1：泳者碰到海蛇或鯊魚就停 */
-const eatsSwimmer = (state: GameState) => (cell: CellKey) =>
-  isAt(state.serpents, cell) || isAt(state.sharks, cell);
+/** HAND-1（使用者 12-26 改禁止、12-27 改成可經過不可停留）：泳者不能停在有海蛇或鯊魚的海格 */
+const eatsSwimmer = (state: GameState) => (cell: CellKey) => eats(state, cell);
 
-/** HAND-2：載人的船碰到海蛇或鯨魚就停 */
-const wrecksBoat = (state: GameState) => (cell: CellKey) =>
-  isAt(state.serpents, cell) || isAt(state.whales, cell);
+/** 載人的船不能停在有巨型烏賊的格子（擴充規則書；可以經過） */
+const squidBlocks = (state: GameState) => (cell: CellKey) => isAt(state.squids ?? [], cell);
+
+/** HAND-2（使用者 12-26 改禁止、12-27 改成可經過不可停留）：載人的船不能停在有海蛇或鯨魚的海格 */
+const wrecksBoat = (state: GameState) => (cell: CellKey) => wrecks(state, cell);
 
 /** 一格最多 1 艘船（自己不算） */
 const otherBoat = (state: GameState, id: number) => (cell: CellKey) =>
@@ -45,7 +46,15 @@ function dolphinProblem(
   if (!swimmer) return 'unknown-explorer';
   if (swimmer.owner !== player) return 'not-your-explorer';
   if (swimmer.at.kind !== 'sea') return 'not-swimmer';
-  return pathProblem(state, swimmer.at.cell, path, () => false, eatsSwimmer(state), MAX_STEPS);
+  return pathProblem(
+    state,
+    swimmer.at.cell,
+    path,
+    () => false,
+    () => false,
+    MAX_STEPS,
+    eatsSwimmer(state),
+  );
 }
 
 function boatMoveProblem(
@@ -57,18 +66,36 @@ function boatMoveProblem(
   if (!piece) return 'unknown-boat';
   // HAND-2：空船沒有控制者
   if (crewOf(state, boat).length === 0 || !controls(state, player, boat)) return 'not-controller';
-  return pathProblem(state, piece.cell, path, otherBoat(state, boat), wrecksBoat(state), MAX_STEPS);
+  const noStop = (cell: CellKey) => squidBlocks(state)(cell) || wrecksBoat(state)(cell);
+  return pathProblem(
+    state,
+    piece.cell,
+    path,
+    otherBoat(state, boat),
+    () => false,
+    MAX_STEPS,
+    noStop,
+  );
 }
 
 const piecesFor = (state: GameState, tile: DiveKind): readonly Piece[] =>
   state[`${DIVE_CREATURE[tile]}s`];
 
-/** HAND-4：沒有人物也沒有船的海格；其他生物不算 */
-function targetProblem(state: GameState, cell: CellKey): RejectReason | null {
+/** 這格有沒有任何海洋生物（海蛇、鯊魚、鯨魚、海豚、烏賊） */
+export const creatureAt = (state: GameState, cell: CellKey): boolean =>
+  [state.serpents, state.sharks, state.whales, state.dolphins ?? [], state.squids ?? []].some(
+    (pieces) => isAt(pieces, cell),
+  );
+
+/**
+ * HAND-4（使用者 12-27 統一）：「空海格」＝沒有人物（泳者）、沒有船，也沒有任何海洋生物的海格。
+ * 潛行牌、潛水骰 D、烏賊放置（SQ-1）、烏賊潛行共用這一個定義
+ */
+export function targetProblem(state: GameState, cell: CellKey): RejectReason | null {
   const problem = seaProblem(state, cell);
   if (problem) return problem;
   const swimmer = state.explorers.some(({ at }) => at.kind === 'sea' && at.cell === cell);
-  return swimmer || isAt(state.boats, cell) ? 'space-blocked' : null;
+  return swimmer || isAt(state.boats, cell) || creatureAt(state, cell) ? 'space-blocked' : null;
 }
 
 function diveProblem(
@@ -85,11 +112,13 @@ function diveProblem(
 }
 
 /** 打出板塊：移出手牌、公開、做完效果後進到移動 */
-function useTile(
+export function useTile(
   state: GameState,
   phase: TurnPhase,
   tile: HandKind,
   run: (effects: Effects) => void,
+  /** 有給的話，做完效果後改由它決定接下來的階段（例如烏賊要先結算攻擊） */
+  after?: (effects: Effects) => ActionResult,
 ): ActionResult {
   const { player } = phase;
   const effects = createEffects(state, phase.spent);
@@ -98,10 +127,11 @@ function useTile(
   effects.patch({ hands: state.hands.map((cards, i) => (i === player ? hand : cards)) });
   effects.events.push({ type: 'tilePlayed', cause: 'tile', player, tile });
   run(effects);
-  const after = effects.state();
+  if (after) return after(effects);
+  const next = effects.state();
   return {
     ok: true,
-    state: { ...after, phase: moveStart(after, player) },
+    state: { ...next, phase: moveStart(next, player) },
     events: effects.events,
   };
 }
@@ -120,7 +150,7 @@ export function playDolphin(state: GameState, phase: TurnPhase, action: PlayDolp
 
   const { player, explorer: id, path } = action;
   return useTile(state, phase, 'dolphin', (effects) => {
-    for (const cell of path) {
+    for (const [i, cell] of path.entries()) {
       const from = effects.state().explorers[id]!.at;
       effects.events.push({
         type: 'explorerMoved',
@@ -130,7 +160,9 @@ export function playDolphin(state: GameState, phase: TurnPhase, action: PlayDolp
         from,
         to: { kind: 'sea', cell },
       });
-      effects.swim(id, cell);
+      // 只有停下的那一格才咬人、才受海豚保護；經過的格子不算（使用者 12-27）
+      if (i === path.length - 1) effects.swim(id, cell);
+      else effects.put(id, { kind: 'sea', cell });
     }
   });
 }
@@ -156,8 +188,6 @@ export function playBoatMove(
         from,
         to: cell,
       });
-      const cause = effects.attacker(cell);
-      if (cause) effects.wreck({ id, cell }, cause);
     }
   });
 }
@@ -186,7 +216,14 @@ export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   if (holds(state, player, 'dolphin')) {
     for (const { id, owner, at } of state.explorers) {
       if (owner !== player || at.kind !== 'sea') continue;
-      for (const path of paths(at.cell, isSea, eatsSwimmer(state), MAX_STEPS)) {
+      for (const path of paths(
+        at.cell,
+        isSea,
+        () => false,
+        MAX_STEPS,
+        at.cell,
+        eatsSwimmer(state),
+      )) {
         actions.push({ type: 'playDolphin', player, explorer: id, path });
       }
     }
@@ -194,7 +231,8 @@ export function playActions(state: GameState, { player }: TurnPhase): Action[] {
   if (holds(state, player, 'boatMove')) {
     for (const boat of state.boats) {
       const free = (cell: CellKey) => isSea(cell) && !otherBoat(state, boat.id)(cell);
-      for (const path of paths(boat.cell, free, wrecksBoat(state), MAX_STEPS)) {
+      const noStop = (cell: CellKey) => squidBlocks(state)(cell) || wrecksBoat(state)(cell);
+      for (const path of paths(boat.cell, free, () => false, MAX_STEPS, boat.cell, noStop)) {
         const action: PlayBoatMove = { type: 'playBoatMove', player, boat: boat.id, path };
         if (boatMoveProblem(state, action) === null) actions.push(action);
       }

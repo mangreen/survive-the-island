@@ -19,7 +19,6 @@ import {
   boardChoices,
   cancelSelection,
   choiceOf,
-  isPointlessLoop,
   nextTarget,
   tapCell,
   type Board,
@@ -39,6 +38,9 @@ function reachable(view: PlayerView, actions: readonly Action[]): Set<string> {
     const { subjects } = boardChoices(view, actions, { ...NOTHING, tool });
     for (const subject of subjects) {
       const selection: Selection = { tool, subject: subject.key, target: null };
+      // 專屬這個棋子的按鈕（例如海豚改保護）選到它才出現
+      for (const action of boardChoices(view, actions, selection).buttons)
+        found.add(effect(action));
       for (const target of boardChoices(view, actions, selection).targets) {
         for (const { action } of boardChoices(view, actions, { ...selection, target }).pending) {
           found.add(effect(action));
@@ -53,25 +55,59 @@ describe('畫面操作', () => {
   const modes: Partial<GameSettings>[] = [{}, { creatures: 'nature', sinking: 'nature' }];
 
   it.each(PLAYER_COUNTS)(
-    '%i 人整局：每個合法動作都點得到（生物繞回原地的除外），也不會多出不合法的',
+    '%i 人整局：每個合法動作都點得到，也不會多出不合法的',
     (players) => {
-      let loops = 0;
       for (const mode of modes) {
         let state = createGame({ ...settings(players), ...mode }, [players, 2, 8, 6]);
         const random = createRandom([players, 5, 5, 5]);
         while (state.phase.kind !== 'over') {
           const actions = legalActions(state);
           const view = viewFor(state, actions[0]!.player);
-          const wanted = actions.filter((action) => !isPointlessLoop(view, action));
-          loops += actions.length - wanted.length;
-          expect(reachable(view, actions)).toEqual(new Set(wanted.map(effect)));
+          expect(reachable(view, actions)).toEqual(new Set(actions.map(effect)));
           const result = applyAction(state, escapingAction(state, random));
           if (!result.ok) throw new Error(result.reason);
           state = result.state;
         }
       }
-      // 玩家控制生物的整局裡一定出現過繞回原地的走法，也就是上面的篩選真的被用到
-      expect(loops).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  it.each([3, 5])(
+    '%i 人海豚局：潛水骰、帶海豚游、選保護的每個合法動作都點得到',
+    (players) => {
+      const seen = new Set<string>();
+      for (const mode of [{}, { creatures: 'nature' as const }]) {
+        let state = createGame({ ...settings(players), ...mode, rules: { dolphins: true } }, [
+          players,
+          3,
+          9,
+          4,
+        ]);
+        const random = createRandom([players, 6, 1, 8]);
+        while (state.phase.kind !== 'over') {
+          const actions = legalActions(state);
+          const view = viewFor(state, actions[0]!.player);
+          expect(reachable(view, actions)).toEqual(new Set(actions.map(effect)));
+          for (const action of actions) {
+            if (action.type === 'diveMove') seen.add(`diveMove ${action.piece.kind}`);
+            if (action.type === 'diveMove' && action.protect !== undefined) seen.add('protect');
+            if (action.type === 'moveExplorer' && action.dolphin) seen.add('carry');
+            if (action.type === 'diveSwitch' || action.type === 'protectSwimmers') {
+              seen.add(action.type);
+            }
+          }
+          const result = applyAction(state, escapingAction(state, random));
+          if (!result.ok) throw new Error(result.reason);
+          state = result.state;
+        }
+      }
+      // 這幾種操作整局裡至少出現過，上面的檢查才算數
+      expect(seen).toContain('diveMove dolphin');
+      expect(seen).toContain('diveMove boat');
+      expect(seen).toContain('diveMove shark');
+      expect(seen).toContain('protect');
+      expect(seen).toContain('carry');
     },
     120_000,
   );

@@ -39,6 +39,25 @@ describe('peekPose', () => {
   });
 });
 
+describe('dolphinPose：帶著自己的海豚游（不浮出、不潛下）', () => {
+  const carry = { surface: 0, step: 600, dive: 0 };
+  const line = [
+    { x: 0, z: 0 },
+    { x: 1, z: 0 },
+  ];
+
+  it('一開始就在海面上游，不從水下冒出來', () => {
+    const pose = dolphinPose(line, 0, carry);
+    expect(pose.phase).toBe('swim');
+    expect(pose.y).toBeGreaterThan(0);
+  });
+
+  it('游完一步就結束，沒有潛水那一段', () => {
+    expect(dolphinPose(line, 599, carry).phase).toBe('swim');
+    expect(dolphinPose(line, 600, carry)).toMatchObject({ x: 1, phase: 'done' });
+  });
+});
+
 describe('dolphinPose', () => {
   it('從起點水下浮出', () => {
     const pose = dolphinPose(path, 0, times);

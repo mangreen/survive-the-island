@@ -3,7 +3,15 @@ import { PLAYER_COUNTS, escapingAction, settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
 import { toWorld } from '../board/atlantis';
 import { demoLayout } from './demoLayout';
-import { arrange, jitter, shareCell, shareTile, type BoardLayout } from './layout';
+import {
+  SEA_PIECE_Y,
+  SEA_SHIFT,
+  arrange,
+  jitter,
+  shareCell,
+  shareTile,
+  type BoardLayout,
+} from './layout';
 import { CAMPS, CAMP_RADIUS, CELLS, HEX_RADIUS, hexKey } from '../board/atlantis';
 import { cellAtPoint, isleAtPoint } from './layout';
 import { viewLayout } from './viewLayout';
@@ -33,10 +41,115 @@ describe('arrange', () => {
     }
   });
 
-  it('單獨一個海上棋子放在格子正中間', () => {
+  it('單獨一個海上棋子放在格子正中間（生物只多一個固定的平移，讓圈和身體都在格內）', () => {
     const hex = { c: 3, r: 1 };
     const [piece] = arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS);
-    expect(spotKey(piece!)).toBe(spotKey(toWorld(hex)));
+    const { x, z } = toWorld(hex);
+    expect(spotKey(piece!)).toBe(spotKey({ x: x + SEA_SHIFT.shark.x, z: z + SEA_SHIFT.shark.z }));
+    const [boat] = arrange({ ...EMPTY, boats: [hex] }, HEIGHTS);
+    expect(spotKey(boat!)).toBe(spotKey({ x, z }));
+  });
+
+  it('停在海裡的海豚腳下有平放的水紋圈：載人、不載人都有，並跟著海豚的鍵與起伏', () => {
+    const hex = { c: 2, r: 2 };
+    const swimmer = { hex, player: 1, onTile: false, id: 7 };
+    for (const dolphins of [[{ hex, id: 3 }], [{ hex, id: 3, protects: 7 }]]) {
+      const pieces = arrange({ ...EMPTY, dolphins, explorers: [swimmer] }, HEIGHTS);
+      const dolphin = pieces.find((p) => p.kind === 'dolphin')!;
+      const rings = pieces.filter((p) => p.kind === 'ripple');
+      expect(rings).toHaveLength(1);
+      const ring = rings[0]!;
+      expect(ring.key).toBe('ripple:dolphin:3');
+      expect(ring.bob).toBe(dolphin.bob);
+      expect(ring.yaw).toBe(dolphin.yaw);
+      // 平放：不抬頭、不後仰；高度在水面，不跟著海豚下沉或抬高
+      expect(ring.tilt).toBeUndefined();
+      expect(ring.lean).toBeUndefined();
+      expect(ring.y).toBeCloseTo(SEA_PIECE_Y, 6);
+    }
+  });
+
+  it('烏賊放在海裡，鍵與引擎編號一致；和其他海中棋子共用一格時不重疊', () => {
+    const hex = { c: 1, r: 1 };
+    const pieces = arrange(
+      {
+        ...EMPTY,
+        squids: [hex],
+        sharks: [hex],
+        ids: { boats: [], serpents: [], sharks: [4], whales: [], squids: [9] },
+      },
+      HEIGHTS,
+    );
+    const squid = pieces.find((p) => p.kind === 'squid')!;
+    expect(squid.key).toBe('squid:9');
+    const shark = pieces.find((p) => p.kind === 'shark')!;
+    expect(Math.hypot(squid.x - shark.x, squid.z - shark.z)).toBeGreaterThan(0.3);
+    // 沒開烏賊的局面不會多出棋子
+    expect(arrange({ ...EMPTY, sharks: [hex] }, HEIGHTS).some((p) => p.kind === 'squid')).toBe(
+      false,
+    );
+  });
+
+  it('沒有編號的海豚也有水紋圈，只是沒有鍵', () => {
+    const [, ring] = arrange({ ...EMPTY, dolphins: [{ hex: { c: 2, r: 2 } }] }, HEIGHTS);
+    expect(ring?.kind).toBe('ripple');
+    expect(ring?.key).toBeUndefined();
+  });
+
+  it('海豚放在格子裡；受保護的泳者騎在牠背上，跟著一起起伏、不另外占位', () => {
+    const hex = { c: 2, r: 2 };
+    const swimmer = { hex, player: 1, onTile: false, id: 7 };
+    const other = { hex, player: 2, onTile: false, id: 8 };
+    const pieces = arrange(
+      { ...EMPTY, dolphins: [{ hex, id: 3, protects: 7 }], explorers: [swimmer, other] },
+      HEIGHTS,
+    );
+    const dolphin = pieces.find((p) => p.kind === 'dolphin')!;
+    const rider = pieces.find((p) => p.key === 'explorer:7')!;
+    const free = pieces.find((p) => p.key === 'explorer:8')!;
+    // 載人：繞胸鰭接點抬頭，尾巴沉下去
+    expect(dolphin.pivot).toBeDefined();
+    expect(dolphin.tilt).toBeGreaterThan(0);
+    expect(dolphin.key).toBe('dolphin:3');
+    expect(rider.on).toBe('dolphin:3');
+    expect(rider.bob).toBe(dolphin.bob);
+    expect(rider.y).toBeGreaterThan(dolphin.y);
+    expect(free.on).toBeUndefined();
+    // 海豚與沒受保護的泳者共用格子，只算兩個位置
+    expect(new Set([dolphin, free].map(spotKey)).size).toBe(2);
+  });
+
+  it('海豚的方向一律讓尾巴朝裡側：不論載不載人、放在哪一格，尾鰭都不會翘出水面', () => {
+    for (let c = 0; c < 12; c++) {
+      const hex = { c, r: 2 };
+      const swimmer = { hex, player: 1, onTile: false, id: 7 };
+      const pieces = arrange(
+        {
+          ...EMPTY,
+          dolphins: [{ hex, id: c, ...(c % 2 ? { protects: 7 } : {}) }],
+          explorers: [swimmer],
+        },
+        HEIGHTS,
+      );
+      const { yaw } = pieces.find((p) => p.kind === 'dolphin')!;
+      expect(yaw).toBeGreaterThanOrEqual(-0.45);
+      expect(yaw).toBeLessThanOrEqual(-0.15);
+    }
+  });
+
+  it('沒有保護誰的海豚單獨放在正中間；保護的人不在同一格時當作沒有', () => {
+    const hex = { c: 3, r: 1 };
+    const [alone] = arrange({ ...EMPTY, dolphins: [{ hex, id: 0 }] }, HEIGHTS);
+    expect(spotKey(alone!)).toBe(spotKey(toWorld(hex)));
+    // 沒載人：和選人時探頭一樣抬著頭，不繞接點轉
+    expect(alone!.tilt).toBeGreaterThan(0);
+    expect(alone!.pivot).toBeUndefined();
+    const far = { hex: { c: 4, r: 1 }, player: 0, onTile: false, id: 5 };
+    const pieces = arrange(
+      { ...EMPTY, dolphins: [{ hex, id: 0, protects: 5 }], explorers: [far] },
+      HEIGHTS,
+    );
+    expect(pieces.find((p) => p.key === 'explorer:5')!.on).toBeUndefined();
   });
 
   it('坐船的人跟著船起伏，三個座位分開', () => {

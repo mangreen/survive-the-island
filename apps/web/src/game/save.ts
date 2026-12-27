@@ -31,13 +31,18 @@ export function replay(record: GameRecord): Replayed {
   const history: LogStep[] = [];
   let held = 0;
   const viewer = viewerOf(record.setup.seats);
-  const room = createRoom(record.setup, record.actions, (events, view) => {
-    // 手牌多了代表自己收下一片板塊（加在最後面）
-    const { hand } = view(viewer);
-    const gained = hand.length > held ? hand.at(-1) : undefined;
-    held = hand.length;
-    history.push({ step: history.length + 1, events, ...(gained ? { gained } : {}) });
-  });
+  const room = createRoom(
+    record.setup,
+    record.actions,
+    (events, view) => {
+      // 手牌多了代表自己收下一片板塊（加在最後面）
+      const { hand } = view(viewer);
+      const gained = hand.length > held ? hand.at(-1) : undefined;
+      held = hand.length;
+      history.push({ step: history.length + 1, events, ...(gained ? { gained } : {}) });
+    },
+    { dev: true },
+  );
   return { room, history };
 }
 

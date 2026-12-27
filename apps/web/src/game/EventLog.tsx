@@ -51,11 +51,22 @@ export function NewsToast({ news, quiet }: ToastProps) {
   );
 }
 
+interface LogListProps {
+  readonly items: readonly LogItem[];
+  readonly name: NameOf;
+  /** 現在是第幾步；開發者回溯時，這一步之前的紀錄才能點 */
+  readonly now?: number;
+  /** 開發者回溯：回到第 step 步剛做完的時候。沒給就是一般紀錄 */
+  readonly onRewind?: (step: number) => void;
+}
+
 /** 照發生順序由上往下，回合標題才會在它那一回合的上面 */
-export function LogList({ items, name }: { items: readonly LogItem[]; name: NameOf }) {
+export function LogList({ items, name, now, onRewind }: LogListProps) {
   const text = t.game;
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
+  /** 點了哪一列：先要求確認，避免誤觸 */
+  const [armed, setArmed] = useState<{ row: number; at: number | undefined } | null>(null);
   // 打開時停在最新的地方；玩家往回翻的時候，新消息不把畫面拉走
   useLayoutEffect(() => {
     if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -63,31 +74,65 @@ export function LogList({ items, name }: { items: readonly LogItem[]; name: Name
 
   if (items.length === 0) return <p>{text.logEmpty}</p>;
   return (
-    <ol
-      ref={list}
-      className="log-list"
-      aria-label={text.logTitle}
-      tabIndex={0}
-      onScroll={({ currentTarget: el }) => {
-        following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
-      }}
-    >
-      {items.map((item, i) => (
-        <li key={i} className={`log-${item.kind}`}>
-          {item.kind === 'turn' ? (
-            text.logTurn(name(item.player))
-          ) : (
-            <>
-              <b className="log-no">{item.no}</b>
-              <span>
-                {item.lines.map((line, j) => (
-                  <span key={j}>{line}</span>
-                ))}
-              </span>
-            </>
-          )}
-        </li>
-      ))}
-    </ol>
+    <>
+      {onRewind && <p className="log-hint">{text.devLogHint}</p>}
+      <ol
+        ref={list}
+        className="log-list"
+        aria-label={text.logTitle}
+        tabIndex={0}
+        onScroll={({ currentTarget: el }) => {
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX;
+        }}
+      >
+        {items.map((item, i) => {
+          const body =
+            item.kind === 'turn' ? (
+              text.logTurn(name(item.player))
+            ) : (
+              <>
+                <b className="log-no">{item.no}</b>
+                <span>
+                  {item.lines.map((line, j) => (
+                    <span key={j}>{line}</span>
+                  ))}
+                </span>
+              </>
+            );
+          // 最新的一步沒有可退的
+          const canJump = onRewind !== undefined && now !== undefined && item.step < now;
+          if (!canJump) {
+            return (
+              <li key={i} className={`log-${item.kind}`}>
+                {body}
+              </li>
+            );
+          }
+          return (
+            <li key={i} className={`log-${item.kind} log-jump`}>
+              {armed?.row === i && armed.at === now ? (
+                <div className="log-confirm">
+                  <span>{text.devLogAsk(item.step)}</span>
+                  <button type="button" onClick={() => onRewind(item.step)}>
+                    {text.devLogYes}
+                  </button>
+                  <button type="button" onClick={() => setArmed(null)}>
+                    {text.devLogNo}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="log-row"
+                  onClick={() => setArmed({ row: i, at: now })}
+                >
+                  {body}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
