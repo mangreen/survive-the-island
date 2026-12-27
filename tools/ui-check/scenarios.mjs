@@ -565,7 +565,7 @@ for (const [name, position] of [
 /** 開發者模式：單人離線翻板塊時，操作區有「背面」篩選（DEV=1 先開著） */
 SCENARIOS['dev-sink'] = {
   position: 'dev-sink',
-  async run({ page, press, shot, note }) {
+  async run({ page, shot, note }) {
     await page.locator('.game').waitFor();
     await page.waitForTimeout(2500);
     const picker = page.locator('.dev-sink__select select');
