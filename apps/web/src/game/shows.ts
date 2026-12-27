@@ -703,6 +703,15 @@ export function dolphinTimes(fast: boolean) {
   return { surface: surface * rate, step: step * rate, dive: dive * rate };
 }
 
+/**
+ * 演出用的時間。帶著自己的海豚游（token 有值）時，海豚本來就浮在泳者身邊，
+ * 不需要先浮出、最後也不潛下，不然會多出一隻海豚（使用者 12-27）。
+ */
+export function rideTimes(show: { readonly token?: number | undefined }, fast: boolean) {
+  const times = dolphinTimes(fast);
+  return show.token === undefined ? times : { ...times, surface: 0, dive: 0 };
+}
+
 export function placeTimes(fast: boolean) {
   const { drop, after } = SHOW_TIMES.place;
   const rate = fast ? FAST_RATE : 1;
@@ -785,7 +794,7 @@ export function showMillis(show: Show | null, fast: boolean): number {
     case 'dive':
       return sum(dieTimes(fast));
     case 'dolphin': {
-      const { surface, step, dive } = dolphinTimes(fast);
+      const { surface, step, dive } = rideTimes(show, fast);
       return surface + step * (show.path.length - 1) + dive;
     }
     case 'whirlpool':

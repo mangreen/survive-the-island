@@ -129,7 +129,7 @@ export const DOLPHIN_LEAN = -0.42;
 /** 沒載人：和「海豚移動」選人時探頭的姿勢一樣——抬著頭、露出背，尾巴在水下 */
 const IDLE_POSE = { tilt: 0.4, lift: 0.04, size: 0.7 };
 /** 載人：繞著胸鰭接點抬頭，尾巴再沉進水裡一點 */
-const CARRY_TILT = 0.5;
+export const CARRY_TILT = 0.5;
 /** 載人時整隻再往下沉一點（乘上大小） */
 const CARRY_SINK = 0.1;
 

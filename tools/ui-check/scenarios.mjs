@@ -223,6 +223,21 @@ export const SCENARIOS = {
       if (JSON.parse(quality ?? '{}').choice !== 'low')
         throw new Error(`畫質沒有存下來：${quality}`);
       note(`畫質：${quality}`);
+      // 全螢幕：開了就真的進全螢幕，再按一次離開（不支援的瀏覽器不顯示這一列）
+      const full = panel.getByRole('checkbox', { name: '全螢幕' });
+      if ((await full.count()) > 0) {
+        const inFull = () => page.evaluate(() => document.fullscreenElement !== null);
+        await press(full);
+        await page.waitForTimeout(400);
+        if (!(await inFull())) throw new Error('打開「全螢幕」後應該進入全螢幕');
+        if (!(await full.isChecked())) throw new Error('進入全螢幕後開關應該是開的');
+        await press(full);
+        await page.waitForTimeout(400);
+        if (await inFull()) throw new Error('關掉「全螢幕」後應該離開全螢幕');
+        note('全螢幕：進入／離開正常');
+      } else {
+        note('全螢幕：這個瀏覽器不支援，沒有顯示開關');
+      }
       await shot('off');
       await press(
         page

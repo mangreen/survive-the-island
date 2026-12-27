@@ -64,7 +64,7 @@ import {
 } from './labels';
 import type { Session } from './session';
 import {
-  dolphinTimes,
+  rideTimes,
   attackMoves,
   attackTimes,
   dieTimes,
@@ -354,7 +354,7 @@ export function GameScreen({
     sound.playShow(show, showFast);
     if (show.kind === 'dolphin') {
       const { explorer, color, path, token } = show;
-      scene.rideDolphin({ explorer, color, path, token, times: dolphinTimes(showFast) });
+      scene.rideDolphin({ explorer, color, path, token, times: rideTimes(show, showFast) });
     } else if (show.kind === 'whirlpool') {
       scene.playWhirlpool({ ...show, times: whirlpoolTimes(showFast) });
     } else if (show.kind === 'volcano') {
