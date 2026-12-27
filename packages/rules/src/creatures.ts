@@ -55,7 +55,7 @@ const squidHere = (state: GameState, cell: CellKey) =>
 export const stopsAt = (state: GameState, creature: Creature) => (cell: CellKey) =>
   targets(state, creature, cell).length > 0 || (creature === 'whale' && squidHere(state, cell));
 
-/** 潛水（D）能去的格子：沒有人物也沒有船的海格（其他生物不算，D4） */
+/** 潛水（D）能去的格子：空海格＝沒有人物、船，也沒有任何海洋生物（HAND-4，12-27 統一） */
 export const diveCells = (state: GameState): CellKey[] =>
   CELLS.map(hexKey).filter((cell) => targetProblem(state, cell) === null);
 
@@ -341,7 +341,7 @@ export function declineDefense(state: GameState, phase: DefendPhase): ActionResu
 export function creatureMoves(state: GameState, die: Creature, reach: Reach = MAX_STEPS[die]) {
   const isSea = (cell: CellKey) => seaProblem(state, cell) === null;
   return state[`${die}s`].flatMap(({ id, cell }) => {
-    // 潛水（D）：直接到任一個沒有人物也沒有船的海格
+    // 潛水（D）：直接到任一個空海格
     const routes =
       reach === 'dive'
         ? diveCells(state)

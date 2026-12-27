@@ -253,24 +253,30 @@ describe('D4 潛水（D）', () => {
       'dive',
     );
 
-  it('目的地只有一格，不能有人物也不能有船；其他生物同格沒關係', () => {
+  /** 這個局面裡一個真正空著的海格 */
+  const free = () => moves(state())[0]!.path[0]!;
+
+  it('目的地只有一格，不能有人物、船，也不能有任何海洋生物（使用者 12-27）', () => {
     const cells = moves(state()).map((m) => m.path);
+    expect(cells.length).toBeGreaterThan(0);
     expect(cells.every((path) => path.length === 1)).toBe(true);
     const ends = new Set(cells.map((p) => p[0]));
-    expect(ends.has(A)).toBe(false);
-    expect(ends.has(C)).toBe(false);
-    expect(ends.has(FAR)).toBe(true);
-    expect(ends.has('8,0')).toBe(true);
+    expect(ends.has(A)).toBe(false); // 泳者
+    expect(ends.has(C)).toBe(false); // 船
+    expect(ends.has(FAR)).toBe(false); // 鯊魚
+    expect(ends.has('8,0')).toBe(false); // 海豚
+    expect(ends.has(B)).toBe(false); // 自己現在的格子
   });
 
   it('移過去之後換下一位', () => {
+    const target = free();
     const done = act(state(), {
       type: 'diveMove',
       player: 0,
       piece: { kind: 'whale', id: 0 },
-      path: [FAR],
+      path: [target],
     });
-    expect(done.whales[0]!.cell).toBe(FAR);
+    expect(done.whales[0]!.cell).toBe(target);
     expect(nextTurn(done)).toBe(true);
   });
 
@@ -279,7 +285,7 @@ describe('D4 潛水（D）', () => {
       type: 'diveMove',
       player: 0,
       piece: { kind: 'whale', id: 0 },
-      path: [FAR],
+      path: [free()],
     });
     if (!result.ok) throw new Error(result.reason);
     expect(result.events.find((e) => e.type === 'creatureMoved')).toMatchObject({ plunge: true });
@@ -301,6 +307,7 @@ describe('D4 潛水（D）', () => {
       path,
     });
     expect(applyAction(base, move([A]))).toEqual({ ok: false, reason: 'space-blocked' });
+    expect(applyAction(base, move([FAR]))).toEqual({ ok: false, reason: 'space-blocked' });
     expect(applyAction(base, move([FAR, '10,2']))).toEqual({ ok: false, reason: 'bad-path' });
     expect(applyAction(base, move(['-6,0']))).toMatchObject({ ok: false });
   });
