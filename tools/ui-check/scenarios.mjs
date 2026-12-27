@@ -568,12 +568,18 @@ SCENARIOS['dev-sink'] = {
   async run({ page, press, shot, note }) {
     await page.locator('.game').waitFor();
     await page.waitForTimeout(2500);
-    const chips = page.locator('.dev-roll button');
-    note(`背面按鈕：${(await chips.allInnerTexts()).join('／')}`);
+    const picker = page.locator('.dev-sink__select select');
+    const small = await picker.isVisible();
+    note(small ? '小螢幕：下拉選單' : '大螢幕：按鈕');
+    const options = small
+      ? page.locator('.dev-sink__select option')
+      : page.locator('.dev-sink__chips button');
+    note(`背面：${(await options.allInnerTexts()).join('／')}`);
     await shot('all');
-    await press(chips.nth(0));
+    if (small) await picker.selectOption({ index: 1 });
+    else await press(options.nth(0));
     await page.waitForTimeout(600);
-    note(`選了「${(await chips.nth(0).innerText()).trim()}」`);
+    note(`有 ${await page.locator('.actions select option, .target-count').count()} 個選項區`);
     await shot('filtered');
   },
 };

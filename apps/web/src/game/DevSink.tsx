@@ -34,8 +34,9 @@ export function DevSink({ choices, picked, squid, onPick }: Props) {
   const text = t.game;
   if (choices.length === 0) return null;
   return (
-    <div className="dev-roll" role="group" aria-label={text.devSink}>
-      <div className="dev-roll__row">
+    <div className="dev-roll dev-sink" role="group" aria-label={text.devSink}>
+      {/* 大螢幕：一排按鈕 */}
+      <div className="dev-roll__row dev-sink__chips">
         <span className="dev-roll__label">{text.devSinkLabel}</span>
         {choices.map(({ kind, count }) => (
           <button
@@ -48,6 +49,23 @@ export function DevSink({ choices, picked, squid, onPick }: Props) {
           </button>
         ))}
       </div>
+      {/* 小螢幕：下拉選單，卡片只佔一行，不遮棋盤 */}
+      <label className="dev-roll__row dev-sink__select">
+        <span className="dev-roll__label">{text.devSinkLabel}</span>
+        <select
+          value={picked ?? ''}
+          onChange={(event) =>
+            onPick(event.target.value === '' ? null : (event.target.value as TileKind))
+          }
+        >
+          <option value="">{text.devSinkAny}</option>
+          {choices.map(({ kind, count }) => (
+            <option key={kind} value={kind}>
+              {`${backName(kind, squid)} ${count}`}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

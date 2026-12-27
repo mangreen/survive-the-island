@@ -325,6 +325,7 @@ export const zhTW = {
     devGo: '擲出這個骰面',
     devSink: '指定板塊背面',
     devSinkLabel: '背面',
+    devSinkAny: '不限（全部可選）',
     devSinkHint: '開發者：先選背面種類，棋盤上就只剩相符的板塊。',
     /** 立即生效的板塊背面（手牌的背面用牌名） */
     devBackNames: {
