@@ -77,8 +77,8 @@ describe('Island 2024 板塊與配件（ISL-T）', () => {
     }
   });
 
-  it('ISL-P2 人數配件：2 人各執兩色 20 人 4 艘筏；3–5 人 10 人 2 艘；6 人暫訂 8 人 2 艘（筏剛好用完）', () => {
-    expect(playerSetup(2)).toEqual({ adventurers: 20, rafts: 4, colors: 2, raftSupply: 4 });
+  it('ISL-P2 人數配件：2 人每人 20 人 4 艘筏；3–5 人 10 人 2 艘；6 人暫訂 8 人 2 艘（筏剛好用完）', () => {
+    expect(playerSetup(2)).toEqual({ adventurers: 20, rafts: 4, raftSupply: 4 });
     expect(playerSetup(3)).toMatchObject({ adventurers: 10, rafts: 2, raftSupply: 6 });
     expect(playerSetup(4)).toMatchObject({ adventurers: 10, rafts: 2, raftSupply: 4 });
     expect(playerSetup(5)).toMatchObject({ adventurers: 10, rafts: 2, raftSupply: 2 });
@@ -92,7 +92,17 @@ describe('Island 2024 板塊與配件（ISL-T）', () => {
     expect(() => playerSetup(7)).toThrow(RangeError);
   });
 
-  it('ISL-P2 6 人每色 8 個：拿掉 1 和 5 各一個，平均維持 3 分', () => {
+  it('ISL-P3 2 人每人 20 個冒險者，寶藏值 1～5 各 4 個（合計 60），值的個數等於人數', () => {
+    const two = valuesFor(2);
+    expect(two).toHaveLength(playerSetup(2).adventurers);
+    expect(sum(two)).toBe(60);
+    for (const value of [1, 2, 3, 4, 5]) expect(two.filter((v) => v === value)).toHaveLength(4);
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n += 1) {
+      expect(valuesFor(n)).toHaveLength(playerSetup(n).adventurers);
+    }
+  });
+
+  it('ISL-P4 6 人每人 8 個：拿掉 1 和 5 各一個，平均維持 3 分', () => {
     const six = valuesFor(6);
     expect(six).toEqual([1, 2, 2, 3, 3, 4, 4, 5]);
     expect(sum(six) / six.length).toBe(3);
