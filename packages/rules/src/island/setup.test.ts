@@ -132,7 +132,13 @@ describe('Island 2024 開局（ISL-S）', () => {
           .sort();
         expect(values).toEqual([...valuesFor(players)].sort());
       }
-      expect(state.phase).toEqual({ kind: 'turn', player: 0, movesLeft: 3, swum: [] });
+      expect(state.phase).toEqual({
+        kind: 'turn',
+        player: 0,
+        step: 'action',
+        movesLeft: 3,
+        swum: [],
+      });
       expect(state.turnCount).toBe(1);
     });
   }

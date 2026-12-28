@@ -10,6 +10,7 @@ import {
   type CellKey,
 } from './board';
 import { playerSetup, valuesFor } from './config';
+import { startTurn } from './turn';
 import { TILE_SET } from './tiles';
 import type {
   IslandAction,
@@ -201,7 +202,7 @@ export function placeRaft(
   }
   // 布置結束：從起始玩家開始第 1 回合
   events.push({ type: 'turnStarted', player: 0, turn: 1 });
-  const turn: IslandPhase = { kind: 'turn', player: 0, movesLeft: 3, swum: [] };
+  const turn: IslandPhase = startTurn(base, 0);
   return { ok: true, state: { ...base, phase: turn, turnCount: 1 }, events };
 }
 
