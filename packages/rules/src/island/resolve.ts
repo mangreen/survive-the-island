@@ -142,7 +142,7 @@ function moveCreature(
 /* ---------- 生物互動 ---------- */
 
 /** 這隻生物所在的格子有沒有東西會被它影響 */
-function affects(state: IslandState, creature: IslandCreaturePiece): boolean {
+export function affects(state: IslandState, creature: IslandCreaturePiece): boolean {
   const { cell } = creature;
   switch (creature.kind) {
     case 'serpent':
