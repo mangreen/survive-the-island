@@ -2,6 +2,7 @@
 import { neighbors, rescueIslandsNextTo, type CellKey } from './board';
 import {
   canControl,
+  cellOf,
   creaturesAt,
   isActive,
   isOpenSpace,
@@ -9,8 +10,9 @@ import {
   passengersOf,
   raftAt,
   raftRoom,
-  swimmersAt,
 } from './queries';
+import { afterBoarding, boardSwimmers } from './resolve';
+import { nextSink } from './turn';
 import type {
   AdventurerAt,
   AdventurerDestination,
@@ -24,12 +26,6 @@ import type {
 } from './types';
 
 const reject = (reason: IslandRejectReason): IslandActionResult => ({ ok: false, reason });
-
-const cellOf = (state: IslandState, { at }: IslandAdventurer): CellKey | undefined => {
-  if (at.kind === 'tile' || at.kind === 'sea') return at.cell;
-  if (at.kind === 'raft') return state.rafts.find((raft) => raft.id === at.raft)?.cell;
-  return undefined;
-};
 
 type Landing =
   | { readonly ok: true; readonly at: AdventurerAt; readonly swim: boolean }
@@ -120,42 +116,6 @@ export function moveAdventurer(
   };
 }
 
-/** 筏停在某格：那格的泳者自動上筏；空位不夠就停下來等當前回合玩家選（ISL-M4） */
-export function boardSwimmers(
-  state: IslandState,
-  raft: number,
-  phase: TurnPhase,
-): { state: IslandState; events: IslandEvent[] } {
-  const cell = state.rafts.find((r) => r.id === raft)!.cell;
-  const swimmers = swimmersAt(state, cell);
-  const room = raftRoom(state, raft);
-  if (swimmers.length === 0 || room <= 0) return { state, events: [] };
-  if (swimmers.length > room) {
-    const choose: TurnPhase = {
-      ...phase,
-      step: 'board',
-      raft,
-      slots: room,
-      candidates: swimmers.map((a) => a.id),
-    };
-    return { state: { ...state, phase: choose }, events: [] };
-  }
-  const ids = new Set(swimmers.map((a) => a.id));
-  return {
-    state: {
-      ...state,
-      adventurers: state.adventurers.map((a) =>
-        ids.has(a.id) ? { ...a, at: { kind: 'raft', raft } } : a,
-      ),
-    },
-    events: swimmers.map((a): IslandEvent => ({
-      type: 'boarded',
-      adventurerId: a.id,
-      raftId: raft,
-    })),
-  };
-}
-
 export function moveRaft(
   state: IslandState,
   action: Extract<IslandAction, { type: 'moveRaft' }>,
@@ -231,27 +191,19 @@ export function chooseBoarders(
     return reject('bad-boarders');
   }
   const { raft } = phase;
-  return {
-    ok: true,
-    state: {
-      ...state,
-      adventurers: state.adventurers.map((a) =>
-        chosen.has(a.id) ? { ...a, at: { kind: 'raft', raft } } : a,
-      ),
-      phase: {
-        kind: 'turn',
-        player: phase.player,
-        step: 'action',
-        movesLeft: phase.movesLeft,
-        swum: phase.swum,
-      },
-    },
-    events: action.adventurers.map((id): IslandEvent => ({
-      type: 'boarded',
-      adventurerId: id,
-      raftId: raft,
-    })),
+  const boarded: IslandEvent[] = action.adventurers.map((id): IslandEvent => ({
+    type: 'boarded',
+    adventurerId: id,
+    raftId: raft,
+  }));
+  const seated: IslandState = {
+    ...state,
+    adventurers: state.adventurers.map((a) =>
+      chosen.has(a.id) ? { ...a, at: { kind: 'raft', raft } } : a,
+    ),
   };
+  const flow = afterBoarding(seated, phase);
+  return { ok: true, state: flow.state, events: [...boarded, ...flow.events] };
 }
 
 export function endActions(
@@ -260,10 +212,9 @@ export function endActions(
 ): IslandActionResult {
   const phase = actionPhase(state, action.player);
   if (typeof phase === 'string') return reject(phase);
-  const next: TurnPhase = { ...phase, step: 'sink' };
   return {
     ok: true,
-    state: { ...state, phase: next },
+    state: { ...state, phase: nextSink(state, phase, phase.sinks) },
     events: [{ type: 'actionsEnded', player: action.player }],
   };
 }

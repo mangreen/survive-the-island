@@ -2,7 +2,13 @@
 import type { RandomState } from '../random';
 import type { ColorId, PlayerId } from '../types';
 import type { CellKey } from './board';
-import type { IslandAbilityKind, IslandCreature, IslandTerrain, IslandTileKind } from './tiles';
+import type {
+  IslandAbilityKind,
+  IslandCreature,
+  IslandEffectKind,
+  IslandTerrain,
+  IslandTileKind,
+} from './tiles';
 
 export type { ColorId, PlayerId };
 
@@ -76,18 +82,64 @@ export type TurnPhase = {
   readonly movesLeft: number;
   /** 這回合已經游過泳的冒險者（ISL-M3） */
   readonly swum: readonly number[];
+  /** 這回合要拆幾片板塊：1，沒有冒險者能救時 2（ISL-W4） */
+  readonly sinks: number;
 } & (
   | { readonly step: 'action' }
-  /** ISL-M4：筏所在的格子泳者比空位多，等當前回合玩家選誰上筏 */
+  /** ISL-M4：筏所在的格子泳者比空位多，等當前回合玩家選誰上筏；選完回到 resume */
   | {
       readonly step: 'board';
       readonly raft: number;
       readonly slots: number;
       readonly candidates: readonly number[];
+      /** 上筏之後還要接著處理的生物互動 */
+      readonly tasks: readonly ResolveTask[];
+      readonly resume: TurnPhase;
     }
-  /** 行動結束，等拆板塊（M9-5） */
-  | { readonly step: 'sink' }
+  /** 拆板塊：left 是這回合還要拆幾片（ISL-W1、W4） */
+  | { readonly step: 'sink'; readonly left: number }
+  /** 筏板塊（ISL-E3）：供應區沒有筏了，選一艘空筏移到 cell */
+  | {
+      readonly step: 'pickRaft';
+      readonly cell: CellKey;
+      readonly candidates: readonly number[];
+      readonly resume: TurnPhase;
+    }
+  /** 怪獸板塊（ISL-E2）：兩隻怪獸都在場，選一隻移到 cell */
+  | {
+      readonly step: 'pickKaiju';
+      readonly cell: CellKey;
+      readonly candidates: readonly number[];
+      readonly resume: TurnPhase;
+    }
+  /** 驅趕詢問（ISL-A5，比照 Atlantis 的 DEF-3）：被影響的冒險者的主人依序回答，ask[0] 是現在要回答的人，不論手上有沒有驅趕 */
+  | {
+      readonly step: 'repellent';
+      readonly creature: number;
+      readonly ask: readonly PlayerId[];
+      readonly tasks: readonly ResolveTask[];
+      readonly resume: TurnPhase;
+    }
+  /** 怪獸（Kaiju）把 piece 推到相鄰格，由當前回合玩家選去哪（ISL-C3） */
+  | {
+      readonly step: 'push';
+      readonly piece: PushPiece;
+      readonly options: readonly CellKey[];
+      readonly tasks: readonly ResolveTask[];
+      readonly resume: TurnPhase;
+    }
+  /** 拆完板塊，等生物階段（M9-6） */
+  | { readonly step: 'creatures' }
 );
+
+export type PushPiece =
+  | { readonly kind: 'adventurer'; readonly id: number }
+  | { readonly kind: 'creature'; readonly id: number };
+
+/** 生物互動的待辦（見 `resolve.ts`） */
+export type ResolveTask =
+  | { readonly type: 'interact'; readonly creature: number }
+  | { readonly type: 'push'; readonly piece: PushPiece };
 
 export type IslandPhase =
   | { readonly kind: 'placeAdventurers'; readonly player: PlayerId }
@@ -120,6 +172,13 @@ export interface IslandState {
   readonly nextIds: Readonly<Record<'adventurer' | 'raft' | 'creature', number>>;
   /** 各玩家蓋著的能力板塊 */
   readonly hands: readonly (readonly IslandAbilityKind[])[];
+  /** 每位玩家進行過的回合數（同分同人數時少的贏） */
+  readonly turnsTaken: readonly number[];
+  /**
+   * 剛拆掉、背面效果還沒處理的板塊（隱藏）。拆板塊時掉下去的人與原有生物先互動，之後才套用效果（ISL-W2、W3）。
+   * 只存在於一個拆板塊的流程中，流程停在詢問時也還在；不會出現在 `islandView`。
+   */
+  readonly pendingEffect: { readonly cell: CellKey; readonly kind: IslandEffectKind } | null;
 }
 
 export type IslandAction =
@@ -150,7 +209,15 @@ export type IslandAction =
       readonly adventurers: readonly number[];
     }
   /** 結束行動階段（沒用完的移動作廢） */
-  | { readonly type: 'endActions'; readonly player: PlayerId };
+  | { readonly type: 'endActions'; readonly player: PlayerId }
+  /** 拆一片最薄的板塊（ISL-W1） */
+  | { readonly type: 'sinkTile'; readonly player: PlayerId; readonly cell: CellKey }
+  | { readonly type: 'pickRaft'; readonly player: PlayerId; readonly raft: number }
+  | { readonly type: 'pickKaiju'; readonly player: PlayerId; readonly creature: number }
+  /** 驅趕詢問：player 是回應的人，不是當回合玩家 */
+  | { readonly type: 'useRepellent'; readonly player: PlayerId }
+  | { readonly type: 'declineRepellent'; readonly player: PlayerId }
+  | { readonly type: 'choosePush'; readonly player: PlayerId; readonly to: CellKey };
 
 /** 冒險者一步能去的地方：相鄰的格子（有筏且有空位就自動上筏）或相鄰的救援島 */
 export type AdventurerDestination =
@@ -176,7 +243,10 @@ export type IslandRejectReason =
   | 'unsafe'
   | 'unknown-raft'
   | 'not-controller'
-  | 'bad-boarders';
+  | 'bad-boarders'
+  | 'not-thinnest'
+  | 'bad-pick'
+  | 'bad-push';
 
 /** 事件會給所有人看，不可放隱藏資訊（寶藏值、板塊背面） */
 export type IslandEvent =
@@ -190,7 +260,7 @@ export type IslandEvent =
     }
   | {
       readonly type: 'raftPlaced';
-      readonly cause: 'setup';
+      readonly cause: 'setup' | 'tile';
       readonly player: PlayerId;
       readonly raftId: number;
       readonly cell: CellKey;
@@ -208,19 +278,73 @@ export type IslandEvent =
     }
   | {
       readonly type: 'raftMoved';
-      readonly cause: 'move';
+      readonly cause: 'move' | 'tile';
       readonly player: PlayerId;
       readonly raftId: number;
       readonly from: CellKey;
       readonly to: CellKey;
     }
-  /** 空筏開進海蛇的格子被吃掉 */
   | {
       readonly type: 'raftEliminated';
-      readonly cause: 'serpent';
+      readonly cause: 'serpent' | 'kaiju' | 'whirlpool';
       readonly raftId: number;
       readonly cell: CellKey;
     }
+  | {
+      readonly type: 'adventurerEliminated';
+      readonly cause: 'serpent' | 'shark' | 'kaiju' | 'whirlpool' | 'volcano';
+      readonly adventurerId: number;
+      readonly player: PlayerId;
+      readonly cell: CellKey;
+    }
+  /** 拆板塊：地形公開，背面只有拆的人知道 */
+  | {
+      readonly type: 'tileSunk';
+      readonly cause: 'sink';
+      readonly player: PlayerId;
+      readonly cell: CellKey;
+      readonly terrain: IslandTerrain;
+      /** 板塊上的冒險者掉進水裡成為泳者 */
+      readonly fallen: readonly number[];
+    }
+  /** 紅框板塊翻出來立刻生效，種類公開 */
+  | {
+      readonly type: 'effectRevealed';
+      readonly kind: IslandEffectKind;
+      readonly cell: CellKey;
+    }
+  /** 綠框板塊收進手牌，種類只有拿的人知道 */
+  | { readonly type: 'abilityGained'; readonly player: PlayerId }
+  | {
+      readonly type: 'creaturePlaced';
+      readonly creatureId: number;
+      readonly kind: IslandCreature;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'creatureMoved';
+      readonly cause: 'tile' | 'push';
+      readonly creatureId: number;
+      readonly from: CellKey;
+      readonly to: CellKey;
+    }
+  | {
+      readonly type: 'creatureRemoved';
+      readonly cause: 'repellent' | 'whirlpool' | 'volcano' | 'noRoom';
+      readonly creatureId: number;
+      readonly kind: IslandCreature;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'adventurerPushed';
+      readonly adventurerId: number;
+      readonly from: CellKey;
+      readonly to: AdventurerAt;
+    }
+  | { readonly type: 'repellentUsed'; readonly player: PlayerId; readonly creatureId: number }
+  | { readonly type: 'repellentDeclined'; readonly player: PlayerId }
+  | { readonly type: 'volcanoRevealed'; readonly cell: CellKey; readonly count: number }
+  | { readonly type: 'gameEnded'; readonly cause: IslandEndCause }
   | {
       readonly type: 'boarded';
       readonly adventurerId: number;

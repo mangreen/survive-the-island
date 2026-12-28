@@ -355,7 +355,7 @@ describe('Island 2024 回合結構（ISL-T）', () => {
     state = ok(state, { type: 'endActions', player: 0 });
     expect(phaseOf(state).step).toBe('sink');
     expect(fail(state, walk(0, '4,0'))).toBe('wrong-phase');
-    expect(islandLegalActions(state)).toEqual([]);
+    expect(islandLegalActions(state).every((a) => a.type === 'sinkTile')).toBe(true);
   });
 
   it('ISL-T3 沒有冒險者能救的玩家，回合開始沒有移動，只能結束行動', () => {
