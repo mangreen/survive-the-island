@@ -16,6 +16,17 @@ export const isActive = ({ at }: IslandAdventurer): boolean =>
 export const hasAdventurersLeft = (state: IslandState, player: PlayerId): boolean =>
   state.adventurers.some((a) => a.owner === player && isActive(a));
 
+/** 冒險者現在所在的格子（獲救或離場的沒有） */
+export const cellOf = (state: IslandState, { at }: IslandAdventurer): CellKey | undefined => {
+  if (at.kind === 'tile' || at.kind === 'sea') return at.cell;
+  if (at.kind === 'raft') return state.rafts.find((raft) => raft.id === at.raft)?.cell;
+  return undefined;
+};
+
+/** 這格上所有的冒險者（板塊上、水裡、筏上），依編號排列 */
+export const adventurersAt = (state: IslandState, cell: CellKey): IslandAdventurer[] =>
+  state.adventurers.filter((a) => isActive(a) && cellOf(state, a) === cell);
+
 /** 水格：可下棋的格子，沒有板塊（沉了或本來就是水），也不是已翻出的火山 */
 export const isWater = (state: IslandState, cell: CellKey): boolean =>
   isSpace(cell) && !(cell in state.tiles) && !state.volcanoes.includes(cell);

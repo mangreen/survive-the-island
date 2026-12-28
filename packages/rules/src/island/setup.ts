@@ -77,6 +77,8 @@ export function createIslandGame(settings: IslandSettings, seed: Seed): IslandSt
     creatures,
     nextIds: { adventurer: 0, raft: 0, creature: creatures.length },
     hands: players.map(() => []),
+    turnsTaken: players.map(() => 0),
+    pendingEffect: null,
   };
 }
 
@@ -203,7 +205,8 @@ export function placeRaft(
   // 布置結束：從起始玩家開始第 1 回合
   events.push({ type: 'turnStarted', player: 0, turn: 1 });
   const turn: IslandPhase = startTurn(base, 0);
-  return { ok: true, state: { ...base, phase: turn, turnCount: 1 }, events };
+  const turnsTaken = base.turnsTaken.map((n, p) => (p === 0 ? n + 1 : n));
+  return { ok: true, state: { ...base, phase: turn, turnCount: 1, turnsTaken }, events };
 }
 
 /** 布置階段的合法動作（棋盤上其餘階段在後續 PR 補上） */
