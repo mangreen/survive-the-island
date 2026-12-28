@@ -128,8 +128,16 @@ export type TurnPhase = {
       readonly tasks: readonly ResolveTask[];
       readonly resume: TurnPhase;
     }
-  /** 拆完板塊，等生物階段（M9-6） */
+  /** 拆完板塊，等當回合玩家擲生物骰（ISL-C1） */
   | { readonly step: 'creatures' }
+  /** 骰到 face：當回合玩家選一隻該種生物與走法；走完處理互動後回到 resume */
+  | {
+      readonly step: 'creatureMove';
+      readonly face: IslandCreature;
+      readonly resume: TurnPhase;
+    }
+  /** 回合結束，馬上換下一位玩家（不會停留在這個狀態） */
+  | { readonly step: 'endTurn' }
 );
 
 export type PushPiece =
@@ -217,7 +225,16 @@ export type IslandAction =
   /** 驅趕詢問：player 是回應的人，不是當回合玩家 */
   | { readonly type: 'useRepellent'; readonly player: PlayerId }
   | { readonly type: 'declineRepellent'; readonly player: PlayerId }
-  | { readonly type: 'choosePush'; readonly player: PlayerId; readonly to: CellKey };
+  | { readonly type: 'choosePush'; readonly player: PlayerId; readonly to: CellKey }
+  /** 擲生物骰（結果由遊戲狀態裡的亂數決定） */
+  | { readonly type: 'rollDie'; readonly player: PlayerId }
+  /** 走一隻骰到的生物：path 是依序經過的格子（海蛇 1 格，鯊魚與怪獸 1～2 格） */
+  | {
+      readonly type: 'moveCreature';
+      readonly player: PlayerId;
+      readonly creature: number;
+      readonly path: readonly CellKey[];
+    };
 
 /** 冒險者一步能去的地方：相鄰的格子（有筏且有空位就自動上筏）或相鄰的救援島 */
 export type AdventurerDestination =
@@ -246,7 +263,8 @@ export type IslandRejectReason =
   | 'bad-boarders'
   | 'not-thinnest'
   | 'bad-pick'
-  | 'bad-push';
+  | 'bad-push'
+  | 'bad-path';
 
 /** 事件會給所有人看，不可放隱藏資訊（寶藏值、板塊背面） */
 export type IslandEvent =
@@ -323,10 +341,12 @@ export type IslandEvent =
     }
   | {
       readonly type: 'creatureMoved';
-      readonly cause: 'tile' | 'push';
+      readonly cause: 'tile' | 'push' | 'move';
       readonly creatureId: number;
       readonly from: CellKey;
       readonly to: CellKey;
+      /** 走兩格時經過的格子（3D 演出用） */
+      readonly via?: readonly CellKey[];
     }
   | {
       readonly type: 'creatureRemoved';
@@ -343,6 +363,7 @@ export type IslandEvent =
     }
   | { readonly type: 'repellentUsed'; readonly player: PlayerId; readonly creatureId: number }
   | { readonly type: 'repellentDeclined'; readonly player: PlayerId }
+  | { readonly type: 'dieRolled'; readonly player: PlayerId; readonly face: IslandCreature }
   | { readonly type: 'volcanoRevealed'; readonly cell: CellKey; readonly count: number }
   | { readonly type: 'gameEnded'; readonly cause: IslandEndCause }
   | {

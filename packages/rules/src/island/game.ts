@@ -1,6 +1,7 @@
 /** Island 2024 引擎入口：套用動作、列出合法動作、重播。 */
 import type { Seed } from '../random';
 import { chooseBoarders, endActions, moveAdventurer, moveRaft, movementActions } from './movement';
+import { advanceTurn, creatureActions, moveCreature, rollDie } from './creatures';
 import { endGameFor } from './resolve';
 import { isActive } from './queries';
 import { createIslandGame, placeAdventurer, placeRaft, setupActions } from './setup';
@@ -21,17 +22,21 @@ export function applyIslandAction(state: IslandState, action: IslandAction): Isl
   return settle(dispatch(state, action));
 }
 
-/** ISL-F1：沒有任何冒險者還能被救，遊戲結束 */
+/** 動作做完之後：ISL-F1 沒有冒險者還能被救就結束；否則回合結束了就換下一位玩家 */
 function settle(result: IslandActionResult): IslandActionResult {
   if (!result.ok) return result;
-  const { state } = result;
-  if (state.phase.kind !== 'turn' || state.adventurers.some(isActive)) return result;
-  const ended = endGameFor(state);
-  return {
-    ok: true,
-    state: ended,
-    events: [...result.events, { type: 'gameEnded', cause: 'allSettled' }],
-  };
+  const { state, events } = result;
+  if (state.phase.kind !== 'turn') return result;
+  if (!state.adventurers.some(isActive)) {
+    return {
+      ok: true,
+      state: endGameFor(state),
+      events: [...events, { type: 'gameEnded', cause: 'allSettled' }],
+    };
+  }
+  if (state.phase.step !== 'endTurn') return result;
+  const next = advanceTurn(state);
+  return { ok: true, state: next.state, events: [...events, ...next.events] };
 }
 
 function dispatch(state: IslandState, action: IslandAction): IslandActionResult {
@@ -59,12 +64,21 @@ function dispatch(state: IslandState, action: IslandAction): IslandActionResult 
       return answerRepellentAction(state, action);
     case 'choosePush':
       return choosePush(state, action);
+    case 'rollDie':
+      return rollDie(state, action);
+    case 'moveCreature':
+      return moveCreature(state, action);
   }
 }
 
 /** 現在輪到的玩家的合法動作（其餘階段在後續 PR 補上） */
 export function islandLegalActions(state: IslandState): IslandAction[] {
-  return [...setupActions(state), ...movementActions(state), ...sinkingActions(state)];
+  return [
+    ...setupActions(state),
+    ...movementActions(state),
+    ...sinkingActions(state),
+    ...creatureActions(state),
+  ];
 }
 
 export function replayIsland(
