@@ -68,17 +68,31 @@ export interface IslandResult {
 
 export type IslandEndCause = 'volcano' | 'allSettled';
 
+/** 回合：行動 → 拆板塊 → 生物（拆板塊與生物在後續 PR 補上） */
+export type TurnPhase = {
+  readonly kind: 'turn';
+  readonly player: PlayerId;
+  /** 行動階段還剩幾個一格移動 */
+  readonly movesLeft: number;
+  /** 這回合已經游過泳的冒險者（ISL-M3） */
+  readonly swum: readonly number[];
+} & (
+  | { readonly step: 'action' }
+  /** ISL-M4：筏所在的格子泳者比空位多，等當前回合玩家選誰上筏 */
+  | {
+      readonly step: 'board';
+      readonly raft: number;
+      readonly slots: number;
+      readonly candidates: readonly number[];
+    }
+  /** 行動結束，等拆板塊（M9-5） */
+  | { readonly step: 'sink' }
+);
+
 export type IslandPhase =
   | { readonly kind: 'placeAdventurers'; readonly player: PlayerId }
   | { readonly kind: 'placeRafts'; readonly player: PlayerId }
-  | {
-      readonly kind: 'turn';
-      readonly player: PlayerId;
-      /** 行動階段還剩幾個一格移動 */
-      readonly movesLeft: number;
-      /** 這回合已經游過泳的冒險者（ISL-M3） */
-      readonly swum: readonly number[];
-    }
+  | TurnPhase
   | { readonly kind: 'over'; readonly cause: IslandEndCause; readonly result: IslandResult };
 
 /** 完整狀態，可直接存成 JSON。含隱藏資訊，給畫面前一定要經過 `islandView`。 */
@@ -115,7 +129,33 @@ export type IslandAction =
       readonly value: number;
       readonly cell: CellKey;
     }
-  | { readonly type: 'placeRaft'; readonly player: PlayerId; readonly cell: CellKey };
+  | { readonly type: 'placeRaft'; readonly player: PlayerId; readonly cell: CellKey }
+  /** 一格移動；步行或游泳由出發點與目的地決定（ISL-M1、M2） */
+  | {
+      readonly type: 'moveAdventurer';
+      readonly player: PlayerId;
+      readonly adventurer: number;
+      readonly to: AdventurerDestination;
+    }
+  | {
+      readonly type: 'moveRaft';
+      readonly player: PlayerId;
+      readonly raft: number;
+      readonly cell: CellKey;
+    }
+  /** 筏上空位不夠時，選誰上筏（人數剛好是 slots） */
+  | {
+      readonly type: 'chooseBoarders';
+      readonly player: PlayerId;
+      readonly adventurers: readonly number[];
+    }
+  /** 結束行動階段（沒用完的移動作廢） */
+  | { readonly type: 'endActions'; readonly player: PlayerId };
+
+/** 冒險者一步能去的地方：相鄰的格子（有筏且有空位就自動上筏）或相鄰的救援島 */
+export type AdventurerDestination =
+  | { readonly kind: 'cell'; readonly cell: CellKey }
+  | { readonly kind: 'rescue'; readonly island: number };
 
 export type IslandRejectReason =
   | 'wrong-phase'
@@ -125,7 +165,18 @@ export type IslandRejectReason =
   | 'tile-not-open'
   | 'value-unavailable'
   | 'not-raft-cell'
-  | 'space-blocked';
+  | 'space-blocked'
+  | 'no-moves-left'
+  | 'unknown-adventurer'
+  | 'not-your-adventurer'
+  | 'adventurer-gone'
+  | 'not-adjacent'
+  | 'already-swum'
+  | 'blocked'
+  | 'unsafe'
+  | 'unknown-raft'
+  | 'not-controller'
+  | 'bad-boarders';
 
 /** 事件會給所有人看，不可放隱藏資訊（寶藏值、板塊背面） */
 export type IslandEvent =
@@ -144,7 +195,38 @@ export type IslandEvent =
       readonly raftId: number;
       readonly cell: CellKey;
     }
-  | { readonly type: 'turnStarted'; readonly player: PlayerId; readonly turn: number };
+  | { readonly type: 'turnStarted'; readonly player: PlayerId; readonly turn: number }
+  | {
+      readonly type: 'adventurerMoved';
+      readonly cause: 'move';
+      readonly player: PlayerId;
+      readonly adventurerId: number;
+      readonly from: AdventurerAt;
+      readonly to: AdventurerAt;
+      /** 步行或游泳（ISL-M3 用） */
+      readonly swim: boolean;
+    }
+  | {
+      readonly type: 'raftMoved';
+      readonly cause: 'move';
+      readonly player: PlayerId;
+      readonly raftId: number;
+      readonly from: CellKey;
+      readonly to: CellKey;
+    }
+  /** 空筏開進海蛇的格子被吃掉 */
+  | {
+      readonly type: 'raftEliminated';
+      readonly cause: 'serpent';
+      readonly raftId: number;
+      readonly cell: CellKey;
+    }
+  | {
+      readonly type: 'boarded';
+      readonly adventurerId: number;
+      readonly raftId: number;
+    }
+  | { readonly type: 'actionsEnded'; readonly player: PlayerId };
 
 export type IslandActionResult =
   | { readonly ok: true; readonly state: IslandState; readonly events: readonly IslandEvent[] }

@@ -38,7 +38,10 @@ export interface IslandView {
 
 /** 階段裡都是公開資訊；陣列另外複製，改畫面資料才不會改到遊戲狀態 */
 function copyPhase(phase: IslandPhase): IslandPhase {
-  if (phase.kind === 'turn') return { ...phase, swum: [...phase.swum] };
+  if (phase.kind === 'turn') {
+    const turn = { ...phase, swum: [...phase.swum] };
+    return turn.step === 'board' ? { ...turn, candidates: [...turn.candidates] } : turn;
+  }
   if (phase.kind === 'over') {
     const { standings, winners } = phase.result;
     return {
