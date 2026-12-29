@@ -8,7 +8,7 @@ import {
   isSpace,
   neighbors,
   rescueAccess,
-  RESCUE_ISLANDS,
+  RESCUE_ISLAND_COUNT,
   type CellKey,
   type IslandAction,
   type IslandCreature,
@@ -57,7 +57,7 @@ function reader(view: IslandView): Reader {
   const volcano = new Set(view.volcanoes);
   const toRescue = new Map<CellKey, number>();
   let frontier: CellKey[] = [];
-  for (let island = 0; island < RESCUE_ISLANDS.length; island += 1) {
+  for (let island = 0; island < RESCUE_ISLAND_COUNT; island += 1) {
     for (const cell of rescueAccess(island)) {
       if (!volcano.has(cell) && !toRescue.has(cell)) {
         toRescue.set(cell, 1);

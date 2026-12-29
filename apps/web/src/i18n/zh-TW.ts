@@ -126,6 +126,16 @@ const roomSettings: RoomSettingText = {
 
 export const zhTW = {
   appTitle: '絕命島求生',
+  /** Island 2024（M9）；場景檢視是開發用的入口（網址加 ?island=scene） */
+  island: {
+    sceneSubtitle: 'Island 2024 場景檢視：棋盤、板塊、救援島（棋子之後加）。',
+    stageLabel: 'Island 3D 棋盤，拖曳平移、滾輪或雙指縮放',
+    back: '回開局畫面',
+    quality: '畫質',
+    resetView: '重設視角',
+    reseed: '重新洗板塊',
+    webglError: '這個瀏覽器無法啟動 3D 畫面（WebGL）。',
+  },
   prototype: {
     subtitle: '效能原型：量效能、看美術風格。棋子是示範擺法。',
     back: '回開局畫面',

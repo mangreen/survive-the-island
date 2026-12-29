@@ -49,6 +49,14 @@ async function perfRun({ page, press, shot, note }) {
 }
 
 export const SCENARIOS = {
+  /** Island 2024 場景檢視（需要 QUERY='?island=scene'）：棋盤、板塊、救援島 */
+  'island-scene': {
+    async run({ page, shot }) {
+      await page.locator('.stage canvas').waitFor({ state: 'attached' });
+      await page.waitForTimeout(1500);
+      await shot('board');
+    },
+  },
   /** 開局畫面：整頁和房間設定展開後 */
   home: {
     async run({ page, shot }) {
