@@ -2,7 +2,7 @@ import { createRoom } from '@sti/room';
 import type { Action, GameSettings, TileKind } from '@sti/rules';
 import { settings } from '@sti/rules/testing';
 import { describe, expect, it } from 'vitest';
-import { backChoices, onlyBack, type DevBacks } from './devSink';
+import { backChoices, onlyBack, type DevBacks } from './devBacks';
 import { localPort } from './roomPort';
 
 const sink = (cell: string): Action => ({ type: 'sinkTile', player: 0, cell });

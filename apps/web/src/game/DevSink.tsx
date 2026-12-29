@@ -2,7 +2,7 @@
 import type { TileKind } from '@sti/rules';
 import { t } from '../i18n';
 import { cardText, whaleFaceName, type SquidMode } from './describe';
-import type { backChoices } from './devSink';
+import type { backChoices } from './devBacks';
 
 interface Props {
   readonly choices: ReturnType<typeof backChoices>;
