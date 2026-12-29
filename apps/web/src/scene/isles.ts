@@ -97,6 +97,7 @@ export const ATLANTIS_ISLES: IsleLayout = {
   camps: CAMPS,
   piers: PIERS.map((pier) => [pier]),
   shift: { x: 0, z: 0 },
+  organic: true,
 };
 
 /**

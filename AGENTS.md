@@ -95,6 +95,7 @@
 
 - 小步提交並推送，中斷後能接續。
 - 回覆與文件用繁體中文。
+- 開發者的 macOS 檔案系統不分大小寫：同資料夾不可有只差大小寫的檔名（`DevSink.tsx` 與 `devSink.ts` 曾讓 `make dev` 白畫面）；`apps/web/src/fileNames.test.ts` 把關。
 - papercraft skill 是美術參考；與本文件或 ADR-0003 衝突時，以本專案為準。
 
 ## 擴充 `packages/peerhost`（程式搬出前也要遵守）

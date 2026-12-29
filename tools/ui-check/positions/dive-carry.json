@@ -5,7 +5,7 @@
       "tileBacks": "bounded",
       "creatures": "player",
       "sinking": "player",
-      "twoColors": false,
+      "explorersPerPlayer": 10,
       "rules": { "dolphins": true }
     },
     "seed": [2081592175, 3273359554, 2664805231, 25],

@@ -5,7 +5,7 @@
       "tileBacks": "bounded",
       "creatures": "player",
       "sinking": "player",
-      "twoColors": false,
+      "explorersPerPlayer": 10,
       "rules": {
         "dolphins": true,
         "squid": "add"
