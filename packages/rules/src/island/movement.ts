@@ -27,7 +27,7 @@ import type {
 
 const reject = (reason: IslandRejectReason): IslandActionResult => ({ ok: false, reason });
 
-type Landing =
+export type Landing =
   | { readonly ok: true; readonly at: AdventurerAt; readonly swim: boolean }
   | { readonly ok: false; readonly reason: IslandRejectReason };
 
@@ -35,7 +35,7 @@ type Landing =
  * 冒險者走到 `to` 會落在哪裡。禁止自殺移動（Q14 暫訂，比照 Atlantis）：不能走進海蛇所在的格子，
  * 也不能以泳者身分走進鯊魚所在的格子；怪獸所在的格子什麼都不能進（ISL-C3）。
  */
-function landing(
+export function landing(
   state: IslandState,
   adventurer: IslandAdventurer,
   to: AdventurerDestination,
@@ -157,12 +157,12 @@ export function moveRaft(
   return { ok: true, state: boarded.state, events: [...events, ...boarded.events] };
 }
 
-type RaftTarget =
+export type RaftTarget =
   | { readonly ok: true; readonly eliminated: boolean }
   | { readonly ok: false; readonly reason: IslandRejectReason };
 
 /** 筏移到 `cell`：相鄰、沒有別的筏的水格；怪獸的格子不能進；有人的筏不能自己開進海蛇的格子（Q14 暫訂） */
-function raftDestination(state: IslandState, raft: number, cell: CellKey): RaftTarget {
+export function raftDestination(state: IslandState, raft: number, cell: CellKey): RaftTarget {
   const from = state.rafts.find((r) => r.id === raft)!.cell;
   if (!neighbors(from).includes(cell)) return { ok: false, reason: 'not-adjacent' };
   if (!isWater(state, cell) || raftAt(state, cell)) return { ok: false, reason: 'blocked' };
