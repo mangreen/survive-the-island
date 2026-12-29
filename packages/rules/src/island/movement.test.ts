@@ -185,14 +185,14 @@ describe('Island 2024 冒險者移動（ISL-M1～M4）', () => {
     expect(ok(withRaft, walk(0, '2,-4')).adventurers[0]!.at).toEqual({ kind: 'raft', raft: 0 });
   });
 
-  it('ISL-M8 從相鄰的水格或筏走進救援島就獲救；不相鄰不行', () => {
+  it('ISL-M8 從登陸格（泳者或筏上）花 1 步上島就獲救；不在登陸格不行（緊鄰登陸格的水格也不行）', () => {
     const base = scene({
       adventurers: [
         { owner: 0, at: { kind: 'raft', raft: 0 } },
-        { owner: 0, at: sea('-8,-6') },
+        { owner: 0, at: sea('-10,-6') },
         { owner: 0, at: tile('2,0') },
       ],
-      rafts: ['-8,-6'],
+      rafts: ['-10,-6'],
     });
     const rescue = (adventurer: number, island: number): IslandAction => ({
       type: 'moveAdventurer',
@@ -208,8 +208,11 @@ describe('Island 2024 冒險者移動（ISL-M1～M4）', () => {
     expect(phaseOf(swum).swum).toEqual([1]);
     expect(fail(base, rescue(0, 3))).toBe('not-adjacent');
     expect(fail(base, rescue(2, 0))).toBe('not-adjacent');
+    // 登陸格旁邊的普通水格不能直接上島
+    const beside = scene({ adventurers: [{ owner: 0, at: sea('-9,-5') }] });
+    expect(fail(beside, rescue(0, 0))).toBe('not-adjacent');
     // 獲救後不能再動
-    expect(fail(walked, walk(0, '-8,-6'))).toBe('adventurer-gone');
+    expect(fail(walked, walk(0, '-10,-6'))).toBe('adventurer-gone');
   });
 });
 

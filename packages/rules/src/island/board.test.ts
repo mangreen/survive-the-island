@@ -4,13 +4,12 @@ import {
   ALL_CELLS,
   CENTER,
   RAFT_SETUP_CELLS,
-  RESCUE_ISLANDS,
+  LANDING_CELLS,
   SERPENT_STARTS,
   SPACES,
   TILE_CELLS,
   hexKey,
   isAdjacent,
-  isRescueCell,
   isSpace,
   isTileCell,
   neighbors,
@@ -47,32 +46,26 @@ describe('Island 2024 棋盤（ISL-B）', () => {
     expect(perRow).toEqual([4, 5, 8, 6, 8, 5, 4]);
   });
 
-  it('ISL-B3 四座救援島各 2 格，不算可下棋的格子；水格共 101 個（含中央）', () => {
-    expect(RESCUE_ISLANDS).toHaveLength(4);
-    expect(SPACES).toHaveLength(149 - 8);
-    expect(SPACES.filter((hex) => !isTileCell(hexKey(hex)))).toHaveLength(101);
-    for (const pair of RESCUE_ISLANDS) {
-      for (const hex of pair) {
-        expect(isRescueCell(hexKey(hex))).toBe(true);
-        expect(isSpace(hexKey(hex))).toBe(false);
-      }
-    }
+  it('ISL-B3 四座救援島在棋盤格外；水格共 109 個（含中央與八個登陸格）', () => {
+    expect(LANDING_CELLS).toHaveLength(4);
+    expect(SPACES).toHaveLength(149);
+    expect(SPACES.filter((hex) => !isTileCell(hexKey(hex)))).toHaveLength(109);
   });
 
-  it('ISL-B4（暫訂）每座救援島有 3 個緊鄰的水格，海蛇起點都在其中；救援島對 180° 旋轉對稱', () => {
-    const starts = keys(SERPENT_STARTS.slice(0, 4));
-    RESCUE_ISLANDS.forEach((_, island) => {
+  it('ISL-B4 每座救援島有 2 個登陸格（水格、不是板塊），不含海蛇起點；對 180° 旋轉對稱', () => {
+    const starts = keys(SERPENT_STARTS);
+    LANDING_CELLS.forEach((pair, island) => {
       const access = rescueAccess(island);
-      expect(access).toHaveLength(3);
-      expect(access.some((key) => starts.includes(key))).toBe(true);
-      expect(access.every((key) => !isTileCell(key))).toBe(true);
-      const mirrored = RESCUE_ISLANDS[3 - island]!.map(hexKey).sort();
-      expect(mirrored).toEqual(
-        RESCUE_ISLANDS[island]!.map(({ c, r }) => hexKey({ c: -c, r: -r })).sort(),
-      );
+      expect(access).toEqual(keys(pair));
+      expect(access).toHaveLength(2);
+      expect(access.every((key) => !isTileCell(key) && !starts.includes(key))).toBe(true);
+      const mirrored = LANDING_CELLS[3 - island]!.map(hexKey).sort();
+      expect(mirrored).toEqual(pair.map(({ c, r }) => hexKey({ c: -c, r: -r })).sort());
     });
-    expect(rescueAccess(0)).toEqual(['-10,-4', '-8,-6', '-9,-5'].sort());
-    expect(rescueIslandsNextTo('-9,-5')).toEqual([0]);
+    expect(rescueAccess(0)).toEqual(['-10,-6', '-11,-5'].sort());
+    // 緊鄰登陸格的其他水格（含海蛇起點）只是普通水格，不能直接上島
+    expect(rescueIslandsNextTo('-9,-5')).toEqual([]);
+    expect(rescueIslandsNextTo('-10,-6')).toEqual([0]);
     expect(rescueIslandsNextTo('0,4')).toEqual([]);
   });
 
@@ -121,7 +114,7 @@ describe('Island 2024 棋盤（ISL-B）', () => {
     expect(RAFT_SETUP_CELLS).toHaveLength(29);
   });
 
-  it('鄰格：島內格有 6 個鄰格、鄰接是對稱的；鄰格不含救援島的格子；救援島格子的鄰格就是水上入口', () => {
+  it('鄰格：中央格有 6 個鄰格、鄰接是對稱的；登陸格是普通水格，鄰格都在棋盤上', () => {
     expect(neighbors(hexKey(CENTER))).toHaveLength(6);
     for (const hex of SPACES) {
       const key = hexKey(hex);
@@ -130,6 +123,6 @@ describe('Island 2024 棋盤（ISL-B）', () => {
         expect(isSpace(other)).toBe(true);
       }
     }
-    expect(neighbors('-10,-6')).toEqual(['-8,-6', '-9,-5']);
+    expect([...neighbors('-10,-6')].sort()).toEqual(['-11,-5', '-8,-6', '-9,-5']);
   });
 });

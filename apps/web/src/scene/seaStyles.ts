@@ -34,14 +34,25 @@ export function levelColors(levels: number = SEA_LEVELS): string[] {
   });
 }
 
+/** 島的淺水區：各座島的中心，加上橢圓的半徑 */
+export interface Shallows {
+  readonly centers: readonly { readonly x: number; readonly z: number }[];
+  readonly rx: number;
+  readonly rz: number;
+}
+
 /** 安全島淺水區的中心與半徑（跟 isles.ts 的淺灘同位置、同大小） */
 const SHALLOWS = { x: 12.5, z: 10.2, rx: 5.2, rz: 4.6 } as const;
-const ISLES = [
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-].map(([sx, sz]) => ({ x: sx! * SHALLOWS.x, z: sz! * SHALLOWS.z }));
+export const ATLANTIS_SHALLOWS: Shallows = {
+  centers: [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ].map(([sx, sz]) => ({ x: sx! * SHALLOWS.x, z: sz! * SHALLOWS.z })),
+  rx: SHALLOWS.rx,
+  rz: SHALLOWS.rz,
+};
 /** 海中央離最近的淺水區大約這麼遠（橢圓單位），那裡是最深的一圈 */
 const DEEPEST = 2.8;
 /** 外圈比內圈寬：靠島的幾圈窄、往海中央越來越寬（像等高線圖） */
@@ -51,14 +62,14 @@ const SPREAD = 0.85;
  * 這個位置有多深：0 在淺水區邊緣以內，1 是離四座島都最遠的海中央。
  * 位置先被緩緩的波浪推歪一點，圈邊才不會是死板的橢圓，而是像手剪出來的紙。
  */
-export function depthAt(x: number, z: number): number {
+export function depthAt(x: number, z: number, shallows: Shallows = ATLANTIS_SHALLOWS): number {
   const wx = x + 0.38 * Math.sin(0.45 * z + 0.8) + 0.22 * Math.sin(0.9 * x - 0.6 * z + 2.1);
   const wz = z + 0.32 * Math.sin(0.5 * x + 1.7) + 0.2 * Math.sin(0.8 * z + 0.9 * x + 0.4);
   // 到最近一座島的橢圓距離；用平滑的最小值，兩座島之間的圈邊才圓潤
   let sum = 0;
   const k = 2.6;
-  for (const isle of ISLES) {
-    const e = Math.hypot((wx - isle.x) / SHALLOWS.rx, (wz - isle.z) / SHALLOWS.rz);
+  for (const isle of shallows.centers) {
+    const e = Math.hypot((wx - isle.x) / shallows.rx, (wz - isle.z) / shallows.rz);
     sum += Math.exp(-k * e);
   }
   const nearest = -Math.log(sum) / k;
@@ -73,6 +84,7 @@ export const levelOf = (depth: number, levels: number = SEA_LEVELS): number =>
 export function paintContours(
   ctx: CanvasRenderingContext2D,
   size: { readonly pixels: number; readonly world: number },
+  shallows: Shallows = ATLANTIS_SHALLOWS,
 ): void {
   const { pixels, world } = size;
   const colors = levelColors().map(hexToRgb);
@@ -81,7 +93,7 @@ export function paintContours(
     const z = ((py + 0.5) / pixels - 0.5) * world;
     for (let px = 0; px < pixels; px++) {
       const x = ((px + 0.5) / pixels - 0.5) * world;
-      const [r, g, b] = colors[levelOf(depthAt(x, z), SEA_LEVELS)]!;
+      const [r, g, b] = colors[levelOf(depthAt(x, z, shallows), SEA_LEVELS)]!;
       const o = (py * pixels + px) * 4;
       image.data[o] = r;
       image.data[o + 1] = g;

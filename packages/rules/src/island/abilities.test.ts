@@ -254,8 +254,8 @@ describe('Island 2024 海豚（ISL-A2）', () => {
     expect(boarded.events).toContainEqual({ type: 'boarded', adventurerId: 0, raftId: 0 });
   });
 
-  it('旁邊就是救援島：泳者可以直接上島獲救', () => {
-    const state = scene({ hand: ['dolphin'], adventurers: [{ owner: 0, at: sea('-8,-6') }] });
+  it('在登陸格：泳者可以直接上島獲救', () => {
+    const state = scene({ hand: ['dolphin'], adventurers: [{ owner: 0, at: sea('-10,-6') }] });
     const rescue = dolphinPaths(state, state.adventurers[0]!).find((p) => p[0]!.kind === 'rescue');
     expect(rescue).toBeDefined();
     const result = ok(state, { type: 'useDolphin', player: 0, adventurer: 0, path: rescue! });

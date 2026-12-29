@@ -19,7 +19,7 @@ export const GROUND_SIZE = 60;
 const PIXELS = 2048;
 const SCALE = PIXELS / GROUND_SIZE;
 
-function canvas2d(): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function canvas2d(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = PIXELS;
   const ctx = canvas.getContext('2d');
@@ -29,14 +29,14 @@ function canvas2d(): [HTMLCanvasElement, CanvasRenderingContext2D] {
   return [canvas, ctx];
 }
 
-function hexPath(ctx: CanvasRenderingContext2D, hex: Hex, radius: number): void {
+export function hexPath(ctx: CanvasRenderingContext2D, hex: Hex, radius: number): void {
   const { x, z } = toWorld(hex);
   ctx.beginPath();
   for (const [dx, dz] of hexagon(radius)) ctx.lineTo(x + dx, z + dz);
   ctx.closePath();
 }
 
-function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+export function toTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
