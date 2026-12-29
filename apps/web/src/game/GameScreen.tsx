@@ -714,7 +714,7 @@ export function GameScreen({
                     {
                       key: subject.key,
                       cell: subject.cell,
-                      number: subjectNumber(board.subjects, subject),
+                      number: subjectNumber(view, board.subjects, subject),
                       color,
                       person: subject.kind === 'explorer',
                     },

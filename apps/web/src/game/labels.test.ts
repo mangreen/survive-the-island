@@ -1,17 +1,25 @@
 import type { Action, PlayerView } from '@sti/rules';
 import { describe, expect, it } from 'vitest';
-import { buttonLabel, cellMenuTitle, confirmLabel, promptText, subjectLabel } from './labels';
+import {
+  buttonLabel,
+  cellMenuTitle,
+  confirmLabel,
+  promptText,
+  subjectLabel,
+  subjectNumber,
+} from './labels';
 
 const name = (player: number) => ['小明', '小華', '小美'][player]!;
-const swimmer = (id: number, owner: number) => ({
+const swimmer = (id: number, owner: number, number = id) => ({
   id,
   owner,
+  number,
   color: owner,
   at: { kind: 'sea', cell: '2,0' },
 });
 const view = {
   you: 0,
-  explorers: [swimmer(1, 1), swimmer(2, 1), swimmer(3, 2)],
+  explorers: [swimmer(1, 1, 3), swimmer(2, 1, 5), swimmer(3, 2, 1)],
   dolphins: [{ id: 4, cell: '2,0', protects: 1 }],
   phase: { kind: 'turn', step: 'dive', player: 0, face: 'dolphin', reach: 2 },
 } as unknown as PlayerView;
@@ -25,10 +33,14 @@ const move = (protect: number): Action => ({
 });
 
 describe('海豚與潛水骰的文字', () => {
-  it('移海豚到好幾位泳者的格子時，確認按鈕寫出保護誰；同一位玩家的泳者加順序', () => {
+  it('移海豚到好幾位泳者的格子時，確認按鈕寫出保護誰；同一位玩家的泳者加固定編號', () => {
     const others = [move(1), move(2), move(3)];
     const labels = others.map((a) => confirmLabel(a, null, { view, name, others }));
-    expect(labels).toEqual(['確認改保護小華（1）', '確認改保護小華（2）', '確認改保護小美']);
+    expect(labels).toEqual([
+      '確認改保護小華（人物 3）',
+      '確認改保護小華（人物 5）',
+      '確認改保護小美',
+    ]);
   });
 
   it('移動有保護人的海豚：按鈕寫「離開人游過去」', () => {
@@ -177,5 +189,20 @@ describe('放置的確認卡片', () => {
 
   it('不是放置時照舊問「要在這裡做什麼？」', () => {
     expect(cellMenuTitle([move(1)])).toBe('要在這裡做什麼？');
+  });
+});
+
+describe('人物固定編號', () => {
+  it('編號是放上場的順序，不因清單裡誰可選而改變', () => {
+    const person = (id: number) =>
+      ({ key: `explorer:${id}`, cell: '2,0', kind: 'explorer', id }) as const;
+    // 本人放的第 1、2、3 個人物（id 7、9、12）；只有「人 3」還能選時清單只剩它
+    const mine = {
+      ...view,
+      explorers: [swimmer(7, 0, 1), swimmer(9, 0, 2), swimmer(12, 0, 3)],
+    } as unknown as PlayerView;
+    expect(subjectNumber(mine, [person(7), person(9), person(12)], person(12))).toBe(3);
+    expect(subjectNumber(mine, [person(12)], person(12))).toBe(3);
+    expect(subjectLabel(mine, person(12), [person(12)], true)).toBe('人物 3');
   });
 });

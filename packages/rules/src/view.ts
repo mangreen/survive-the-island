@@ -23,6 +23,8 @@ export interface PlayerView {
   readonly explorers: readonly {
     readonly id: number;
     readonly owner: PlayerId;
+    /** 固定編號：本人放上場的順序（人物 1、2…），離場後其他人的號碼不重排 */
+    readonly number: number;
     readonly color: ColorId;
     readonly at: ExplorerAt;
     /** 只有終局的獲救者才有（HID-3） */
@@ -85,6 +87,7 @@ export function viewFor(state: GameState, player: PlayerId): PlayerView {
     explorers: state.explorers.map(({ id, owner, color, at, value }) => ({
       id,
       owner,
+      number: state.explorers.filter((e) => e.owner === owner && e.id <= id).length,
       color,
       at: { ...at },
       ...(state.phase.kind === 'over' && at.kind === 'safe' ? { value } : {}),
