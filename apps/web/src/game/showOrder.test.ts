@@ -15,7 +15,7 @@ const setupOf = (squid: 'off' | 'add' | 'replace', dolphins: boolean, a: number)
       tileBacks: 'bounded',
       creatures: 'player',
       sinking: 'player',
-      twoColors: false,
+      explorersPerPlayer: 10,
       rules: { ...(squid === 'off' ? {} : { squid }), ...(dolphins ? { dolphins: true } : {}) },
     },
     seed: [3, 7, 9, a],

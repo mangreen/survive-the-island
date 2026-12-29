@@ -99,9 +99,9 @@ describe('整局隨機對局', () => {
     60_000,
   );
 
-  it('SET-9：2 人兩色也玩得到火山', () => {
+  it('SET-9：2 人每人 20 個人物也玩得到火山', () => {
     for (let seed = 0; seed < 6; seed++) {
-      const { state } = playGame(2, seed, { twoColors: true });
+      const { state } = playGame(2, seed, { explorersPerPlayer: 20 });
       expect(state.explorers).toHaveLength(40);
     }
   }, 60_000);

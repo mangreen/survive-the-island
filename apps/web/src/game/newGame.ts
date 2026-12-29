@@ -91,7 +91,7 @@ export function assignSeats(
   // 重玩或接續來的設定可能已經帶著上一局的顏色排列，先拿掉
   const { colorOrder, ...base } = settings;
   void colorOrder;
-  const colors = settings.playerCount * (settings.twoColors ? 2 : 1);
+  const colors = settings.playerCount;
   let seats: Seat[];
   if (humans === 1) {
     const human = shuffle ? entropy[0]! % settings.playerCount : 0;

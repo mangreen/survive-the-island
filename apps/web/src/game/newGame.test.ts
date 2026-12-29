@@ -33,9 +33,13 @@ describe('assignSeats', () => {
     }
   });
 
-  it('2 人各兩色：排的是四個顏色', () => {
-    const placed = assignSeats({ ...settings(2), twoColors: true }, true, entropy(1, 2, 3, 4));
-    expect([...(placed.settings.colorOrder ?? [])].sort()).toEqual([0, 1, 2, 3]);
+  it('2 人每人 20 個人物：排的還是兩個顏色', () => {
+    const placed = assignSeats(
+      { ...settings(2), explorersPerPlayer: 20 },
+      true,
+      entropy(1, 2, 3, 4),
+    );
+    expect([...(placed.settings.colorOrder ?? [])].sort()).toEqual([0, 1]);
   });
 
   it('每種座位和顏色的組合都抽得到（不會有永遠抽不到的顏色）', () => {
