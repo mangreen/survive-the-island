@@ -66,6 +66,9 @@ export const SCENARIOS = {
       await page.getByRole('button', { name: 'A', exact: true }).click();
       await page.waitForTimeout(500);
       await shot('crown');
+      await page.getByRole('button', { name: 'B', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('tab');
       await page.getByRole('button', { name: 'C', exact: true }).click();
       await page.waitForTimeout(500);
       await shot('jersey');

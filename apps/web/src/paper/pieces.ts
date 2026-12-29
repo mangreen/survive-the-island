@@ -318,7 +318,7 @@ function chestWave(): THREE.BufferGeometry {
  * 海中的人物：和陸上同一個人，手臂以下沉在水裡，胸前一片浪，歪著漂在浮圈中、舉起一隻手。
  * y = 0 是水面。
  */
-function swimmer(color: string): THREE.BufferGeometry {
+export function swimmer(color: string): THREE.BufferGeometry {
   // 左邊是陸上人物的短手臂；右邊那隻舉起來了。身體往下多畫一段，歪了以後再沿水線剪掉
   const chest: readonly Point[] = [
     [-0.18, 0.02],

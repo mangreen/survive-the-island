@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { card, ellipse, merge, place, slab, type Point } from '../paper/cut';
 import { PALETTE } from '../paper/palette';
-import { explorer } from '../paper/pieces';
+import { explorer, swimmer } from '../paper/pieces';
 
 export type TagVariant = 'crown' | 'tab' | 'jersey' | 'flag' | 'pips';
 export const TAG_VARIANTS: readonly TagVariant[] = ['crown', 'tab', 'jersey', 'flag', 'pips'];
@@ -87,10 +87,13 @@ export function numberedExplorer(
   n: number,
   color: string,
   paper: THREE.Material,
-  selected = false,
+  {
+    selected = false,
+    habitat = 'land',
+  }: { selected?: boolean | undefined; habitat?: 'land' | 'sea' } = {},
 ): THREE.Group {
   const group = new THREE.Group();
-  const figure = explorer(color);
+  const figure = habitat === 'sea' ? swimmer(color) : explorer(color);
   figure.computeBoundingBox();
   const top = figure.boundingBox!.max.y;
   const parts: THREE.BufferGeometry[] = [figure];
