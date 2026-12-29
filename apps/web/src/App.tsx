@@ -33,6 +33,7 @@ import { SuccessionNotice } from './online/SuccessionNotice';
 import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { IslandSceneScreen } from './island/IslandSceneScreen';
+import { TagsScreen } from './island/TagsScreen';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { t } from './i18n';
 import { DEFAULT_SELECTION, gameSettings, turnLimitMs } from './room-settings/options';
@@ -43,6 +44,7 @@ type Screen =
   | { kind: 'prototype' }
   /** 開發用：只看 Island 場景（網址 ?island=scene） */
   | { kind: 'island-scene' }
+  | { kind: 'tags' }
   /** 連線：房主建房等人／客人輸入房號 */
   | {
       kind: 'online-host';
@@ -66,8 +68,9 @@ type Screen =
  * 這台裝置存著同一間房間的座位憑證（剛才誤按上一頁、重整了頁面）就直接回到原來的座位，不當成新來的人。
  */
 function firstScreen(): Screen {
-  if (new URLSearchParams(location.search).get('island') === 'scene')
-    return { kind: 'island-scene' };
+  const query = new URLSearchParams(location.search);
+  if (query.get('island') === 'scene') return { kind: 'island-scene' };
+  if (query.has('tags')) return { kind: 'tags' };
   const relay = currentRelayUrl();
   const code = relay ? roomFromSearch(location.search) : null;
   if (!code) return { kind: 'setup' };
@@ -296,6 +299,7 @@ export function App() {
 
   if (screen.kind === 'prototype') return <PrototypeScreen onBack={back} />;
   if (screen.kind === 'island-scene') return <IslandSceneScreen onBack={back} />;
+  if (screen.kind === 'tags') return <TagsScreen onBack={back} />;
   if (screen.kind === 'online-host' && relay) {
     return (
       <HostLobbyScreen
