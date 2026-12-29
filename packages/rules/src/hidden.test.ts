@@ -75,8 +75,8 @@ describe('整局隱藏資訊', () => {
     expect(rescued).toBeGreaterThan(0);
   }, 60_000);
 
-  it('HID-1～5：2 人各執兩色也一樣', () => {
-    const game = checkGame({ ...settings(2), twoColors: true }, 1);
+  it('HID-1～5：2 人每人 20 個人物也一樣', () => {
+    const game = checkGame({ ...settings(2), explorersPerPlayer: 20 as const }, 1);
     expect(game.checkedEvents).toBeGreaterThan(40);
     expect(game.rescued).toBeGreaterThan(0);
   }, 60_000);

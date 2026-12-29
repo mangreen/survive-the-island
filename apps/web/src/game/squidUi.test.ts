@@ -17,7 +17,7 @@ const setupOf = (
       tileBacks: 'bounded',
       creatures: 'player',
       sinking: 'player',
-      twoColors: false,
+      explorersPerPlayer: 10,
       rules: {
         squid,
         ...(strength === 'mild' ? { squidStrength: 'mild' } : {}),

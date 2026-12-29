@@ -22,7 +22,7 @@ export const ROOM_SETTINGS = {
   creatures: { options: ['player', 'nature'], defaultValue: 'player' },
   sinking: { options: ['player', 'nature'], defaultValue: 'player' },
   /** 只有 2 人局能選 */
-  colors: { options: ['one', 'two'], defaultValue: 'one' },
+  crew: { options: ['ten', 'twenty'], defaultValue: 'ten' },
   /** 開局放人物的順序 */
   placement: { options: ['linear', 'snake'], defaultValue: 'linear' },
   /** 座位順序與顏色是否開局隨機抽（不影響規則，只決定 `newGame` 怎麼排座位） */
@@ -97,7 +97,7 @@ export function visibleSettings(
 ): RoomSettingId[] {
   const versions = ROOM_SETTINGS.version.options.length;
   return (Object.keys(ROOM_SETTINGS) as RoomSettingId[]).filter((id) => {
-    if (id === 'colors') return playerCount === 2;
+    if (id === 'crew') return playerCount === 2;
     if (online === false && ONLINE_ONLY.includes(id)) return false;
     if (id === 'version') return versions > 1;
     if (isRuleSetting(id) && !implemented.includes(id)) return false;
@@ -144,7 +144,7 @@ export function gameSettings(selection: RoomSelection, playerCount: number): Gam
     tileBacks: selection.tileBacks,
     creatures: selection.creatures,
     sinking: selection.sinking,
-    twoColors: playerCount === 2 && selection.colors === 'two',
+    explorersPerPlayer: playerCount === 2 && selection.crew === 'twenty' ? 20 : 10,
     placement: selection.placement,
     ...(rules && { rules }),
   };

@@ -13,7 +13,7 @@ export const settings = (playerCount: number): GameSettings => ({
   tileBacks: 'bounded',
   creatures: 'player',
   sinking: 'player',
-  twoColors: false,
+  explorersPerPlayer: 10,
 });
 
 export const newGame = (playerCount: number, seed: Seed = [1, 2, 3, 4]): GameState =>

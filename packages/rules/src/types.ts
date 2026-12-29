@@ -13,16 +13,19 @@ export interface GameSettings {
   readonly tileBacks: TileBacksMode;
   readonly creatures: 'player' | 'nature';
   readonly sinking: 'player' | 'nature';
-  /** SET-9：2 人各執兩色 */
-  readonly twoColors: boolean;
+  /**
+   * SET-9：每人的人物數。10 是基本規則；20 只有 2 人局能選，仍是一人一色，
+   * 分值組成翻倍、每人船數也翻倍（4 艘）。
+   */
+  readonly explorersPerPlayer: 10 | 20;
   /**
    * 開局放人物的順序：`linear` 依座位輪流（預設）；`snake` 是 Z 字，
    * 去程順著放、回程倒著放（3 人：0 1 2 2 1 0 0 1 2…），後手比較不吃虧。省略就是 `linear`。
    */
   readonly placement?: 'linear' | 'snake';
   /**
-   * 各顏色欄位對應的顏色，是 0…（顏色數 - 1）的排列；欄位依座位排（玩家 p 的第 i 色是
-   * 第 p × 每人色數 + i 欄）。省略就是座位順序，即玩家 p 拿顏色 p。拿來隨機分配顏色。
+   * 各座位對應的顏色，是 0…（玩家數 - 1）的排列。省略就是座位順序，即玩家 p 拿顏色 p。
+   * 拿來隨機分配顏色。
    */
   readonly colorOrder?: readonly ColorId[];
   /** 規則版本與擴充、挑戰開關；省略＝Atlantis 基本規則（見 `rules.ts`） */
@@ -145,7 +148,7 @@ export type Destination =
 export interface Explorer {
   readonly id: number;
   readonly owner: PlayerId;
-  /** 顏色編號；單色時等於座位號，兩色時玩家 p 拿 2p 和 2p+1 */
+  /** 顏色編號；預設等於座位號，開局隨機排列時依 `colorOrder` */
   readonly color: ColorId;
   /** 隱藏：放下後沒有人看得到 */
   readonly value: number;

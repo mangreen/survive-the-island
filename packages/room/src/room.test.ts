@@ -41,8 +41,8 @@ describe('房間', () => {
     }
   });
 
-  it('2 人各執兩色也走得完', () => {
-    const room = createRoom(setup({ ...settings(2), twoColors: true }));
+  it('2 人每人 20 個人物也走得完', () => {
+    const room = createRoom(setup({ ...settings(2), explorersPerPlayer: 20 as const }));
     playOut(room);
     expect(room.view(0).phase.kind).toBe('over');
   });

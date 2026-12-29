@@ -41,7 +41,7 @@ const BOATS_PER_PLAYER: Readonly<Record<number, readonly number[]>> = {
   6: [1, 1, 1, 1, 2, 2],
 };
 
-function startingValues(settings: GameSettings): number[] {
+function baseValues(settings: GameSettings): number[] {
   const { playerCount } = settings;
   const values: number[] = [...FULL_VALUES];
   // 挑戰 #5：10 個人物全上場，不拿掉
@@ -52,15 +52,18 @@ function startingValues(settings: GameSettings): number[] {
   return values;
 }
 
-const colorsPerPlayer = ({ twoColors }: GameSettings): number => (twoColors ? 2 : 1);
+/** SET-9：每人 20 個人物＝分值組成放兩份、船也放兩份（仍是一人一色） */
+const crewMultiple = ({ explorersPerPlayer }: GameSettings): number =>
+  explorersPerPlayer === 20 ? 2 : 1;
 
-/** 玩家能用的顏色 */
+function startingValues(settings: GameSettings): number[] {
+  const values = baseValues(settings);
+  return Array.from({ length: crewMultiple(settings) }, () => values).flat();
+}
+
+/** 玩家的顏色（一人一色；回傳陣列是為了和舊的呼叫端相容） */
 export function colorsOf(settings: GameSettings, player: PlayerId): ColorId[] {
-  const each = colorsPerPlayer(settings);
-  return Array.from({ length: each }, (_, i) => {
-    const slot = player * each + i;
-    return settings.colorOrder?.[slot] ?? slot;
-  });
+  return [settings.colorOrder?.[player] ?? player];
 }
 
 function checkSettings(settings: GameSettings): void {
@@ -71,9 +74,9 @@ function checkSettings(settings: GameSettings): void {
     throw new Error(`不支援的置放順序：${String(placement)}`);
   }
   if (colorOrder === undefined) return;
-  const total = settings.playerCount * colorsPerPlayer(settings);
   const valid =
-    colorOrder.length === total && [...colorOrder].sort((a, b) => a - b).every((c, i) => c === i);
+    colorOrder.length === settings.playerCount &&
+    [...colorOrder].sort((a, b) => a - b).every((c, i) => c === i);
   if (!valid) throw new Error('顏色排列要剛好包含每個顏色一次');
 }
 
@@ -90,12 +93,18 @@ function snakePlayer(placed: number, playerCount: number): PlayerId {
 export function createGame(settings: GameSettings, seed: Seed): GameState {
   const perColor = BOATS_PER_PLAYER[settings.playerCount];
   if (!perColor) throw new Error(`不支援的人數：${settings.playerCount}`);
-  if (settings.twoColors && settings.playerCount !== 2) throw new Error('只有 2 人能各執兩色');
+  const { explorersPerPlayer } = settings;
+  if (explorersPerPlayer !== 10 && explorersPerPlayer !== 20) {
+    throw new Error(`不支援的人物數：${String(explorersPerPlayer)}`);
+  }
+  if (explorersPerPlayer === 20 && settings.playerCount !== 2) {
+    throw new Error('只有 2 人能每人 20 個人物');
+  }
   checkSettings(settings);
-  // SET-9：每色 2 艘
+  // SET-9：每人 20 個人物時，船也加倍（每人 4 艘）
   // 挑戰 #5：每人 2 艘船（6 人剛好 12 艘，沒有備用）
   const boats = ruleOptions(settings).packed ? perColor.map(() => 2) : perColor;
-  const boatsToPlace = boats.map((count) => count * colorsPerPlayer(settings));
+  const boatsToPlace = boats.map((count) => count * crewMultiple(settings));
   const random = createRandom(seed);
 
   const terrains = random.shuffle(

@@ -46,8 +46,12 @@ describe('置放順序', () => {
     expect(snake.state.explorers).toHaveLength(linear.state.explorers.length);
   });
 
-  it('2 人兩色也能用 Z 字（0 1 1 0 0 1…）', () => {
-    const { order, state } = placers({ ...settings(2), twoColors: true, placement: 'snake' });
+  it('2 人每人 20 個人物也能用 Z 字（0 1 1 0 0 1…）', () => {
+    const { order, state } = placers({
+      ...settings(2),
+      explorersPerPlayer: 20 as const,
+      placement: 'snake',
+    });
     expect(order.slice(0, 6)).toEqual([0, 1, 1, 0, 0, 1]);
     expect(state.explorers).toHaveLength(40);
   });
@@ -80,13 +84,6 @@ describe('顏色排列', () => {
       [2, 2],
       [3, 1],
     ]);
-  });
-
-  it('2 人兩色：排列的是四個顏色欄位', () => {
-    const config = { ...settings(2), twoColors: true, colorOrder: [2, 0, 3, 1] };
-    const state = createGame(config, [1, 2, 3, 4]);
-    expect(viewFor(state, 0).unplaced.map((u) => u.color)).toEqual([2, 0]);
-    expect(viewFor(state, 1).unplaced.map((u) => u.color)).toEqual([3, 1]);
   });
 
   it('不是排列（長度不對、重複、超出範圍）會丟錯誤', () => {

@@ -94,11 +94,11 @@ const roomSettings: RoomSettingText = {
       nature: { label: '自然模式', effect: '電腦隨機挑，減少針對玩家。' },
     },
   },
-  colors: {
-    title: '2 人配色',
+  crew: {
+    title: '2 人人物數',
     options: {
-      one: { label: '各一色', effect: '每人 10 個人物，比較快上手。' },
-      two: { label: '各兩色', effect: '每人 20 個人物，場面更熱鬧。' },
+      ten: { label: '每人 10 個', effect: '比較快上手。' },
+      twenty: { label: '每人 20 個', effect: '場面更熱鬧，船也加倍。' },
     },
   },
   placement: {

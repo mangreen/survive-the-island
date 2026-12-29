@@ -10,7 +10,7 @@ export function edgeOf(colors: readonly string[]): CSSProperties {
   return { '--edge': edge } as CSSProperties;
 }
 
-/** 玩家顏色編號 → 色帶（兩色模式一個玩家有兩個顏色） */
+/** 玩家顏色編號 → 色帶（一人一色；多個顏色時上下各一半） */
 export function edgeStyle(colors: readonly number[]): CSSProperties {
   return edgeOf(colors.map((color) => PLAYER_COLORS[color]!));
 }
