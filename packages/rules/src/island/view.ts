@@ -15,6 +15,11 @@ export interface IslandView {
   readonly adventurers: readonly {
     readonly id: number;
     readonly owner: PlayerId;
+    /**
+     * 固定編號：本人放上場的順序（人1、人2…），一輩子不變；有人離場，剩下的號碼不重排（ISL-H4）。
+     * 只在同一位玩家內編號，所以要加上顏色一起看。
+     */
+    readonly number: number;
     readonly color: ColorId;
     readonly at: AdventurerAt;
     /** 獲救者對所有人公開；本人在布置階段、或房間開了「顯示自己的寶藏值」時看得到自己還在場上的人 */
@@ -50,6 +55,16 @@ function copyPhase(phase: IslandPhase): IslandPhase {
   return { ...phase };
 }
 
+/**
+ * 冒險者的固定編號：同一位玩家放上場的第幾個（從 1 起算）。
+ * 冒險者離場（獲救、淘汰）後仍留在狀態裡，所以編號不會因為有人離開而改變。
+ */
+export function adventurerNumber(state: IslandState, id: number): number {
+  const mine = state.adventurers.find((adventurer) => adventurer.id === id);
+  if (!mine) throw new Error(`沒有這個冒險者：${id}`);
+  return state.adventurers.filter((a) => a.owner === mine.owner && a.id <= id).length;
+}
+
 export function islandView(state: IslandState, player: PlayerId): IslandView {
   const hand = state.hands[player];
   if (!hand) throw new Error(`沒有這位玩家：${player}`);
@@ -67,6 +82,7 @@ export function islandView(state: IslandState, player: PlayerId): IslandView {
     adventurers: state.adventurers.map(({ id, owner, color, at, value }) => ({
       id,
       owner,
+      number: adventurerNumber(state, id),
       color,
       at: { ...at },
       ...(sees(owner, at) ? { value } : {}),
