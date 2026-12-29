@@ -226,6 +226,31 @@ export type IslandAction =
   | { readonly type: 'useRepellent'; readonly player: PlayerId }
   | { readonly type: 'declineRepellent'; readonly player: PlayerId }
   | { readonly type: 'choosePush'; readonly player: PlayerId; readonly to: CellKey }
+  /** 划槳（ISL-A1）：移動 1 艘空筏或你控制的筏 1～2 格 */
+  | {
+      readonly type: 'usePaddles';
+      readonly player: PlayerId;
+      readonly raft: number;
+      readonly path: readonly CellKey[];
+    }
+  /** 海豚（ISL-A2）：移動你的 1 個泳者 1～2 個水格，可以停在陸地、筏上或救援島 */
+  | {
+      readonly type: 'useDolphin';
+      readonly player: PlayerId;
+      readonly adventurer: number;
+      readonly path: readonly AdventurerDestination[];
+    }
+  /** 潛水（ISL-A3）：把場上 1 隻生物移到任一個空水格 */
+  | {
+      readonly type: 'useDive';
+      readonly player: PlayerId;
+      readonly creature: number;
+      readonly to: CellKey;
+    }
+  /** 生物骰（ISL-A4）：額外擲 1 次生物骰並移動對應的生物 */
+  | { readonly type: 'useCreatureDie'; readonly player: PlayerId }
+  /** 主動使用驅趕（ISL-A5）：你有冒險者與鯊魚或怪獸同格，把那隻生物移出棋盤 */
+  | { readonly type: 'useRepel'; readonly player: PlayerId; readonly creature: number }
   /** 擲生物骰（結果由遊戲狀態裡的亂數決定） */
   | { readonly type: 'rollDie'; readonly player: PlayerId }
   /** 走一隻骰到的生物：path 是依序經過的格子（海蛇 1 格，鯊魚與怪獸 1～2 格） */
@@ -264,7 +289,8 @@ export type IslandRejectReason =
   | 'not-thinnest'
   | 'bad-pick'
   | 'bad-push'
-  | 'bad-path';
+  | 'bad-path'
+  | 'no-ability';
 
 /** 事件會給所有人看，不可放隱藏資訊（寶藏值、板塊背面） */
 export type IslandEvent =
@@ -286,21 +312,25 @@ export type IslandEvent =
   | { readonly type: 'turnStarted'; readonly player: PlayerId; readonly turn: number }
   | {
       readonly type: 'adventurerMoved';
-      readonly cause: 'move';
+      readonly cause: 'move' | 'dolphin';
       readonly player: PlayerId;
       readonly adventurerId: number;
       readonly from: AdventurerAt;
       readonly to: AdventurerAt;
       /** 步行或游泳（ISL-M3 用） */
       readonly swim: boolean;
+      /** 海豚走兩格時經過的格子 */
+      readonly via?: readonly CellKey[];
     }
   | {
       readonly type: 'raftMoved';
-      readonly cause: 'move' | 'tile';
+      readonly cause: 'move' | 'tile' | 'paddles';
       readonly player: PlayerId;
       readonly raftId: number;
       readonly from: CellKey;
       readonly to: CellKey;
+      /** 划槳走兩格時經過的格子 */
+      readonly via?: readonly CellKey[];
     }
   | {
       readonly type: 'raftEliminated';
@@ -341,7 +371,7 @@ export type IslandEvent =
     }
   | {
       readonly type: 'creatureMoved';
-      readonly cause: 'tile' | 'push' | 'move';
+      readonly cause: 'tile' | 'push' | 'move' | 'dive';
       readonly creatureId: number;
       readonly from: CellKey;
       readonly to: CellKey;
@@ -363,6 +393,8 @@ export type IslandEvent =
     }
   | { readonly type: 'repellentUsed'; readonly player: PlayerId; readonly creatureId: number }
   | { readonly type: 'repellentDeclined'; readonly player: PlayerId }
+  /** 使用能力板塊：種類公開，之後板塊丟棄 */
+  | { readonly type: 'abilityUsed'; readonly player: PlayerId; readonly kind: IslandAbilityKind }
   | { readonly type: 'dieRolled'; readonly player: PlayerId; readonly face: IslandCreature }
   | { readonly type: 'volcanoRevealed'; readonly cell: CellKey; readonly count: number }
   | { readonly type: 'gameEnded'; readonly cause: IslandEndCause }

@@ -1,6 +1,14 @@
 /** Island 2024 引擎入口：套用動作、列出合法動作、重播。 */
 import type { Seed } from '../random';
 import { chooseBoarders, endActions, moveAdventurer, moveRaft, movementActions } from './movement';
+import {
+  abilityActions,
+  useCreatureDie,
+  useDive,
+  useDolphin,
+  usePaddles,
+  useRepel,
+} from './abilities';
 import { advanceTurn, creatureActions, moveCreature, rollDie } from './creatures';
 import { endGameFor } from './resolve';
 import { isActive } from './queries';
@@ -64,6 +72,16 @@ function dispatch(state: IslandState, action: IslandAction): IslandActionResult 
       return answerRepellentAction(state, action);
     case 'choosePush':
       return choosePush(state, action);
+    case 'usePaddles':
+      return usePaddles(state, action);
+    case 'useDolphin':
+      return useDolphin(state, action);
+    case 'useDive':
+      return useDive(state, action);
+    case 'useCreatureDie':
+      return useCreatureDie(state, action);
+    case 'useRepel':
+      return useRepel(state, action);
     case 'rollDie':
       return rollDie(state, action);
     case 'moveCreature':
@@ -78,6 +96,7 @@ export function islandLegalActions(state: IslandState): IslandAction[] {
     ...movementActions(state),
     ...sinkingActions(state),
     ...creatureActions(state),
+    ...abilityActions(state),
   ];
 }
 
