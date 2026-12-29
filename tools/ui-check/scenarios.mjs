@@ -57,6 +57,23 @@ export const SCENARIOS = {
       await shot('board');
     },
   },
+  /** 人物編號牌比較（需要 QUERY='?tags'）：五種畫法並排，再各看一種 */
+  tags: {
+    async run({ page, shot }) {
+      await page.locator('.stage canvas').waitFor({ state: 'attached' });
+      await page.waitForTimeout(1500);
+      await shot('all');
+      await page.getByRole('button', { name: 'A', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('crown');
+      await page.getByRole('button', { name: 'C', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('jersey');
+      await page.getByRole('button', { name: 'D', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('flag');
+    },
+  },
   /** 開局畫面：整頁和房間設定展開後 */
   home: {
     async run({ page, shot }) {
