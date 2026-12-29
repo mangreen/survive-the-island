@@ -14,10 +14,19 @@ import {
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
-import { TILE_TOP, TILE_YAW, tile } from '../paper/pieces';
+import {
+  DOLPHIN_JOINT,
+  DOLPHIN_SIZE,
+  EXPLORER_ON_TILE,
+  TILE_TOP,
+  TILE_YAW,
+  dolphin,
+  tile,
+} from '../paper/pieces';
 import { createRng } from '../paper/random';
 import { createStrengthData } from '../paper/strengthMap';
 import { fitCamera } from '../scene/fitCamera';
+import { CARRY_SINK, CARRY_TILT, DOLPHIN_LEAN, RIDER_AT, posed, shareCell } from '../scene/layout';
 import { ALL_CELLS } from './board';
 import { GROUND_SIZE, createIslandSeaTexture } from './ground';
 import { TAG_VARIANTS, numberedExplorer, type TagVariant } from './numberTags';
@@ -26,7 +35,7 @@ export type TagsChoice = 'all' | TagVariant;
 
 export interface TagsText {
   readonly rows: Readonly<Record<TagVariant, string>>;
-  readonly columns: readonly [string, string, string, string];
+  readonly columns: readonly string[];
 }
 
 export interface TagsScene {
@@ -35,33 +44,51 @@ export interface TagsScene {
   dispose(): void;
 }
 
-const COLUMN_X = [-4.8, -1.6, 1.6, 4.8] as const;
 const ROW_GAP = 3.3;
+const COLUMN_GAP = 3.2;
 const MINE = PLAYER_COLORS[0];
-/** 每個情境裡的人物：號碼、位置、是否選取、是否是別人的（別人的沒有牌） */
+/** 每個情境裡的人物：號碼、是否選取、是否在海裡、顏色（別人的沒有牌） */
 interface Piece {
   readonly n: number;
-  readonly x: number;
-  readonly z: number;
   readonly selected?: boolean;
+  readonly sea?: boolean;
   readonly color?: string;
 }
-const TRIO: readonly Piece[] = [
-  { n: 1, x: -0.6, z: 0.2 },
-  { n: 2, x: 0.6, z: 0.2 },
-  { n: 3, x: 0, z: -0.5 },
+interface Scenario {
+  /** 站在板塊上（false 就是在海裡） */
+  readonly onTile: boolean;
+  readonly pieces: readonly Piece[];
+  /** 人物騎在海豚背上 */
+  readonly dolphin?: boolean;
+}
+const TRIO: readonly Piece[] = [{ n: 1 }, { n: 2 }, { n: 3 }];
+const SCENARIOS: readonly Scenario[] = [
+  { onTile: true, pieces: [{ n: 2 }] },
+  { onTile: true, pieces: TRIO },
+  { onTile: true, pieces: TRIO.map((piece) => ({ ...piece, selected: piece.n === 2 })) },
+  {
+    onTile: true,
+    pieces: [
+      { n: 1 },
+      { n: 3 },
+      { n: 0, color: PLAYER_COLORS[1] },
+      { n: 0, color: PLAYER_COLORS[4] },
+    ],
+  },
+  {
+    onTile: false,
+    pieces: [
+      { n: 1, sea: true },
+      { n: 3, sea: true },
+      { n: 0, sea: true, color: PLAYER_COLORS[1] },
+    ],
+  },
+  { onTile: false, dolphin: true, pieces: [{ n: 2 }] },
 ];
-const SCENARIOS: readonly (readonly Piece[])[] = [
-  [{ n: 2, x: 0, z: 0 }],
-  TRIO,
-  TRIO.map((piece) => ({ ...piece, selected: piece.n === 2 })),
-  [
-    { n: 1, x: -0.6, z: 0.25 },
-    { n: 3, x: 0.6, z: 0.25 },
-    { n: 0, x: -0.3, z: -0.55, color: PLAYER_COLORS[1] },
-    { n: 0, x: 0.45, z: -0.55, color: PLAYER_COLORS[4] },
-  ],
-];
+const COLUMN_X = SCENARIOS.map((_, i) => (i - (SCENARIOS.length - 1) / 2) * COLUMN_GAP);
+const HALF_WIDTH = (COLUMN_GAP * SCENARIOS.length) / 2 + 0.4;
+/** 騎海豚時海豚的朝向（和 layout 一樣取左右範圍的中間） */
+const DOLPHIN_YAW = -0.3;
 
 export function createTagsScene(canvas: HTMLCanvasElement, text: TagsText): TagsScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -120,26 +147,69 @@ export function createTagsScene(canvas: HTMLCanvasElement, text: TagsText): Tags
   const rows = TAG_VARIANTS.map((variant, index) => {
     const group = new THREE.Group();
     COLUMN_X.forEach((x, column) => {
-      const spot = new THREE.Mesh(tileGeometry, paper);
-      spot.position.set(x, 0, 0);
-      spot.rotation.y = TILE_YAW;
-      spot.castShadow = spot.receiveShadow = true;
-      group.add(spot);
-      for (const piece of SCENARIOS[column] ?? []) {
-        const mine = piece.color === undefined;
-        const figure = numberedExplorer(
-          mine ? variant : null,
+      const scenario = SCENARIOS[column];
+      if (!scenario) return;
+      if (scenario.onTile) {
+        const spot = new THREE.Mesh(tileGeometry, paper);
+        spot.position.set(x, 0, 0);
+        spot.rotation.y = TILE_YAW;
+        spot.castShadow = spot.receiveShadow = true;
+        group.add(spot);
+      }
+      const make = (piece: Piece, habitat: 'land' | 'sea') =>
+        numberedExplorer(
+          piece.color === undefined ? variant : null,
           piece.n,
           piece.color ?? MINE,
           paper,
-          piece.selected,
+          { selected: piece.selected, habitat },
         );
-        figure.position.set(x + piece.x, TILE_TOP.beach, piece.z);
-        group.add(figure);
+      if (scenario.dolphin) {
+        const [pose, size] = [
+          { scale: DOLPHIN_SIZE, tilt: CARRY_TILT, yaw: DOLPHIN_YAW, lean: DOLPHIN_LEAN },
+          1,
+        ];
+        const sunk = -CARRY_SINK * DOLPHIN_SIZE * size;
+        const lean = new THREE.Group();
+        lean.position.set(x, sunk, 0);
+        lean.rotation.x = DOLPHIN_LEAN;
+        const yaw = new THREE.Group();
+        yaw.rotation.y = DOLPHIN_YAW;
+        const tilt = new THREE.Group();
+        tilt.rotation.z = CARRY_TILT;
+        tilt.scale.setScalar(DOLPHIN_SIZE);
+        const body = new THREE.Mesh(
+          dolphin().translate(-DOLPHIN_JOINT.x, -DOLPHIN_JOINT.y, 0),
+          paper,
+        );
+        body.castShadow = true;
+        tilt.add(body);
+        yaw.add(tilt);
+        lean.add(yaw);
+        group.add(lean);
+        const at = posed([RIDER_AT.along, RIDER_AT.up], pose, DOLPHIN_JOINT);
+        for (const piece of scenario.pieces) {
+          const rider = make(piece, 'land');
+          rider.position.set(x + at.x, sunk + at.y, at.z);
+          rider.scale.setScalar(RIDER_AT.scale);
+          group.add(rider);
+        }
+        return;
       }
+      scenario.pieces.forEach((piece, index) => {
+        const { dx, dz, size } = shareCell(index, scenario.pieces.length);
+        const figure = make(piece, piece.sea ? 'sea' : 'land');
+        figure.scale.setScalar(EXPLORER_ON_TILE.scale * size);
+        figure.position.set(
+          x + dx,
+          scenario.onTile ? TILE_TOP.beach : 0,
+          (scenario.onTile ? EXPLORER_ON_TILE.offsetZ : 0) + dz,
+        );
+        group.add(figure);
+      });
     });
     scene.add(group);
-    addLabel(text.rows[variant], new THREE.Vector3(-5.9, 0, -1.55), index, 'row');
+    addLabel(text.rows[variant], new THREE.Vector3(-HALF_WIDTH + 0.7, 0, -1.55), index, 'row');
     return group;
   });
   text.columns.forEach((name, column) =>
@@ -177,7 +247,9 @@ export function createTagsScene(canvas: HTMLCanvasElement, text: TagsText): Tags
     camera.aspect = width / height;
     const zs = rows.flatMap((_, i) => (visible(i) ? [rowZ(i)] : []));
     const [near, far] = [Math.min(...zs) - 2.9, Math.max(...zs) + 1.4];
-    const points = [-6.6, 6.6].flatMap((x) => [near, far].map((z) => new THREE.Vector3(x, 0, z)));
+    const points = [-HALF_WIDTH, HALF_WIDTH].flatMap((x) =>
+      [near, far].map((z) => new THREE.Vector3(x, 0, z)),
+    );
     const { distance, target } = fitCamera(camera, points, camera.aspect < 1 ? 62 : 54, 0.02, 0.04);
     controls.target.copy(target);
     controls.minDistance = distance * 0.25;
