@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { usePerfStats } from './perfReadout';
+import { usePerfStats } from './perfStats';
 
 /** 開了「效能顯示」才有東西：左上角的數字，點不到（不擋操作） */
 export function PerfReadout() {

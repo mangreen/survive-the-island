@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadPerf, perf, savePerf } from './perfReadout';
+import { loadPerf, perf, savePerf } from './perfStats';
 
 const memory = () => {
   const data = new Map<string, string>();

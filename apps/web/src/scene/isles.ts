@@ -90,35 +90,6 @@ export interface IsleLayout {
   readonly shift: { readonly x: number; readonly z: number };
   readonly organic?: boolean;
   readonly seed?: number;
-  /** 沙灘不能蓋到的格子（世界座標的格心）；沙灘邊緣離每個格心至少 `KEEP_OUT` */
-  readonly keepOut?: readonly { readonly x: number; readonly z: number }[];
-}
-
-/** 沙灘邊緣離棋盤格心的最短距離（格子外接圓半徑約 1.15，多留一點空隙） */
-const KEEP_OUT = 1.16;
-
-/**
- * 沙灘不蓋到棋盤格：從島中心往每個頂點的方向走，走到碰到格子就停在那裡。
- * 這樣被格子擋到的那一側，沙灘邊緣會往內凹，貼著格子外緣。
- */
-function avoidCells(
-  points: readonly Point[],
-  center: { readonly x: number; readonly z: number },
-  cells: readonly { readonly x: number; readonly z: number }[],
-): Point[] {
-  return points.map(([x, z]): Point => {
-    const reach = Math.hypot(x - center.x, z - center.z);
-    const dx = (x - center.x) / (reach || 1);
-    const dz = (z - center.z) / (reach || 1);
-    for (let t = 0.4; t < reach; t += 0.08) {
-      const px = center.x + dx * t;
-      const pz = center.z + dz * t;
-      if (cells.some((cell) => Math.hypot(px - cell.x, pz - cell.z) < KEEP_OUT)) {
-        return [center.x + dx * (t - 0.08), center.z + dz * (t - 0.08)];
-      }
-    }
-    return [x, z];
-  });
 }
 
 export const ATLANTIS_ISLES: IsleLayout = {
@@ -162,11 +133,8 @@ export function safeIsles(layout: IsleLayout = ATLANTIS_ISLES): THREE.BufferGeom
   for (const [isle, docks] of layout.docks.entries()) {
     const sx = Math.sign(docks[0].c);
     const sz = Math.sign(docks[0].r);
-    const blob = (x: number, z: number, rx: number, rz: number, keep = false) => {
-      const center = { x: sx * (x + shift.x), z: sz * (z + shift.z) };
-      const shape = jitter(ellipse(center.x, center.z, rx, rz, keep ? 36 : 18), 0.16, rng, 2);
-      return keep && layout.keepOut ? avoidCells(shape, center, layout.keepOut) : shape;
-    };
+    const blob = (x: number, z: number, rx: number, rz: number) =>
+      jitter(ellipse(sx * (x + shift.x), sz * (z + shift.z), rx, rz, 18), 0.16, rng, 2);
     const shallows = slab(
       blob(12.5, 10.2, 5.2, 4.6),
       PALETTE.seaLight,
@@ -176,7 +144,7 @@ export function safeIsles(layout: IsleLayout = ATLANTIS_ISLES): THREE.BufferGeom
     );
     parts.push(
       textured(shallows, 'water'),
-      textured(slab(blob(12.5, 10.2, 4.7, 4.1, true), PALETTE.sand, 0.016, 0.044), 'sand'),
+      textured(slab(blob(12.5, 10.2, 4.7, 4.1), PALETTE.sand, 0.016, 0.044), 'sand'),
     );
     const camp = layout.camps[isle]!;
     const meadow = { x: sx * (13.8 + shift.x), z: sz * (11.3 + shift.z) };

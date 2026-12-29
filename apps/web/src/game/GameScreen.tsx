@@ -44,7 +44,7 @@ import { DiceRoll } from './DiceRoll';
 import { DevRoll } from './DevRoll';
 import type { GameRecord } from '@sti/room';
 import { DevSink } from './DevSink';
-import { backChoices, onlyBack } from './devSink';
+import { backChoices, onlyBack } from './devBacks';
 import { truncate } from './rewind';
 import { DiveRoll } from './DiveRoll';
 import { LogList, NewsToast } from './EventLog';
@@ -89,7 +89,7 @@ import { useDevMode } from '../scene/devMode';
 import { marks as shapeMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
 import { PerfReadout } from '../scene/PerfReadout';
-import { perf } from '../scene/perfReadout';
+import { perf } from '../scene/perfStats';
 
 /** 棋盤下緣留給決定按鈕的高度（CSS px） */
 const DOCK_HEIGHT = 60;

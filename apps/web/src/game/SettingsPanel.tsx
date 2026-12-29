@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { CHOICES, type QualityChoice } from '../scene/qualitySettings';
 import { marks, useMarks } from '../scene/shapeMarks';
 import { quality, useQuality } from '../scene/quality';
-import { perf, usePerfOn } from '../scene/perfReadout';
+import { perf, usePerfOn } from '../scene/perfStats';
 import { dev, devAllowed, useDevMode } from '../scene/devMode';
 import { fullscreenSupported, setFullscreen, useFullscreen } from './fullscreen';
 
