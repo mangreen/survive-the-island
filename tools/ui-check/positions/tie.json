@@ -5,7 +5,7 @@
       "tileBacks": "bounded",
       "creatures": "player",
       "sinking": "player",
-      "twoColors": false
+      "explorersPerPlayer": 10
     },
     "seed": [24, 1, 4, 1],
     "botSeed": 24,

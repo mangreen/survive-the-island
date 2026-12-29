@@ -5,7 +5,7 @@
       "tileBacks": "bounded",
       "creatures": "player",
       "sinking": "player",
-      "twoColors": false,
+      "explorersPerPlayer": 10,
       "rules": { "squid": "add" }
     },
     "seed": [3, 7, 9, 1],
