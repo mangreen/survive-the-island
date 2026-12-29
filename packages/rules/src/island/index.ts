@@ -4,4 +4,4 @@ export * from './tiles';
 export type * from './types';
 export { applyIslandAction, createIslandGame, islandLegalActions, replayIsland } from './game';
 export { colorOf, openRaftCells, openTiles } from './setup';
-export { islandView, type IslandView } from './view';
+export { adventurerNumber, islandView, type IslandView } from './view';

@@ -285,3 +285,24 @@ describe('Island 2024 隱藏資訊（ISL-H）', () => {
     expect(state.supply[0]).toHaveLength(10);
   });
 });
+
+describe('冒險者固定編號（ISL-H4）', () => {
+  it('每位玩家依放置順序編 1、2、3…，離場後其他人的號碼不變', () => {
+    const { state } = playSetup({ playerCount: 3 }, SEED);
+    const view = islandView(state, 0);
+    for (const player of [0, 1, 2]) {
+      const mine = view.adventurers.filter((a) => a.owner === player);
+      expect(mine.map((a) => a.number)).toEqual(mine.map((_, i) => i + 1));
+    }
+    // 人2 淘汰後，人1、人3 的號碼不重排
+    const lost = state.adventurers.find((a) => a.owner === 0 && a.id > 0)!;
+    const after = {
+      ...state,
+      adventurers: state.adventurers.map((a) =>
+        a.id === lost.id ? { ...a, at: { kind: 'lost' as const } } : a,
+      ),
+    };
+    const before = islandView(state, 0).adventurers.map((a) => [a.id, a.number]);
+    expect(islandView(after, 0).adventurers.map((a) => [a.id, a.number])).toEqual(before);
+  });
+});
