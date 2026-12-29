@@ -20,8 +20,16 @@ export function samePlace(view: PlayerView, subjects: readonly Subject[]): boole
   return new Set(places).size <= 1;
 }
 
-/** 同類棋子依清單順序的編號（從 1 開始）；清單上的名字和棋盤上的編號牌都用它 */
-export function subjectNumber(all: readonly Subject[], subject: Subject): number {
+/**
+ * 棋子的編號（從 1 開始）；清單上的名字和棋盤上的編號牌都用它。
+ * 人物用固定編號（放上場的順序，離場不重排），其他同類棋子依清單順序。
+ */
+export function subjectNumber(view: PlayerView, all: readonly Subject[], subject: Subject): number {
+  if (subject.kind === 'explorer') {
+    const id = subject.id;
+    const found = view.explorers.find((e) => e.id === id);
+    if (found) return found.number;
+  }
   return all.filter((s) => s.kind === subject.kind).findIndex((s) => s.key === subject.key) + 1;
 }
 
@@ -33,7 +41,7 @@ export function subjectLabel(
   brief = false,
 ): string {
   const text = t.game.subjects;
-  const number = subjectNumber(all, subject);
+  const number = subjectNumber(view, all, subject);
   switch (subject.kind) {
     case 'value': {
       const supply = view.unplaced.find((entry) => entry.color === subject.color);
@@ -59,11 +67,13 @@ export function subjectLabel(
   }
 }
 
-/** 保護對象在選項裡的名字：玩家名字，同一位玩家有好幾位泳者時加上順序 */
+/** 保護對象在選項裡的名字：玩家名字，同一位玩家有好幾位泳者時加上他的固定編號 */
 function swimmerName(view: PlayerView, id: number, name: NameOf, among: readonly number[]): string {
-  const owner = view.explorers.find((e) => e.id === id)!.owner;
+  const { owner, number } = view.explorers.find((e) => e.id === id)!;
   const same = among.filter((other) => view.explorers.find((e) => e.id === other)!.owner === owner);
-  return same.length > 1 ? `${name(owner)}（${same.indexOf(id) + 1}）` : name(owner);
+  return same.length > 1
+    ? `${name(owner)}（${t.game.subjects.explorerBrief(number)}）`
+    : name(owner);
 }
 
 /** steps 是要花的移動步數；不花步數的動作給 null */

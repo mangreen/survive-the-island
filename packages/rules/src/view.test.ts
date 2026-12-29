@@ -46,7 +46,7 @@ describe('viewFor', () => {
     const view = viewFor(state, 0);
     expect(view.unplaced).toEqual([{ color: 0, values: [] }]);
     for (const explorer of view.explorers) {
-      expect(Object.keys(explorer).sort()).toEqual(['at', 'color', 'id', 'owner']);
+      expect(Object.keys(explorer).sort()).toEqual(['at', 'color', 'id', 'number', 'owner']);
     }
     expect(viewFor(newGame(4), 2).unplaced[0]!.values).toHaveLength(10);
   });

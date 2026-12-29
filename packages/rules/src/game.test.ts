@@ -297,3 +297,23 @@ describe('整局隨機對局', () => {
     expect(state.phase.kind).toBe('over');
   }, 60_000);
 });
+
+describe('人物固定編號', () => {
+  it('每位玩家依放置順序編號，離場後其他人的號碼不重排', () => {
+    const { state } = playGame(3, 5);
+    const view = viewFor(state, 0);
+    for (const player of [0, 1, 2]) {
+      const mine = view.explorers.filter((e) => e.owner === player);
+      expect(mine.map((e) => e.number)).toEqual(mine.map((_, i) => i + 1));
+    }
+    // 有人離場時，其他人的號碼照舊
+    const before = view.explorers.map((e) => [e.id, e.number]);
+    const gone = {
+      ...state,
+      explorers: state.explorers.map((e) =>
+        e.id === 1 ? { ...e, at: { kind: 'lost' as const } } : e,
+      ),
+    };
+    expect(viewFor(gone, 0).explorers.map((e) => [e.id, e.number])).toEqual(before);
+  });
+});
