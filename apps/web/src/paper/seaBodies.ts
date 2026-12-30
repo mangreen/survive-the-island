@@ -29,8 +29,8 @@ const stripe = (points: readonly Point[], color: string, thickness: number) =>
   rawCard(densify(points, 0.1), color, thickness, color);
 
 /** 整個生物往後仰了一點，才看得到紙片的正面 */
-function leanBack(figure: THREE.BufferGeometry): THREE.BufferGeometry {
-  figure.rotateX(-0.42);
+function leanBack(figure: THREE.BufferGeometry, angle = 0.42): THREE.BufferGeometry {
+  figure.rotateX(-angle);
   figure.translate(0, 0, 0.1);
   return figure;
 }
@@ -93,8 +93,12 @@ export const WHALE_RING: RingFit = { rx: 1.02, rz: 0.42, dx: 0.24, dz: 0.07 };
 export const SERPENT_RING: RingFit = { rx: 0.93, rz: 0.42, dx: -0.14, dz: 0.08 };
 
 /** 把一個自畫的生物放進水裡：往後仰、腳下墊水紋圈（和海蛇、鯊魚、鯨魚完全同一套） */
-export function onWater(figure: THREE.BufferGeometry, ring: RingFit): THREE.BufferGeometry {
-  return withWater(leanBack(figure), ringOf(ring));
+export function onWater(
+  figure: THREE.BufferGeometry,
+  ring: RingFit,
+  lean = 0.42,
+): THREE.BufferGeometry {
+  return withWater(leanBack(figure, lean), ringOf(ring));
 }
 
 function finish(

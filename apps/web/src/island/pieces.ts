@@ -5,8 +5,8 @@
 import type * as THREE from 'three';
 import { VOLCANO_DESIGNS, kaijuDesign, volcanoDesign, type KaijuDesign } from './designs';
 
-/** 目前採用的怪獸造型（暫定，等使用者決定） */
-export const KAIJU_CHOSEN: KaijuDesign = 'spiny';
+/** 目前採用的怪獸造型（使用者畫的帆背怪） */
+export const KAIJU_CHOSEN: KaijuDesign = 'sail';
 
 export const kaiju = (): THREE.BufferGeometry => kaijuDesign(KAIJU_CHOSEN);
 

@@ -137,17 +137,13 @@ export const zhTW = {
     webglError: '這個瀏覽器無法啟動 3D 畫面（WebGL）。',
     /** 怪獸與火山的造型方案比較（開發用，網址加 ?designs） */
     designs: {
-      subtitle: '怪獸與火山的造型方案：全部原創。拖曳平移、縮放看細節。',
+      subtitle: '怪獸與火山的造型：全部原創。拖曳平移、縮放看細節。',
       stageLabel: '怪獸與火山造型比較，拖曳平移、滾輪或雙指縮放',
       all: '全部並排',
       kaiju: '怪獸',
       volcano: '火山',
       kaijuNames: {
-        spiny: 'A 尖刺獸',
-        crab: 'B 巨蟹怪',
-        turtle: 'C 甲龜獸',
-        golem: 'D 獨眼岩怪',
-        fishface: 'E 魚面獸',
+        sail: '帆背怪（以脊龍為底）',
       },
       volcanoNames: {
         smoke: 'A 等高層疊冒煙',

@@ -8,7 +8,7 @@ import { createGalleryScene, type GalleryRow, type GalleryScene } from './galler
 const text = t.island.designs;
 
 /** 遊戲裡怪獸的大小（和 layout 的 KAIJU.size 一致） */
-const KAIJU_SCALE = 1.3;
+const KAIJU_SCALE = 0.85;
 
 const rows: readonly GalleryRow[] = [
   {
