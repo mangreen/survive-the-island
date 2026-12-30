@@ -97,8 +97,8 @@ export interface Heights {
 
 /** 漂在海上的棋子離海面的高度 */
 export const SEA_PIECE_Y = 0.1;
-const BOAT_SEATS = [-0.42, 0.02, 0.46];
-const BOAT_DECK = 0.12;
+export const BOAT_SEATS = [-0.42, 0.02, 0.46];
+export const BOAT_DECK = 0.12;
 const BOAT_YAW_RANGE = 0.3;
 export const SEA_SIZE: Readonly<Record<Creature | 'squid', number>> = {
   serpent: 1.02,
@@ -232,9 +232,9 @@ const CAMP_RINGS = [
   { radius: 1.2, seats: 16 },
   { radius: 1.6, seats: 22 },
 ];
-const SITTER_SCALE = 0.72;
+export const SITTER_SCALE = 0.72;
 
-function campSeat(index: number): { dx: number; dz: number } {
+export function campSeat(index: number): { dx: number; dz: number } {
   let first = 0;
   for (const [ring, { radius, seats }] of CAMP_RINGS.entries()) {
     if (index < first + seats || ring === CAMP_RINGS.length - 1) {
