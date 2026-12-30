@@ -187,7 +187,8 @@ Pitfalls:
   icon the line is 1-2 px (6 % of the half-size). An even pale band all round reads as a sticker halo at any size.
 - **Pale on pale** (a snowflake on snow) does not read. Mount the piece on a darker backing sheet cut a little larger
   (slate blue `#5f86b4` on snow).
-- Icons need no image generation. If the user asks you to generate some, see SKILL.md section 2 and `image-gen.md`.
+- Draw icons directly or use approved ornaments from [the media guide](media-generation.md) and
+  [image sheets](image-gen.md) section 8. Set accessible labels and live text in the page.
 - On phones, size full-screen pages with `100dvh` (or `svh`), not `vh`, and keep overlays inside
   `env(safe-area-inset-*)` (with `viewport-fit=cover`): `formats.md` section 8.
 
@@ -252,11 +253,16 @@ the brightness on top.
 
 | Use | Setting |
 |---|---|
-| Font | `Georgia, 'Times New Roman', serif` everywhere; no web font needed |
-| Labels | weight 600, uppercase, letter-spacing 0.14-0.16 em (hand-made small caps); ink alpha 0.72 at large sizes |
+| Font | `Georgia, 'Times New Roman', serif` with local fallbacks for the language of each label |
+| Labels | Latin small caps use weight 600, uppercase and letter-spacing 0.14-0.16 em. Keep joined scripts at normal spacing. Use ink alpha 0.72 at large sizes. |
 | Numbers | italic, ink alpha 0.86 |
 | Body text (web) | weight 400, 16-18 px, line-height 1.5, ink alpha 0.8 or more |
 | Smallest label | 9 px at 720p (7 px was unreadable) |
+
+For right-to-left text set the language and direction on the label or its enclosing element, for example
+`<button class="btn" lang="ar" dir="rtl">افتح الكتاب</button>`. Keep letters in reading order and let the
+browser shape them. Use `dir="auto"` on user-provided text. For printed signs see `P.text` in
+`procedural-art.md` section 4.
 
 WCAG 2 contrast of ink on the page:
 
@@ -274,6 +280,15 @@ Other pairs:
 - Ink on sage or teal is about 3.3:1, so use those colours for icons, not behind text.
 
 ## 6. Web pages and app UIs
+
+Start with the [paper controls study](../assets/gallery/range/paper-ui.jpg). Compare the depth of the raised
+and pressed buttons. Keep the cut edges crisp and the contact shadows short.
+
+Try [the local album](../assets/gallery/index.html) and compare [an earlier 720p capture](../assets/gallery/examples/album-interface.jpg).
+The picture has a tilted mount with four folded corners. Choose a frame to see the selected print press into
+the sheet. Launch the clip to see the mount straighten and clear the video controls. The page works from a
+local folder. Its [styles](../assets/gallery/album.css) and [controls](../assets/gallery/album.js) are small
+examples of stock, edges, keyboard navigation and reduced motion.
 
 The same rules hold in HTML:
 - cards are layered paper with a thickness edge and two shadows;
@@ -301,6 +316,8 @@ body { margin: 0; background: var(--surround); color: var(--ink); font: 17px/1.5
          box-shadow: var(--cut), 1px 2px 0 var(--edge), var(--contact), var(--cast); padding: 1.5rem 1.75rem; }
 .panel .panel { --cast: 3px 5px 8px rgb(74 44 34 / .2); }   /* a card on a card: a smaller gap, a smaller shadow */
 .label { font-weight: 600; text-transform: uppercase; letter-spacing: .16em; font-size: .78rem; }
+.label:is(:lang(ar), :dir(rtl)) { letter-spacing: normal; text-transform: none;
+  font-family: 'Geeza Pro', 'SF Arabic', 'Amiri', 'Times New Roman', serif; }
 ```
 
 **Fibre.** In a page, generate the kit's sheet once and use it as a seamless tile:
@@ -359,6 +376,8 @@ function deckle(el, seed = 1, amp = 0.02) {
        color: var(--ink); background: var(--paper, none), var(--page); border: 0; border-radius: 3px 4px 3px 5px;
        padding: .75em 1.25em; box-shadow: var(--cut), 1px 2px 0 var(--edge), var(--contact), var(--cast);
        transition: transform .08s, box-shadow .08s; }
+.btn:is(:lang(ar), :dir(rtl)) { letter-spacing: normal; text-transform: none;
+  font-family: 'Geeza Pro', 'SF Arabic', 'Amiri', 'Times New Roman', serif; }
 .btn:hover { transform: translateY(-1px); }                          /* lifted a hair: no glow, no colour change */
 .btn:active { transform: translate(1px, 2px); box-shadow: var(--cut), 0 0 0 var(--edge), 1px 1px 1px rgb(74 44 34 / .45); } /* pressed flat */
 .btn:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; }  /* an inked focus ring, always visible */
@@ -371,8 +390,10 @@ function deckle(el, seed = 1, amp = 0.02) {
 - Avoid gradients, gloss, bevels and pill shapes.
 
 **Sound** (an untested start, `sound.md` section 11). Opening a panel plays a small rising flap; closing it plays a
-closing flap with the same seed. Never sonify hover or scroll:
-`details.addEventListener('toggle', () => sfx.flap({ size: 0.3, up: details.open, seed: hashSeed(details.id) }))`.
+closing flap with the same seed. Never sonify hover or scroll. `const sfx = new PaperSound()` (`paper-sound.js`),
+`sfx.unlock()` inside a pointerdown and a keydown handler, then:
+`details.addEventListener('toggle', () => sfx.flap({ size: 0.3, up: details.open, seed: hashSeed(details.id), key:
+details.id }))`.
 
 **Accessibility.**
 - Keep focus visible (the inked ring).

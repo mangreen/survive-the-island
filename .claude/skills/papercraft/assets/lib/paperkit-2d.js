@@ -26,8 +26,9 @@ export function toRGB(hex) {
   const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
-export function toHex(rgb) {
-  return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+export function toHex(rgb, g, b) {
+  const arr = Array.isArray(rgb) ? rgb : [rgb, g, b];
+  return '#' + arr.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 }
 /** Linear mix of two hex colours. */
 export function mix(a, b, t) {
@@ -242,7 +243,102 @@ export const shape = {
     return [[-w / 2, 0], ...top, [w / 2, 0]];
   },
 
+  /** Regular n-gon centred on (0, 0) of radius r (footprints for prismFold towers, silos, kiosks, dais steps). */
+  ngon(n = 8, r = 1, { phase = Math.PI / n } = {}) {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + phase;
+      pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    return pts;
+  },
+
+  /** Rounded-corner rectangle standing on y = 0 (clean signs, screens, panels, architectural arches). */
+  roundedRect(w, h, r = 0.2, segs = 6) {
+    const rad = Math.max(0, Math.min(r, w * 0.49, h * 0.49));
+    if (rad < 1e-6) return [[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]];
+    const hw = w / 2, pts = [];
+    const corners = [
+      [hw - rad, rad, -Math.PI / 2, 0],
+      [hw - rad, h - rad, 0, Math.PI / 2],
+      [-hw + rad, h - rad, Math.PI / 2, Math.PI],
+      [-hw + rad, rad, Math.PI, Math.PI * 1.5],
+    ];
+    for (const [cx, cy, a0, a1] of corners) {
+      for (let i = 0; i <= segs; i++) {
+        const a = a0 + (a1 - a0) * (i / segs);
+        pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]);
+      }
+    }
+    return pts;
+  },
+
+  /** Billowy storybook cloud bank on a flat base y = 0: upper envelope of overlapping circular puffs (never pointy).
+   *  Call as shape.cloud(rng(seed), { w, h, puffs }) or shape.cloud({ w, h, puffs }). */
+  cloud(rOrOpts, opts = {}) {
+    const r = typeof rOrOpts === 'function' ? rOrOpts : rng(typeof rOrOpts === 'number' ? rOrOpts : 1);
+    const { w = 6, h = 2.6, puffs = 5, n = 120 } = (rOrOpts && typeof rOrOpts === 'object') ? rOrOpts : opts;
+    const hw = w / 2, balls = [];
+    for (let i = 0; i < puffs; i++) {
+      const u = puffs === 1 ? 0.5 : i / (puffs - 1);
+      const cx = (u - 0.5) * w * 0.72 + (r() - 0.5) * w * 0.04;
+      const env = Math.sin(Math.PI * (0.12 + 0.76 * u));
+      const rad = h * (0.36 + 0.34 * env) * (0.94 + 0.12 * r());
+      const cy = Math.max(rad * 0.32, h * (0.28 + 0.34 * env) - rad * 0.32);
+      balls.push([cx, cy, rad]);
+    }
+    const top = [];
+    for (let i = 0; i <= n; i++) {
+      const x = -hw + (w * i) / n;
+      let y = 0;
+      for (const [cx, cy, rad] of balls) {
+        const dx = x - cx;
+        if (Math.abs(dx) < rad) y = Math.max(y, cy + Math.sqrt(rad * rad - dx * dx));
+      }
+      if (i === 0 || i === n) y = 0;
+      top.push([x, Math.max(0, y)]);
+    }
+    return [[-hw, 0], ...top.filter((p, i) => i > 0 && i < top.length - 1), [hw, 0]];
+  },
+
 };
+
+/**
+ * Validate a closed 2D cut outline before extruding: catches degenerate edges, tiny area, NaN coordinates and
+ * self-intersecting loops (which cause spikes or torn faces in THREE.ExtrudeGeometry).
+ */
+export function validateOutline(pts) {
+  const issues = [];
+  if (!Array.isArray(pts) || pts.length < 3) return { ok: false, area: 0, selfIntersections: 0, issues: ['outline needs at least 3 points'] };
+  const n = pts.length;
+  let area2 = 0, dup = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    if (!Number.isFinite(a[0]) || !Number.isFinite(a[1])) { issues.push(`non-finite point at ${i}`); return { ok: false, area: 0, selfIntersections: 0, issues }; }
+    area2 += a[0] * b[1] - b[0] * a[1];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-7) dup++;
+  }
+  const area = Math.abs(area2) * 0.5;
+  if (area < 1e-6) issues.push('zero or near-zero area');
+  if (dup > 0) issues.push(`${dup} duplicate adjacent point(s)`);
+  const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const hit = (a, b, c, d) => {
+    if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0])) return false;
+    if (Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) return false;
+    const d1 = cross(a, b, c), d2 = cross(a, b, d), d3 = cross(c, d, a), d4 = cross(c, d, b);
+    return ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9));
+  };
+  let selfIntersections = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (hit(a, b, pts[j], pts[(j + 1) % n])) selfIntersections++;
+    }
+  }
+  if (selfIntersections > 0) issues.push(`${selfIntersections} self-intersecting edge pair(s)`);
+  return { ok: issues.length === 0, area, selfIntersections, issues };
+}
 
 /**
  * Hand-cut irregularity: subdivide edges to `step` units and push points along the edge normal by smooth noise.
@@ -433,6 +529,19 @@ function applyTooth(g, W, H, a) {
 let _onPrint = null;
 export function onPrint(fn) { _onPrint = fn; }
 
+export const PAPER_SERIF = "Georgia, 'Times New Roman', 'Geeza Pro', 'SF Arabic', 'Amiri', 'Cairo', serif";
+
+/** Detect RTL lettering, including in a mixed label. Digits and punctuation alone have no direction here. */
+export function isRtlText(text) {
+  return /(?=\p{Letter})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{1ee00}-\u{1eeff}]/u.test(String(text ?? ''));
+}
+
+// Use the first letter or direction mark for the base direction. Canvas handles shaping and bidi runs.
+function labelDirection(text) {
+  const first = String(text).match(/[\p{Letter}\u200e\u200f]/u)?.[0];
+  return first === '\u200f' || isRtlText(first) ? 'rtl' : 'ltr';
+}
+
 export function printCard(pts, { pxPerUnit = 64, scale = 1, sheet = null, seed = 1, paint = null, maxPx = 2048, bleed = null, tooth = 0.45, effects = 1, holes = null } = {}) {
   const t0 = performance.now();
   // effects: 0 = layers print flat (no lip / shadow / shade / cut edge): for pieces the lens blurs anyway (far, near)
@@ -452,7 +561,7 @@ export function printCard(pts, { pxPerUnit = 64, scale = 1, sheet = null, seed =
   // framing, where the hero is ~3.6 units) times the depth multiplier, converted to print pixels
   const depthPx = (k = 1) => Math.max(1.2 * scale, Math.min(16 * scale, 0.1 * ppu * k));
   const P = {
-    g, r, box, px, pts, U,
+    g, r, box, px, ppu, pts, U,
     clip() { g.save(); tracePath(g, pts); g.clip(); },
     unclip() { g.restore(); },
     fill(color) { g.fillStyle = color; g.fillRect(box.x0 - 1, box.y0 - 1, box.w + 2, box.h + 2); },
@@ -530,6 +639,27 @@ export function printCard(pts, { pxPerUnit = 64, scale = 1, sheet = null, seed =
     },
     /** Any extra drawing in shape units: P.draw(g => { ... }). Flat print: no layer effects. */
     draw(fn) { g.save(); fn(g, P); g.restore(); },
+    /** Upright lettering, with size and maxWidth in shape units. Use layer for a raised paper label. */
+    text(value, x, y, { size = 0.18 * U, font = PAPER_SERIF, weight = 600, italic = false, color = '#3a291c',
+      align = 'center', baseline = 'middle', dir = 'auto', maxWidth = null, layer = false, ...opts } = {}) {
+      const s = String(value ?? '');
+      if (!s || !(size > 0)) return;
+      const draw = ctx => {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1 / ppu, -1 / ppu);
+        ctx.font = (italic ? 'italic ' : '') + (weight ? weight + ' ' : '') + (size * ppu) + 'px ' + font;
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        ctx.textBaseline = baseline;
+        ctx.direction = dir === 'auto' ? labelDirection(s) : dir;
+        if (maxWidth == null) ctx.fillText(s, 0, 0);
+        else ctx.fillText(s, 0, 0, maxWidth * ppu);
+        ctx.restore();
+      };
+      if (layer) P.layer(draw, color, { depth: 0.35, lip: 0.35, shade: 0.4, ...opts });
+      else draw(g);
+    },
     /**
      * One cut-paper layer laid on the print (see "applique" above). shape: a Path2D or an outline [[x, y], ...] in
      * shape units filled with `color`, or a function (g, P) that FILLS the part itself (several fills, transforms,
@@ -574,7 +704,23 @@ export function printCard(pts, { pxPerUnit = 64, scale = 1, sheet = null, seed =
       const proxy = new Proxy(mg, {
         get(t, k) {
           if (k === 'fill' || k === 'fillRect') return (...a) => { t[k](...a); flush(mode); };
-          if (k === 'stroke' || k === 'strokeRect' || k === 'fillText' || k === 'drawImage') return (...a) => { t[k](...a); flush('print'); };
+          if (k === 'fillText' || k === 'strokeText') return (text, x, y, ...rest) => {
+            // Undo the card's y reflection at the anchor unless the painter already did. Leave the
+            // native font, stroke width and maxWidth in the same units, including across save/restore.
+            const m = t.getTransform();
+            t.save();
+            try {
+              if (m.a * m.d - m.b * m.c < 0) {
+                t.translate(x, y);
+                t.scale(1, -1);
+                x = y = 0;
+              }
+              if (t.direction === 'inherit') t.direction = labelDirection(text);
+              t[k](text, x, y, ...rest);
+            } finally { t.restore(); }
+            flush('print');
+          };
+          if (k === 'stroke' || k === 'strokeRect' || k === 'drawImage') return (...a) => { t[k](...a); flush('print'); };
           const v = t[k]; return typeof v === 'function' ? v.bind(t) : v;
         },
         set(t, k, v) { t[k] = v; return true; },
