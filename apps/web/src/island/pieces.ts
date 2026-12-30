@@ -3,10 +3,11 @@
  * 其餘棋子（人物、木筏、海蛇、鯊魚）直接用 `paper/` 現成的零件。
  */
 import type * as THREE from 'three';
-import { VOLCANO_DESIGNS, kaijuDesign, volcanoDesign, type KaijuDesign } from './designs';
+import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
+import { kaijuDesign, type KaijuDesign } from './kaiju';
 
-/** 目前採用的怪獸造型（使用者畫的帆背怪） */
-export const KAIJU_CHOSEN: KaijuDesign = 'sail';
+/** 目前採用的怪獸造型（暫定；等使用者在 ?designs 選定） */
+export const KAIJU_CHOSEN: KaijuDesign = 'paper';
 
 export const kaiju = (): THREE.BufferGeometry => kaijuDesign(KAIJU_CHOSEN);
 

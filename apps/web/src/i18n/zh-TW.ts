@@ -143,7 +143,9 @@ export const zhTW = {
       kaiju: '怪獸',
       volcano: '火山',
       kaijuNames: {
-        sail: '帆背怪（以脊龍為底）',
+        paper: 'A 紙雕脊龍（照你畫的）',
+        stand: 'B 立體疊層：穩站',
+        chibi: 'C 立體疊層：Q版',
       },
       volcanoNames: {
         smoke: 'A 等高層疊冒煙',
