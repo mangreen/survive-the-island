@@ -13,6 +13,7 @@ import {
   SEA_SIZE,
   SITTER_SCALE,
   campSeat,
+  faceFire,
   jitter,
   shareCell,
 } from '../scene/layout';
@@ -52,7 +53,7 @@ const hexOf = (cell: string): Hex => {
 const swing = (seed: string, range: number): number => (jitter(seed) - 0.5) * range;
 const RAFT_YAW_RANGE = 0.3;
 const RAFT_SIZE = 1;
-const KAIJU = { size: 1.05, shift: { x: 0.1, z: 0 } } as const;
+const KAIJU = { size: 1.3, shift: { x: 0.1, z: 0 } } as const;
 const VOLCANO_SIZE = 1;
 
 function group<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -205,7 +206,7 @@ export function arrangeIsland(view: IslandView): IslandPiece[] {
         x: center.x + dx,
         y: ISLE_TOP,
         z: center.z + dz,
-        yaw: Math.max(-0.5, Math.min(0.5, -dx)),
+        yaw: faceFire(dx, dz),
         scale: SITTER_SCALE,
         key: `adv:${person.id}`,
       });

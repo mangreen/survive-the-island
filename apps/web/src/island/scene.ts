@@ -12,6 +12,7 @@ import {
   createPaperMaterial,
   createStrengthTexture,
   createSurfaceTexture,
+  createWaterMaterial,
   surfaceDetail,
 } from '../paper/material';
 import { PALETTE, PLAYER_COLORS } from '../paper/palette';
@@ -90,6 +91,7 @@ export function createIslandScene(
   const landDetail = surfaceDetail(surfaceTexture, strengthTexture, 5);
   const seaDetail = surfaceDetail(surfaceTexture, strengthTexture, 9);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
+  const water = createWaterMaterial(grain, landDetail);
 
   const seaTexture = createIslandSeaTexture();
   const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
@@ -169,7 +171,9 @@ export function createIslandScene(
     showTiles(view.tiles);
     figures.clear();
     for (const piece of arrangeIsland(view)) {
-      const mesh = new THREE.Mesh(geometryOf(piece), paper);
+      const geometry = geometryOf(piece);
+      // 有水紋圈的棋子（生物、木筏、泳者）用 [紙, 水] 兩種材質，和 Atlantis 一樣
+      const mesh = new THREE.Mesh(geometry, geometry.groups.length > 0 ? [paper, water] : paper);
       mesh.position.set(piece.x, piece.y, piece.z);
       mesh.rotation.y = piece.yaw;
       mesh.scale.setScalar(piece.scale);
@@ -337,6 +341,7 @@ export function createIslandScene(
       sea.material.dispose();
       seaTexture.dispose();
       paper.dispose();
+      water.dispose();
       grain.dispose();
       surfaceTexture.dispose();
       strengthTexture.dispose();

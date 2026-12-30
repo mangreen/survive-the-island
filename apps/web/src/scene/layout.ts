@@ -247,6 +247,14 @@ export function campSeat(index: number): { dx: number; dz: number } {
   throw new Error('unreachable');
 }
 
+/**
+ * 坐在營火旁的人面向營火：棋子的「前面」是 +z（腿伸的方向），轉到對準火堆。
+ * 坐姿的身體與頭都是十字紙片，轉到任何角度都不會只剩一條線。
+ */
+export function faceFire(dx: number, dz: number): number {
+  return Math.atan2(-dx, -dz);
+}
+
 /** 獲救的人在自己上岸的那座島圍著營火坐，同色坐在一起 */
 function camp(rescued: NonNullable<BoardLayout['rescued']>, y: number): PlacedPiece[] {
   const placed: PlacedPiece[] = [];
@@ -267,7 +275,7 @@ function camp(rescued: NonNullable<BoardLayout['rescued']>, y: number): PlacedPi
         y,
         z: center.z + dz,
         // 稍微轉向營火；紙片轉太多會只剩一條線
-        yaw: Math.max(-0.5, Math.min(0.5, -dx)),
+        yaw: faceFire(dx, dz),
         scale: SITTER_SCALE,
       });
     });
