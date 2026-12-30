@@ -20,7 +20,7 @@ const person = (id: number, owner: number, at: Adventurer['at']): Adventurer => 
 
 const view: IslandView = {
   ...opening,
-  volcanoes: ['0,0'],
+  volcanoes: ['0,0', '2,0', '-2,0'],
   rafts: [{ id: 1, cell: seaCell2 }],
   creatures: [
     { id: 1, kind: 'serpent', cell: seaCell },
@@ -94,7 +94,13 @@ describe('Island 棋子排版', () => {
   it('生物、火山、四座營火都畫出來', () => {
     expect(byKey.get('creature:1')).toMatchObject({ creature: 'serpent' });
     expect(byKey.get('creature:2')).toMatchObject({ creature: 'kaiju' });
-    expect(byKey.get('volcano:0,0')).toMatchObject({ kind: 'volcano' });
+    expect(byKey.get('volcano:0,0')).toMatchObject({ kind: 'volcano', variant: 0 });
+    // 三座火山依翻出的順序各是一種造型
+    expect(
+      [0, 1, 2].map(
+        (i) => (pieces.filter((p) => p.kind === 'volcano')[i] as { variant: number }).variant,
+      ),
+    ).toEqual([0, 1, 2]);
     expect(pieces.filter((piece) => piece.kind === 'flame')).toHaveLength(4);
   });
 

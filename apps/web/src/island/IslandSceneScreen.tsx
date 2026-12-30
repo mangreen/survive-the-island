@@ -38,7 +38,7 @@ export function sampleView(seed: number): IslandView {
   [0, 1, 2, 3, 0, 1].forEach((owner, i) => add(owner, { kind: 'rescued', island: i < 4 ? 0 : 1 }));
   return {
     ...opening,
-    volcanoes: [at(water, 20)],
+    volcanoes: [at(water, 20), at(water, 41), at(water, 62)],
     rafts: [{ id: 1, cell: spot(2) }],
     creatures: [
       { id: 1, kind: 'serpent', cell: spot(3) },
