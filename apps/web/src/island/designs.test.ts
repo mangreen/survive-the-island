@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { KAIJU_DESIGNS, VOLCANO_DESIGNS, kaijuDesign, volcanoDesign } from './designs';
+import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
+import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
 
 function box(geometry: ReturnType<typeof kaijuDesign>) {
   geometry.computeBoundingBox();

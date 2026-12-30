@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../i18n';
-import { KAIJU_DESIGNS, VOLCANO_DESIGNS, kaijuDesign, volcanoDesign } from './designs';
+import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
+import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import { createGalleryScene, type GalleryRow, type GalleryScene } from './galleryScene';
 
 const text = t.island.designs;
