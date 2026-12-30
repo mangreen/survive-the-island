@@ -20,7 +20,7 @@ import { onWater, type RingFit } from '../paper/seaBodies';
 
 export const KAIJU_DESIGNS = ['spiny', 'crab', 'turtle', 'golem', 'fishface'] as const;
 export type KaijuDesign = (typeof KAIJU_DESIGNS)[number];
-export const VOLCANO_DESIGNS = ['smoke', 'stack', 'hex'] as const;
+export const VOLCANO_DESIGNS = ['smoke', 'stack', 'cone'] as const;
 export type VolcanoDesign = (typeof VOLCANO_DESIGNS)[number];
 
 const { kaiju: BODY, kaijuPlate: PLATE, kaijuBelly: BELLY } = PALETTE;
@@ -593,22 +593,16 @@ const volcanoFigures: Record<VolcanoDesign, () => THREE.BufferGeometry> = {
       ...smokeAbove(top),
     ]);
   },
-  // C 尖錐冒煙加六角底座：九層細密的陡峭錐，底下多墊兩層六角板塊（像山的板塊一層層墊高）
-  hex: () => {
-    const plates = [
-      rock(slab(hexagon(0.92), '#74503f', 0.12, 0.1)),
-      rock(slab(hexagon(0.8), '#8f6650', 0.22, 0.1)),
-    ];
-    const radii = [0.7, 0.6, 0.51, 0.43, 0.35, 0.28, 0.21, 0.15];
+  // C 尖錐冒煙：九層又細又密的紙片疊成陡峭的錐，頂上岩漿口，一串煙往上飄
+  cone: () => {
+    const radii = [0.9, 0.78, 0.67, 0.57, 0.47, 0.38, 0.3, 0.22, 0.15];
     const rise = 0.14;
-    const y0 = 0.32;
-    const top = y0 + radii.length * rise;
+    const top = 0.12 + radii.length * rise;
     return merge([
       base(),
-      ...plates,
-      ...stackOf(radii, y0, rise, 51, 1),
+      ...stackOf(radii, 0.12, rise, 51),
       lavaSlab(0, 0, 0.1, 0.09, top - 0.005),
-      ...lavaStreaks(0, 0, [...radii, 0.1], rise, y0 + rise + 0.001, [1.0, 3.4, 5.2]),
+      ...lavaStreaks(0, 0, [...radii, 0.1], rise, 0.12 + rise + 0.001, [1.0, 3.4, 5.2]),
       ...smokeAbove(top),
     ]);
   },

@@ -44,7 +44,7 @@ export type IslandPiece =
       readonly creature: IslandCreatureKind;
       readonly key: string;
     })
-  | (Spot & { readonly kind: 'volcano'; readonly key: string })
+  | (Spot & { readonly kind: 'volcano'; readonly variant: number; readonly key: string })
   | (Spot & { readonly kind: 'flame'; readonly key: string });
 
 const hexOf = (cell: string): Hex => {
@@ -72,8 +72,8 @@ export function arrangeIsland(view: IslandView): IslandPiece[] {
   const placed: IslandPiece[] = [];
   const terrain = new Map(view.tiles.map((tile) => [tile.cell, tile.terrain]));
 
-  // 火山：永久佔著那一格
-  for (const cell of view.volcanoes) {
+  // 火山：永久佔著那一格；第 1、2、3 座各是一種造型（依翻出的順序）
+  view.volcanoes.forEach((cell, order) => {
     const { x, z } = toWorld(hexOf(cell));
     placed.push({
       kind: 'volcano',
@@ -82,9 +82,10 @@ export function arrangeIsland(view: IslandView): IslandPiece[] {
       z,
       yaw: 0,
       scale: VOLCANO_SIZE,
+      variant: order,
       key: `volcano:${cell}`,
     });
-  }
+  });
 
   // 板塊上的人
   const onTile = view.adventurers.filter((a) => a.at.kind === 'tile');

@@ -29,7 +29,7 @@ import { ALL_CELLS, boardPoints, cellAtPoint, toWorld } from './board';
 import { GROUND_SIZE, createIslandSeaTexture } from './ground';
 import { rescueIslands } from './isles';
 import { arrangeIsland, type IslandPiece } from './layout';
-import { kaiju, volcano } from './pieces';
+import { VOLCANO_VARIANTS, kaiju, volcano } from './pieces';
 
 export interface IslandScene {
   setQuality(quality: Quality): void;
@@ -150,7 +150,9 @@ export function createIslandScene(
         ? `explorer ${piece.color} ${piece.habitat}`
         : piece.kind === 'creature'
           ? piece.creature
-          : piece.kind;
+          : piece.kind === 'volcano'
+            ? `volcano ${piece.variant % VOLCANO_VARIANTS}`
+            : piece.kind;
     let geometry = geometries.get(name);
     if (!geometry) {
       if (piece.kind === 'explorer') {
@@ -158,7 +160,7 @@ export function createIslandScene(
         geometry = set[piece.habitat].clone();
       } else if (piece.kind === 'raft') geometry = boat();
       else if (piece.kind === 'flame') geometry = flame();
-      else if (piece.kind === 'volcano') geometry = volcano();
+      else if (piece.kind === 'volcano') geometry = volcano(piece.variant);
       else if (piece.creature === 'serpent') geometry = serpent();
       else if (piece.creature === 'shark') geometry = shark();
       else geometry = kaiju();
