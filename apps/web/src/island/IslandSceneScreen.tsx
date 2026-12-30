@@ -1,8 +1,9 @@
 /** 開發用：只看 Island 場景（棋盤、板塊、救援島），不玩遊戲。網址加 `?island=scene`。 */
 import { useCallback, useRef, useState } from 'react';
-import { createIslandGame, islandView } from '@sti/rules/island';
+import { createIslandGame, islandView, type IslandView } from '@sti/rules/island';
 import { t } from '../i18n';
 import type { Quality, RenderStats } from '../scene/boardScene';
+import { ALL_CELLS, hexKey } from './board';
 import { IslandStage } from './IslandStage';
 import type { IslandScene } from './scene';
 
@@ -15,6 +16,40 @@ export function openingTiles(seed: number) {
   return islandView(createIslandGame({ playerCount: 4 }, [seed, 4, 2, 6]), 0).tiles;
 }
 
+/**
+ * 開發用的樣本局面：開局板塊加上各種棋子，一眼看完所有畫法
+ * （同格多人、泳者、木筏載人、三種生物、火山、獲救的人）。
+ */
+export function sampleView(seed: number): IslandView {
+  const opening = islandView(createIslandGame({ playerCount: 4 }, [seed, 4, 2, 6]), 0);
+  const tiles = opening.tiles.map((tile) => tile.cell);
+  const water = ALL_CELLS.map(hexKey).filter((cell) => !tiles.includes(cell));
+  const at = (cells: readonly string[], index: number): string => cells[index % cells.length]!;
+  const spot = (index: number) => at(water, index * 7 + 3);
+  type Adventurer = IslandView['adventurers'][number];
+  const adventurers: Adventurer[] = [];
+  const add = (owner: number, where: Adventurer['at']) =>
+    adventurers.push({ id: adventurers.length + 1, owner, number: 1, color: owner, at: where });
+  [0, 0, 0, 1, 1, 2, 3].forEach((owner, i) =>
+    add(owner, { kind: 'tile', cell: at(tiles, i < 3 ? 0 : i * 3) }),
+  );
+  [0, 1, 2].forEach((owner, i) => add(owner, { kind: 'sea', cell: spot(i < 2 ? 0 : 1) }));
+  [1, 2].forEach((owner) => add(owner, { kind: 'raft', raft: 1 }));
+  [0, 1, 2, 3, 0, 1].forEach((owner, i) => add(owner, { kind: 'rescued', island: i < 4 ? 0 : 1 }));
+  return {
+    ...opening,
+    volcanoes: [at(water, 20)],
+    rafts: [{ id: 1, cell: spot(2) }],
+    creatures: [
+      { id: 1, kind: 'serpent', cell: spot(3) },
+      { id: 2, kind: 'shark', cell: spot(4) },
+      { id: 3, kind: 'kaiju', cell: spot(5) },
+      { id: 4, kind: 'kaiju', cell: spot(0) },
+    ],
+    adventurers,
+  };
+}
+
 export function IslandSceneScreen(props: { onBack: () => void }) {
   const scene = useRef<IslandScene | null>(null);
   const [failed, setFailed] = useState(false);
@@ -25,7 +60,7 @@ export function IslandSceneScreen(props: { onBack: () => void }) {
   const onScene = useCallback(
     (next: IslandScene | null) => {
       scene.current = next;
-      next?.showTiles(openingTiles(seed));
+      next?.showView(sampleView(seed));
     },
     [seed],
   );
@@ -83,7 +118,7 @@ export function IslandSceneScreen(props: { onBack: () => void }) {
           onClick={() => {
             const next = seed + 1;
             setSeed(next);
-            scene.current?.showTiles(openingTiles(next));
+            scene.current?.showView(sampleView(next));
           }}
         >
           {text.reseed}

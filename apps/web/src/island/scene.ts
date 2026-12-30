@@ -1,10 +1,10 @@
 /**
  * Island 2024 的 3D 場景（M9-9a 骨架）：底紙海面、149 格棋盤、40 片島嶼板塊（依地形）、四座救援島、鏡頭。
- * 棋子（冒險者、筏、生物）在 M9-9b 加。和 Atlantis 的 `boardScene` 分開寫，只共用 `paper/` 的材質與零件。
+ * 棋子（冒險者、筏、生物、火山、營火）由 `showView` 依局面擺放（M9-9b）。和 Atlantis 的 `boardScene` 分開寫，只共用 `paper/` 的材質與零件。
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { IslandTerrain } from '@sti/rules/island';
+import type { IslandTerrain, IslandView } from '@sti/rules/island';
 import { textured } from '../paper/cut';
 import {
   WATER_OPACITY,
@@ -14,9 +14,10 @@ import {
   createSurfaceTexture,
   surfaceDetail,
 } from '../paper/material';
-import { PALETTE } from '../paper/palette';
-import { TILE_YAW, tile } from '../paper/pieces';
+import { PALETTE, PLAYER_COLORS } from '../paper/palette';
+import { TILE_YAW, boat, explorerForms, flame, tile } from '../paper/pieces';
 import { createRng } from '../paper/random';
+import { serpent, shark } from '../paper/seaBodies';
 import { createStrengthData } from '../paper/strengthMap';
 import { QUALITY, type Quality, type RenderInfo, type RenderStats } from '../scene/boardScene';
 import { fitCamera } from '../scene/fitCamera';
@@ -26,11 +27,15 @@ import { createTapTracker } from '../scene/tap';
 import { ALL_CELLS, boardPoints, cellAtPoint, toWorld } from './board';
 import { GROUND_SIZE, createIslandSeaTexture } from './ground';
 import { rescueIslands } from './isles';
+import { arrangeIsland, type IslandPiece } from './layout';
+import { kaiju, volcano } from './pieces';
 
 export interface IslandScene {
   setQuality(quality: Quality): void;
   /** 依目前局面擺放島嶼板塊（只有地形；沉掉的格子不在清單裡） */
   showTiles(tiles: readonly { readonly cell: string; readonly terrain: IslandTerrain }[]): void;
+  /** 依目前局面擺放板塊與所有棋子（人物、木筏、生物、火山、營火） */
+  showView(view: IslandView): void;
   /** 點到格子（含救援島的格子）時通知；拖曳與縮放不算 */
   onTap(handler: ((cell: string) => void) | null): void;
   /** 鏡頭回到把整個棋盤框進畫面的位置 */
@@ -129,6 +134,48 @@ export function createIslandScene(
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       pieces.add(mesh);
+    }
+  }
+
+  // 棋子：數量不多（人物、木筏、生物加起來幾十個），逐個畫；幾何依種類共用
+  const figures = new THREE.Group();
+  scene.add(figures);
+  const forms = PLAYER_COLORS.map((color, index) => explorerForms(color, index));
+  const geometries = new Map<string, THREE.BufferGeometry>();
+  const geometryOf = (piece: IslandPiece): THREE.BufferGeometry => {
+    const name =
+      piece.kind === 'explorer'
+        ? `explorer ${piece.color} ${piece.habitat}`
+        : piece.kind === 'creature'
+          ? piece.creature
+          : piece.kind;
+    let geometry = geometries.get(name);
+    if (!geometry) {
+      if (piece.kind === 'explorer') {
+        const set = forms[piece.color % forms.length]!;
+        geometry = set[piece.habitat].clone();
+      } else if (piece.kind === 'raft') geometry = boat();
+      else if (piece.kind === 'flame') geometry = flame();
+      else if (piece.kind === 'volcano') geometry = volcano();
+      else if (piece.creature === 'serpent') geometry = serpent();
+      else if (piece.creature === 'shark') geometry = shark();
+      else geometry = kaiju();
+      geometries.set(name, geometry);
+    }
+    return geometry;
+  };
+
+  function showView(view: IslandView) {
+    showTiles(view.tiles);
+    figures.clear();
+    for (const piece of arrangeIsland(view)) {
+      const mesh = new THREE.Mesh(geometryOf(piece), paper);
+      mesh.position.set(piece.x, piece.y, piece.z);
+      mesh.rotation.y = piece.yaw;
+      mesh.scale.setScalar(piece.scale);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.name = piece.key;
+      figures.add(mesh);
     }
   }
 
@@ -253,6 +300,7 @@ export function createIslandScene(
       applyQuality();
     },
     showTiles,
+    showView,
     onTap(handler) {
       tapHandler = handler;
     },
@@ -282,6 +330,8 @@ export function createIslandScene(
       }
       for (const child of pieces.children) (child as THREE.InstancedMesh).dispose();
       for (const geometry of [...tileVariants.values()].flat()) geometry.dispose();
+      for (const geometry of geometries.values()) geometry.dispose();
+      for (const set of forms) for (const geometry of Object.values(set)) geometry.dispose();
       sea.geometry.dispose();
       isles.geometry.dispose();
       sea.material.dispose();

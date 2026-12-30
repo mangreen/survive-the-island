@@ -37,6 +37,11 @@ export const PALETTE = {
   sharkBelly: '#aebfb6',
   sharkSheen: '#8cf56a',
   sharkMouth: '#8c2b33',
+  // 怪獸：紫色身體、深紫背板、淡紫肚子（Island 版新增）
+  kaiju: '#7b4aa8',
+  kaijuPlate: '#4a2a72',
+  kaijuBelly: '#d2b5e6',
+  kaijuEye: '#ffd23f',
   whale: '#2b46a5',
   whaleBelly: '#e8ece9',
   whalePleat: '#a9bccb',
