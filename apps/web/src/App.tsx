@@ -33,6 +33,7 @@ import { SuccessionNotice } from './online/SuccessionNotice';
 import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { IslandSceneScreen } from './island/IslandSceneScreen';
+import { DesignsScreen } from './island/DesignsScreen';
 import { TagsScreen } from './island/TagsScreen';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
 import { t } from './i18n';
@@ -45,6 +46,7 @@ type Screen =
   /** 開發用：只看 Island 場景（網址 ?island=scene） */
   | { kind: 'island-scene' }
   | { kind: 'tags' }
+  | { kind: 'designs' }
   /** 連線：房主建房等人／客人輸入房號 */
   | {
       kind: 'online-host';
@@ -71,6 +73,7 @@ function firstScreen(): Screen {
   const query = new URLSearchParams(location.search);
   if (query.get('island') === 'scene') return { kind: 'island-scene' };
   if (query.has('tags')) return { kind: 'tags' };
+  if (query.has('designs')) return { kind: 'designs' };
   const relay = currentRelayUrl();
   const code = relay ? roomFromSearch(location.search) : null;
   if (!code) return { kind: 'setup' };
@@ -300,6 +303,7 @@ export function App() {
   if (screen.kind === 'prototype') return <PrototypeScreen onBack={back} />;
   if (screen.kind === 'island-scene') return <IslandSceneScreen onBack={back} />;
   if (screen.kind === 'tags') return <TagsScreen onBack={back} />;
+  if (screen.kind === 'designs') return <DesignsScreen onBack={back} />;
   if (screen.kind === 'online-host' && relay) {
     return (
       <HostLobbyScreen

@@ -92,6 +92,11 @@ export const SHARK_RING: RingFit = { rx: 0.66, rz: 0.32, dx: -0.18, dz: 0.07 };
 export const WHALE_RING: RingFit = { rx: 1.02, rz: 0.42, dx: 0.24, dz: 0.07 };
 export const SERPENT_RING: RingFit = { rx: 0.93, rz: 0.42, dx: -0.14, dz: 0.08 };
 
+/** 把一個自畫的生物放進水裡：往後仰、腳下墊水紋圈（和海蛇、鯊魚、鯨魚完全同一套） */
+export function onWater(figure: THREE.BufferGeometry, ring: RingFit): THREE.BufferGeometry {
+  return withWater(leanBack(figure), ringOf(ring));
+}
+
 function finish(
   figure: THREE.BufferGeometry,
   { dry, sink = 0, flap = 0, ...bend }: Dress,

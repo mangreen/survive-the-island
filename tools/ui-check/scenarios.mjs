@@ -57,6 +57,20 @@ export const SCENARIOS = {
       await shot('board');
     },
   },
+  /** 怪獸與火山造型比較（需要 QUERY='?designs'）：全部並排，再各看一列 */
+  designs: {
+    async run({ page, shot }) {
+      await page.locator('.stage canvas').waitFor({ state: 'attached' });
+      await page.waitForTimeout(1500);
+      await shot('all');
+      await page.getByRole('button', { name: '怪獸', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('kaiju');
+      await page.getByRole('button', { name: '火山', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('volcano');
+    },
+  },
   /** 人物編號牌比較（需要 QUERY='?tags'）：五種畫法並排，再各看一種 */
   tags: {
     async run({ page, shot }) {

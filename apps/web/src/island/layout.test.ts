@@ -58,6 +58,16 @@ describe('Island 棋子排版', () => {
     expect(near(byKey.get('adv:7')!, CAMPS[2]!)).toBeLessThan(2.2);
   });
 
+  it('獲救的人面向營火', () => {
+    for (const id of [7, 8]) {
+      const person = byKey.get(`adv:${id}`)!;
+      const [toX, toZ] = [CAMPS[2]!.x - person.x, CAMPS[2]!.z - person.z];
+      const facing =
+        (Math.sin(person.yaw) * toX + Math.cos(person.yaw) * toZ) / Math.hypot(toX, toZ);
+      expect(facing).toBeGreaterThan(0.999);
+    }
+  });
+
   it('同一格人越多，棋子越小', () => {
     expect(byKey.get('adv:1')!.scale).toBeLessThan(byKey.get('adv:3')!.scale);
   });

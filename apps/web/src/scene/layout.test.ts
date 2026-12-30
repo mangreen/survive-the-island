@@ -197,6 +197,17 @@ describe('安全島營地', () => {
     }
   });
 
+  it('獲救的人面向營火，不是面向螢幕', () => {
+    const pieces = arrange({ ...EMPTY, rescued: rescued(1, [0, 1, 2, 3, 4, 5]) }, HEIGHTS);
+    for (const person of pieces.filter((p) => p.kind === 'explorer')) {
+      const [toX, toZ] = [CAMPS[1]!.x - person.x, CAMPS[1]!.z - person.z];
+      const length = Math.hypot(toX, toZ);
+      // 棋子前方 (sin yaw, cos yaw) 和「指向火堆」的方向一致
+      const facing = (Math.sin(person.yaw) * toX + Math.cos(person.yaw) * toZ) / length;
+      expect(facing).toBeGreaterThan(0.999);
+    }
+  });
+
   it('營地和任何棋盤格（含碼頭）都不重疊', () => {
     for (const camp of CAMPS) {
       for (const hex of CELLS) {
