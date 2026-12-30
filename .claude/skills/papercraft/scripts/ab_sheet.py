@@ -24,7 +24,9 @@ The key goes to --key (default: <sheet folder>/keys/<sheet name>.json). Keep key
 never print them into a critic's prompt. Name sheets neutrally (sheet_07.png, not new_vs_target.png): the critic
 sees the path. Decode a verdict by looking up its label in the key's "labels".
 
-Deterministic: same inputs and options give a byte-identical sheet and key.
+The blind sheet and key are deterministic. Revealed RTL names use a local font and Pillow with libraqm, or
+the optional arabic-reshaper and python-bidi (0.6+) packages. Without shaping, the sheet uses panel numbers
+and the key keeps the file paths.
 """
 import argparse
 import hashlib
@@ -33,6 +35,7 @@ import math
 import os
 import random
 import sys
+import unicodedata
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -65,6 +68,39 @@ def font(px):
         return ImageFont.load_default()
 
 
+def rtl_label(label):
+    return any(unicodedata.bidirectional(c) in ('R', 'AL') for c in label)
+
+
+def reveal_font(px):
+    """Choose a face and a shaping function only for revealed names with RTL letters."""
+    from PIL import features
+    for path in ('/System/Library/Fonts/Supplemental/Tahoma.ttf',
+                 '/System/Library/Fonts/Supplemental/Arial.ttf',
+                 '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+                 'C:/Windows/Fonts/arial.ttf'):
+        if not os.path.isfile(path):
+            continue
+        try:
+            face = ImageFont.truetype(path, px)
+        except (OSError, ImportError):
+            continue
+        if features.check('raqm'):
+            return face, str
+        try:
+            from arabic_reshaper import ArabicReshaper
+            from bidi import get_display
+        except ImportError:
+            break
+        shaper = ArabicReshaper(configuration={'delete_harakat': False, 'shift_harakat_position': True})
+        def shape(text):
+            # Resolve directional isolates first. Pillow's basic layout needs only the visible characters.
+            visual = get_display(shaper.reshape(text))
+            return ''.join(c for c in visual if unicodedata.category(c) != 'Cf')
+        return face, shape
+    return None, None
+
+
 def resize_h(im, h, nearest=False):
     w = max(1, round(im.width * h / im.height))
     return im.resize((w, h), Image.NEAREST if nearest else Image.LANCZOS)
@@ -89,7 +125,7 @@ def cut(im, c):
     return im.crop((box[0], box[1], max(box[2], box[0] + 1), max(box[3], box[1] + 1)))
 
 
-def grid(panels, cols, gap, strip_h, fnt):
+def grid(panels, cols, gap, strip_h, fnt, rtl_font=None, shape=None):
     """panels: list of (label, image) with equal heights. Returns one RGB block with labels above each panel."""
     rows = math.ceil(len(panels) / cols)
     cw = max(p.width for _, p in panels)
@@ -103,9 +139,12 @@ def grid(panels, cols, gap, strip_h, fnt):
         x0 = gap + c * (cw + gap)
         y0 = gap + r * (ph + strip_h + gap)
         d.rectangle([x0, y0, x0 + cw - 1, y0 + strip_h - 1], fill=STRIP)
-        tb = d.textbbox((0, 0), label, font=fnt)
+        face = fnt
+        if rtl_font is not None and rtl_label(label):
+            face, label = rtl_font, shape(label)
+        tb = d.textbbox((0, 0), label, font=face)
         d.text((x0 + (cw - (tb[2] - tb[0])) // 2 - tb[0], y0 + (strip_h - (tb[3] - tb[1])) // 2 - tb[1]), label,
-               fill=INK, font=fnt)
+               fill=INK, font=face)
         block.paste(p, (x0 + (cw - p.width) // 2, y0 + strip_h + (ph - p.height) // 2))
     return block
 
@@ -153,15 +192,29 @@ def main(argv=None):
     h = args.height or min(900, min(im.height for im in images))
     cols = args.cols or (len(images) if len(images) <= 3 else math.ceil(math.sqrt(len(images))))
     strip_h = max(28, round(h * 0.06))
-    fnt = font(round(strip_h * 0.7))
-    blocks = [grid([(lab, resize_h(im, h)) for lab, im in zip(labels, images)], cols, args.gap, strip_h, fnt)]
+    px = round(strip_h * 0.7)
+    fnt = font(px)
+    rtl_font, shape = None, None
+    if args.reveal and any(map(rtl_label, labels)):
+        rtl_font, shape = reveal_font(px)
+        if rtl_font is None:
+            print('ab_sheet.py: no RTL font or shaping support. Numbered panels have full file paths in the key.',
+                  file=sys.stderr)
+            for i, lab in enumerate(labels):
+                if rtl_label(lab):
+                    prefix = 'REF ' if items[i]['role'] == 'reference' else ''
+                    name = f'{prefix}Panel {i + 1}'
+                    while name in labels:
+                        name += '*'
+                    labels[i] = name
+    blocks = [grid([(lab, resize_h(im, h)) for lab, im in zip(labels, images)], cols, args.gap, strip_h, fnt, rtl_font, shape)]
 
     first = load(files[0]).size
     crops = [parse_crop(c, first) for c in args.crop]
     ch = args.crop_height or max(64, h // 2)
     for k, c in enumerate(crops, 1):
         panels = [('%s  detail %d' % (lab, k), resize_h(cut(im, c), ch, args.nearest)) for lab, im in zip(labels, images)]
-        blocks.append(grid(panels, cols, args.gap, strip_h, fnt))
+        blocks.append(grid(panels, cols, args.gap, strip_h, fnt, rtl_font, shape))
 
     W = max(b.width for b in blocks)
     sheet = Image.new('RGB', (W, sum(b.height for b in blocks) - args.gap * (len(blocks) - 1)), GROUND)

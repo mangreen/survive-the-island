@@ -1,31 +1,26 @@
-# Making references with an image tool (optional, only when the user asks)
+# Images for direction, prints and cutouts
 
-How to use an image tool to make references for a project's idea: images that set the direction for its look and its
-elements, in any medium this skill builds (a game or interactive scene, a 2D scene or illustration, a web page or app
-UI, an animation or video). Nothing in this skill depends on it: the work itself is still paper built in code, and
-the paper spec alone is a complete target. SKILL.md section 2 gives the approach in brief; this file goes medium by
-medium.
-
-Read this when: the user asked you to use an image tool and one is available. Without one, the spec is the target and
-`procedural-art.md` makes the prints; you lose nothing essential.
+Use this guide with [optional media](media-generation.md) when the user wants to use an image generator or
+allows one as needed. The same input roles and cutout checks apply to supplied art. Without a generator,
+the paper spec gives the direction and [procedural art](procedural-art.md) makes the prints.
 
 Contents: 1 Rules; 2 What to make, by medium; 3 Writing the prompt; 4 Image inputs and their roles; 5 Explore, then
 converge; 6 A consistent set; 7 Using what you made; 8 Generated images inside the work; 9 What to reject
 
 ## 1. Rules
 
-- **Only when the user asks, and never load-bearing.** Use the tool when the user says to and it is there. Never wait
-  on it, and keep the work complete without any generated image.
-- **References first.** The value is direction: how the project looks, what its elements are, how its light and mood
-  feel. Generated images go inside the work only when the user wants that (section 8).
-- **Look at every output.** Keep the calls few, regenerate sparingly, and keep a short log: the prompt, the image
-  inputs, the verdict, what you took from it. Show the user the candidates; their pick decides.
+- **Choose the role first.** A direction frame sets the look. A sheet supplies parts when the user wants them
+  in the work (section 8). For a finished still, check the actual image against the brief at delivery size.
+- **Keep optional studies optional.** If a call fails, check its status first. Retry at most once within the
+  agreed budget, then continue procedurally. If the image itself is required, report what is missing.
+- **Look at every output.** Note the prompt, the inputs, the verdict and what you took from it. Show the user
+  the alternatives together before building on one. Their choice decides unless they asked you to choose.
 - **Generated images are idealised.** Steer by them and measure toward them, but the finish line is the user's eye
   and the checks in SKILL.md section 8, never "a critic cannot tell them apart": in the source project, blind critics
   picked the generated frame over the build nearly every time.
-- **Never ship third-party images.** The user's references may be image inputs for what they give (SKILL.md
-  section 2): say in the prompt what to take from each, and that its composition, characters, logos and text are not
-  to be copied. The gallery is never an input.
+- **Keep references out of the build.** Use approved inputs only for the properties they give (SKILL.md
+  section 2). Keep third-party characters, logos, lettering and compositions out. Gallery images can guide the
+  craft alone (section 4).
 
 ## 2. What to make, by medium
 
@@ -47,9 +42,12 @@ in this skill's terms, filled from the brief; labelled parts like these work wel
 
 - **Medium:** what the image is: a macro photograph of a handmade pop-up paper world (a scene, or a still of a video),
   or a flat frontal scan of a handmade paper page (a page or UI).
-- **Material:** matte, rigid cardstock; every piece a layered paper collage, printed, with accents that contrast with
-  its base; chunky shapes with big, countable motifs, nothing thin or spiky. Name the edges the medium wants: crisp
-  die-cut card in a scene, deckled or torn sheets only where a page calls for them (`paper-ui.md`).
+- **Material:** matte, rigid cardstock; every piece a THIN FLAT die-cut card (as thick as a playing card) printed
+  with a flat layered illustration, with accents that contrast with its base; volume only from two cards slotted
+  crosswise or a folded box; chunky outlines with big, countable motifs, nothing thin or spiky. Say what it is not:
+  nothing sculpted, rounded, moulded, clay, foam or felt ("chunky" alone returns moulded toys). Name the edges the
+  medium wants: crisp die-cut card in a scene, deckled or torn sheets only where a page calls for them
+  (`paper-ui.md`).
 - **Edges:** a thin dark cut line at every silhouette and a pale highlight just inside it on the lit side only.
 - **Palette:** the brief's colours by role (the ground or page, the lead family, the accents), in words or hexes.
 - **Light:** the brief's key and time of day, a soft fill, soft shadows coloured by the world, never grey.
@@ -72,15 +70,42 @@ not:
   merge nothing.
 - **Palette and mood:** take its colours and its light, nothing else.
 
+**Give the tool a style image whenever it can take one and sharing is permitted.** For a new direction
+frame, attach 2-3 game stills from different worlds in `assets/gallery/` for craft alone. Include the night
+view for dusk or night. Use a workflow that accepts images when the user has allowed one and it is available.
+
+In two film projects all eight frames from text alone looked like sculpted felt or foam toys. Three gallery
+stills brought back thin printed cards in two of four trials. Adding the first good frame as the main style
+input brought the next four into line.
+
+- A study from `assets/gallery/range/` can sit beside the game stills for an interior, a character sheet
+  or a page. Check the caveats in [the gallery](gallery.md#9-studies-beyond-the-game) first. A film strip
+  shows successive poses. Use it to study movement.
+- **Limited inputs.** Reserve the user's required references and keyframes for their intended roles.
+  With room for one style input, use the chosen frame or, before there is one, a game still. With no
+  permitted style slot, use the description in section 3. Record the constraint and compare the result
+  locally with the game stills before continuing. Keep private material local unless sharing is authorised.
+- Check that the intended images were included in the right roles before committing to a batch.
+- Say in the prompt: "the attached images are style references from one handmade paper world; make a new image in
+  exactly their visual language; copy only the craft (thin flat die-cut cards, upright round things as two crossed
+  cards, volumes as folded boxes, the flat printed illustration with its dark cut line, the matte fibre ground, the
+  long lens and its one sharp band); do not copy their scenes, layouts, palettes or subjects, and leave out the
+  small figure in the straw hat."
+- Reuse the chosen frame as the main style input for the rest of the set, with one game still beside it.
+  Give the scale too ("the same toy scale and camera distance as the first image"): a dense
+  subject such as a town otherwise comes back as thick modelled blocks.
+- Watch for what leaks: the gallery's leaf-and-flower ornament turned up on a viaduct's piers and on train carriages.
+  Say what may be printed on each kind of piece (section 6), and check the palette is your brief's.
+
 The strongest input is the work itself. A target made from a few of your own screenshots, named as the main reference
 for the world, the camera and the light ("a new scene in exactly this visual language, but better"), stays reachable:
 in the source project it became the best target (the "gold" target in `process.md`), and its gaps could be closed
-one by one. Feed the user's references in only for what they give.
+one by one. Use only screenshots and references cleared for the chosen workflow.
 
 ## 5. Explore, then converge
 
-- **Start wide:** a few distinct directions (different palettes, times of day, compositions, readings of the
-  subject), not many versions of one. Show them side by side and let the user choose or combine.
+- **For an open brief,** explore a few distinct palettes, times of day or compositions within scope. Settle
+  the choice as in section 1. For a single requested shot, spend the effort on that shot.
 - **Then converge:** make the rest of the set in the chosen direction with the same style description, changing only
   the subject line, and give the chosen image as an input where the tool allows.
 - **Grow designs in steps:** an element seen in its world first, then a design sheet of it (individuals, views or
@@ -121,9 +146,22 @@ a video. Everything above still holds, and:
 - **The cut edge comes with the art:** ask for the thin dark outline with its lit-side highlight, and never add a
   second rim on top. No perspective, cast shadow or glow inside a sheet; a flat base on anything that stands on a
   hinge.
-- **Cut, then pack** into the same atlas contract as the procedural prints (`procedural-art.md` section 4.3), so
-  either source drops in and a rejected piece falls back to a procedural one. Keep the colour under the soft edge of
-  each cut, and size every piece by world or layout units, never by its pixels.
+- **Cut the sheet:** `python scripts/extract_cutouts.py sheet.png --out assets/cutouts --names hero,prop1,prop2
+  --sheet-preview` floods the backdrop in from the border (`--key auto` reads its colour from the corners; a PNG
+  that is already transparent is cut on its own alpha, colours untouched), gives each edge pixel the alpha and the
+  colour it had before the backdrop mixed in (`--despill`, 2 px by default: no pink, green or grey rim, and a dark
+  outline stays dark), splits the pieces in reading order and writes `_preview.png` to look at. Holes inside a piece
+  are cleared only on a saturated key (magenta, green, any strong colour); on a white or grey backdrop pass
+  `--punch-holes` (it would otherwise eat white eyes and paper highlights), and `--keep-holes` never clears one.
+  When `--names` does not match the number of pieces found it fails and writes nothing, and it lists the small
+  islands it dropped (`--min-area` keeps a small piece): read both before you trust the names. A piece the colour of
+  its backdrop cannot be cut from it (white on white, pink on magenta), and a cast shadow on the backdrop is cut as
+  part of the piece: that is what the key colour and the no-shadow rule above are for.
+- **Mount in 3D:** load the image first (`await img.decode()`), then `imageCard(img, { height, paper: H.paper, cross,
+  rim })` (`three-js.md` section 3): the paper's fibre inside the alpha, contact darkening at the base, a kraft or
+  mirrored back (or the back's own art: `back: image`, for a piece seen from behind or lying face-down; `glow: image`
+  lights its panes) and a shadow cut to the silhouette. Leave `rim` at 0 for art drawn with its own cut line; pass
+  ~0.05 for art that has none (a photo, a sprite, a logo). Size every piece in world units, never in pixels.
 - **Check after cutting, before swapping anything in:** the count and order, no key colour left inside, thin parts
   still there, the outline hugging the art, the cut edge on close crops, the colours under the final grade, and each
   piece beside the procedural ones.
@@ -132,10 +170,12 @@ a video. Everything above still holds, and:
 
 ## 9. What to reject
 
-Look at every image before you use it, and regenerate when it shows:
+Look at every image before you use it. Reject or fix these issues within the agreed scope.
 - a page, book or board lying on a table, a border, or a room around the work;
 - flat vector art without depth, or a glossy CG render;
 - soft, felt-like paper, or deckled sheets where the work wants crisp card;
+- sculpted, moulded or clay-like pieces (rounded toys, thick blocks, relief bricks) where the work is thin flat
+  printed cards: a build cannot reach such a frame, so it is not a target;
 - an even pale or white rim round every piece (a sticker), or a glow;
 - one colour flooding the frame, or the key colour inside a piece;
 - the wrong count, or pieces merged into each other;
