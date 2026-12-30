@@ -54,7 +54,7 @@ const hexOf = (cell: string): Hex => {
 const swing = (seed: string, range: number): number => (jitter(seed) - 0.5) * range;
 const RAFT_YAW_RANGE = 0.3;
 const RAFT_SIZE = 1;
-const KAIJU = { size: 1.3, shift: { x: 0.1, z: 0 } } as const;
+const KAIJU = { size: 0.85, shift: { x: 0.1, z: 0 } } as const;
 const VOLCANO_SIZE = 1;
 
 function group<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
