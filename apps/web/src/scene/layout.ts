@@ -234,17 +234,44 @@ const CAMP_RINGS = [
 ];
 export const SITTER_SCALE = 0.72;
 
-export function campSeat(index: number): { dx: number; dz: number } {
+/**
+ * 草地在營地的哪個方向（單位向量，世界座標）：四座島都在棋盤外側，草地在營地再往外一點。
+ * 獲救的人優先坐在這一側，面向營火時就是望著海中央、棋盤的方向。
+ */
+export function campOutward(center: { x: number; z: number }): { x: number; z: number } {
+  const [x, z] = [Math.sign(center.x) * 2.25, Math.sign(center.z) * 1.75];
+  const length = Math.hypot(x, z);
+  return { x: x / length, z: z / length };
+}
+
+/**
+ * 圍著營火的 count 個座位（相對營火中心的位移）。一圈坐滿換外圈；
+ * 每圈挑最靠近草地那一側的座位，再依角度排好，所以同色（依序入座）會坐在一起。
+ */
+export function campSeats(
+  count: number,
+  outward: { x: number; z: number },
+): { dx: number; dz: number }[] {
+  const seats: { dx: number; dz: number }[] = [];
   let first = 0;
-  for (const [ring, { radius, seats }] of CAMP_RINGS.entries()) {
-    if (index < first + seats || ring === CAMP_RINGS.length - 1) {
-      // 從正前方（靠鏡頭）開始，左右輪流往後排會把同色拆開，所以固定順著一個方向繞
-      const angle = ((index - first) / seats) * Math.PI * 2 + ring * 0.2;
-      return { dx: Math.sin(angle) * radius, dz: Math.cos(angle) * radius * 0.85 };
-    }
-    first += seats;
+  for (const [ring, { radius, seats: capacity }] of CAMP_RINGS.entries()) {
+    const here = ring === CAMP_RINGS.length - 1 ? count - first : Math.min(capacity, count - first);
+    if (here <= 0) break;
+    const around = Math.max(capacity, here);
+    const all = Array.from({ length: around }, (_, i) => {
+      const angle = (i / around) * Math.PI * 2 + ring * 0.2;
+      return { angle, dx: Math.sin(angle) * radius, dz: Math.cos(angle) * radius * 0.85 };
+    });
+    // 越靠近草地的方向（和 outward 的夾角越小）越先坐
+    const nearness = (seat: { dx: number; dz: number }) =>
+      (seat.dx * outward.x + seat.dz * outward.z) / radius;
+    const chosen = [...all].sort((a, b) => nearness(b) - nearness(a)).slice(0, here);
+    // 選好座位後順著圓周排序，入座的人依序坐，同色就會連在一起
+    chosen.sort((a, b) => a.angle - b.angle);
+    seats.push(...chosen.map(({ dx, dz }) => ({ dx, dz })));
+    first += here;
   }
-  throw new Error('unreachable');
+  return seats;
 }
 
 /**
@@ -264,8 +291,9 @@ function camp(rescued: NonNullable<BoardLayout['rescued']>, y: number): PlacedPi
       .sort((a, b) => a.player - b.player);
     if (people.length === 0) continue;
     placed.push({ kind: 'flame', x: center.x, y, z: center.z, yaw: 0, scale: 1 });
+    const seats = campSeats(people.length, campOutward(center));
     people.forEach(({ player, id }, i) => {
-      const { dx, dz } = campSeat(i);
+      const { dx, dz } = seats[i]!;
       placed.push({
         kind: 'explorer',
         player,

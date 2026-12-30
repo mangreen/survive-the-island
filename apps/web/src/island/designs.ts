@@ -20,7 +20,7 @@ import { onWater, type RingFit } from '../paper/seaBodies';
 
 export const KAIJU_DESIGNS = ['spiny', 'crab', 'turtle', 'golem', 'fishface'] as const;
 export type KaijuDesign = (typeof KAIJU_DESIGNS)[number];
-export const VOLCANO_DESIGNS = ['contour', 'twin', 'tiers', 'caldera'] as const;
+export const VOLCANO_DESIGNS = ['smoke', 'stack', 'hex'] as const;
 export type VolcanoDesign = (typeof VOLCANO_DESIGNS)[number];
 
 const { kaiju: BODY, kaijuPlate: PLATE, kaijuBelly: BELLY } = PALETTE;
@@ -526,97 +526,91 @@ function lavaStreaks(
 }
 const base = (): THREE.BufferGeometry => rock(slab(hexagon(1.0), PALETTE.volcanoRock, 0, 0.12));
 
+/** 火山口上方一串往上飄的煙 */
+const smokeAbove = (top: number): THREE.BufferGeometry[] =>
+  [
+    [0.0, top + 0.26, 0.17],
+    [0.1, top + 0.48, 0.14],
+    [-0.02, top + 0.68, 0.11],
+  ].map(([x, y, r]) => rock(card(ellipse(x!, y!, r!, r! * 0.8, 10), '#c3b3ab', 0.07)));
+
+/** 一疊由寬到窄的岩石層；回傳每層的半徑與頂面高度，給岩漿細條用 */
+function stackOf(
+  radii: readonly number[],
+  y0: number,
+  rise: number,
+  seed: number,
+  from = 0,
+): THREE.BufferGeometry[] {
+  return radii.map((r, k) =>
+    layer(
+      0,
+      0,
+      r,
+      r * 0.9,
+      y0 + k * rise,
+      rise,
+      rocks[Math.min(4, Math.floor((from + k) / 2))]!,
+      seed + k,
+    ),
+  );
+}
+
 const volcanoFigures: Record<VolcanoDesign, () => THREE.BufferGeometry> = {
-  // A 等高層疊：五層一層比一層小的岩石紙片，頂上岩漿口，岩漿沿階梯流下
-  contour: () => {
+  // A 等高層疊冒煙：五層一層比一層小的岩石紙片，岩漿沿階梯流下，火山口冒煙
+  smoke: () => {
     const radii = [0.92, 0.76, 0.6, 0.44, 0.28];
     const rise = 0.16;
-    const layers = radii.map((r, k) =>
-      layer(0, 0, r, r * 0.9, 0.12 + k * rise, rise, rocks[k]!, 11 + k),
-    );
-    return merge([
-      base(),
-      ...layers,
-      lavaSlab(0, 0, 0.17, 0.15, 0.12 + 5 * rise - 0.005),
-      ...lavaStreaks(0, 0, [...radii, 0.17], rise, 0.12 + rise + 0.001, [0.5, 2.3, 4.2]),
-    ]);
-  },
-  // B 雙峰：一座大的加一座小的並排，大山頂冒岩漿，小山是熄掉的灰頂
-  twin: () => {
-    const big = [0.66, 0.52, 0.38, 0.24].map((r, k) =>
-      layer(-0.22, -0.04, r, r * 0.9, 0.12 + k * 0.17, 0.17, rocks[k]!, 31 + k),
-    );
-    const small = [0.44, 0.32, 0.2].map((r, k) =>
-      layer(0.5, 0.18, r, r * 0.9, 0.12 + k * 0.15, 0.15, rocks[k + 1]!, 41 + k),
-    );
-    return merge([
-      base(),
-      ...big,
-      ...small,
-      lavaSlab(-0.22, -0.04, 0.13, 0.12, 0.12 + 4 * 0.17 - 0.005),
-      rock(
-        slab(ellipse(0.5, 0.18, 0.11, 0.1, 10), PALETTE.volcanoRock, 0.12 + 3 * 0.15 - 0.005, 0.03),
-      ),
-      ...lavaStreaks(
-        -0.22,
-        -0.04,
-        [0.66, 0.52, 0.38, 0.24, 0.13],
-        0.17,
-        0.12 + 0.17 + 0.001,
-        [0.8, 3.6],
-      ),
-    ]);
-  },
-  // C 尖錐冒煙：九層又細又密的紙片疊成陡峭的錐，頂上岩漿口，一串煙往上飄
-  tiers: () => {
-    const radii = [0.9, 0.78, 0.67, 0.57, 0.47, 0.38, 0.3, 0.22, 0.15];
-    const rise = 0.14;
-    const layers = radii.map((r, k) =>
-      layer(
-        0,
-        0,
-        r,
-        r * 0.9,
-        0.12 + k * rise,
-        rise,
-        rocks[Math.min(4, Math.floor(k / 2))]!,
-        51 + k,
-      ),
-    );
     const top = 0.12 + radii.length * rise;
-    const smoke = [
-      [0.0, top + 0.28, 0.17],
-      [0.1, top + 0.5, 0.14],
-      [-0.02, top + 0.7, 0.11],
-    ].map(([x, y, r]) => rock(card(ellipse(x!, y!, r!, r! * 0.8, 10), '#c3b3ab', 0.07)));
     return merge([
       base(),
-      ...layers,
-      lavaSlab(0, 0, 0.1, 0.09, top - 0.005),
-      ...lavaStreaks(0, 0, [...radii, 0.1], rise, 0.12 + rise + 0.001, [1.0, 3.4, 5.2]),
-      ...smoke,
+      ...stackOf(radii, 0.12, rise, 11),
+      lavaSlab(0, 0, 0.17, 0.15, top - 0.005),
+      ...lavaStreaks(0, 0, [...radii, 0.17], rise, 0.12 + rise + 0.001, [0.5, 2.3, 4.2]),
+      ...smokeAbove(top),
     ]);
   },
-  // D 破火山口：低而寬的火山，山頂是一圈岩石環包著岩漿湖
-  caldera: () => {
-    const layers = [0.94, 0.8].map((r, k) =>
-      layer(0, 0, r, r * 0.9, 0.12 + k * 0.14, 0.14, rocks[k]!, 61 + k),
-    );
-    const top = 0.12 + 2 * 0.14;
-    const rim = Array.from({ length: 10 }, (_, i) => {
-      const a = (i / 10) * Math.PI * 2;
-      return layer(
-        Math.cos(a) * 0.55,
-        Math.sin(a) * 0.5,
-        0.2,
-        0.17,
-        top,
-        0.14 + (i % 3) * 0.03,
-        rocks[(i % 3) + 1]!,
-        70 + i,
-      );
-    });
-    return merge([base(), ...layers, lavaSlab(0, 0, 0.5, 0.45, top - 0.002, 0.045), ...rim]);
+  // B 層疊接階梯錐冒煙：底下三層寬的等高層疊，上面接細密的階梯錐，山頂冒煙（比 A 高、頂更尖）
+  stack: () => {
+    const lower = [0.92, 0.77, 0.62];
+    const upper = [0.48, 0.4, 0.33, 0.26, 0.2, 0.14];
+    const [riseLow, riseUp] = [0.14, 0.12];
+    const topLow = 0.12 + lower.length * riseLow;
+    const top = topLow + upper.length * riseUp;
+    return merge([
+      base(),
+      ...stackOf(lower, 0.12, riseLow, 21),
+      ...stackOf(upper, topLow, riseUp, 31, 3),
+      lavaSlab(0, 0, 0.1, 0.09, top - 0.005),
+      ...lavaStreaks(
+        0,
+        0,
+        [...lower, ...upper, 0.1],
+        0.13,
+        0.12 + riseLow + 0.001,
+        [1.0, 3.4, 5.2],
+      ),
+      ...smokeAbove(top),
+    ]);
+  },
+  // C 尖錐冒煙加六角底座：九層細密的陡峭錐，底下多墊兩層六角板塊（像山的板塊一層層墊高）
+  hex: () => {
+    const plates = [
+      rock(slab(hexagon(0.92), '#74503f', 0.12, 0.1)),
+      rock(slab(hexagon(0.8), '#8f6650', 0.22, 0.1)),
+    ];
+    const radii = [0.7, 0.6, 0.51, 0.43, 0.35, 0.28, 0.21, 0.15];
+    const rise = 0.14;
+    const y0 = 0.32;
+    const top = y0 + radii.length * rise;
+    return merge([
+      base(),
+      ...plates,
+      ...stackOf(radii, y0, rise, 51, 1),
+      lavaSlab(0, 0, 0.1, 0.09, top - 0.005),
+      ...lavaStreaks(0, 0, [...radii, 0.1], rise, y0 + rise + 0.001, [1.0, 3.4, 5.2]),
+      ...smokeAbove(top),
+    ]);
   },
 };
 

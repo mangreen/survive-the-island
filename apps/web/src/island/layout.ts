@@ -12,7 +12,8 @@ import {
   SEA_SHIFT,
   SEA_SIZE,
   SITTER_SCALE,
-  campSeat,
+  campOutward,
+  campSeats,
   faceFire,
   jitter,
   shareCell,
@@ -197,8 +198,9 @@ export function arrangeIsland(view: IslandView): IslandPiece[] {
     const people = view.adventurers
       .filter((a) => a.at.kind === 'rescued' && a.at.island === island)
       .sort((a, b) => a.color - b.color || a.id - b.id);
+    const seats = campSeats(people.length, campOutward(center));
     people.forEach((person, i) => {
-      const { dx, dz } = campSeat(i);
+      const { dx, dz } = seats[i]!;
       placed.push({
         kind: 'explorer',
         habitat: 'camp',

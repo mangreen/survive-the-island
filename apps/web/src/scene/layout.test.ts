@@ -13,7 +13,7 @@ import {
   type BoardLayout,
 } from './layout';
 import { CAMPS, CAMP_RADIUS, CELLS, HEX_RADIUS, hexKey } from '../board/atlantis';
-import { cellAtPoint, isleAtPoint } from './layout';
+import { campOutward, cellAtPoint, isleAtPoint } from './layout';
 import { viewLayout } from './viewLayout';
 
 const HEIGHTS = { tileTop: { beach: 0.2, forest: 0.3, mountain: 0.4 }, isleTop: 0.1 };
@@ -206,6 +206,31 @@ describe('安全島營地', () => {
       const facing = (Math.sin(person.yaw) * toX + Math.cos(person.yaw) * toZ) / length;
       expect(facing).toBeGreaterThan(0.999);
     }
+  });
+
+  it('獲救的人先坐在靠草地（島的外側）那一邊，面向營火就是望著棋盤', () => {
+    for (const isle of [0, 1, 2, 3]) {
+      const out = campOutward(CAMPS[isle]!);
+      const pieces = arrange({ ...EMPTY, rescued: rescued(isle, [0, 1, 2, 3]) }, HEIGHTS);
+      const people = pieces.filter(
+        (p) => p.kind === 'explorer' && near(p, isle) < CAMP_RADIUS + 0.3,
+      );
+      expect(people).toHaveLength(4);
+      for (const person of people) {
+        const along = (person.x - CAMPS[isle]!.x) * out.x + (person.z - CAMPS[isle]!.z) * out.z;
+        expect(along).toBeGreaterThan(0.3);
+      }
+    }
+  });
+
+  it('同色的人連著坐：同一位玩家的人在圓周上相鄰', () => {
+    const pieces = arrange({ ...EMPTY, rescued: rescued(0, [0, 0, 0, 1, 1, 2]) }, HEIGHTS);
+    const people = pieces.filter((p) => p.kind === 'explorer');
+    const angle = (p: (typeof people)[number]) => Math.atan2(p.x - CAMPS[0]!.x, p.z - CAMPS[0]!.z);
+    const order = [...people].sort((a, b) => angle(a) - angle(b)).map((p) => p.player);
+    // 沿圓周數一圈，顏色最多換 3 次（3 種顏色各一段）
+    const changes = order.filter((player, i) => player !== order[(i + 1) % order.length]).length;
+    expect(changes).toBeLessThanOrEqual(3);
   });
 
   it('營地和任何棋盤格（含碼頭）都不重疊', () => {

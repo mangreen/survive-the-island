@@ -150,10 +150,9 @@ export const zhTW = {
         fishface: 'E 魚面獸',
       },
       volcanoNames: {
-        contour: 'A 等高層疊',
-        twin: 'B 雙峰',
-        tiers: 'C 尖錐冒煙',
-        caldera: 'D 破火山口',
+        smoke: 'A 等高層疊冒煙',
+        stack: 'B 層疊接階梯錐',
+        hex: 'C 尖錐加六角底座',
       },
     },
     /** 人物固定編號牌的畫法比較（開發用，網址加 ?tags） */

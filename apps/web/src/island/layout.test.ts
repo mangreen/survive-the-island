@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createIslandGame, islandView, type IslandView } from '@sti/rules/island';
 import { CAMPS, toWorld } from './board';
+import { campOutward } from '../scene/layout';
 import { arrangeIsland } from './layout';
 
 const opening = islandView(createIslandGame({ playerCount: 3 }, [7, 4, 2, 6]), 0);
@@ -65,6 +66,15 @@ describe('Island 棋子排版', () => {
       const facing =
         (Math.sin(person.yaw) * toX + Math.cos(person.yaw) * toZ) / Math.hypot(toX, toZ);
       expect(facing).toBeGreaterThan(0.999);
+    }
+  });
+
+  it('獲救的人先坐在靠草地（島外側）那一邊', () => {
+    const out = campOutward(CAMPS[2]!);
+    for (const id of [7, 8]) {
+      const person = byKey.get(`adv:${id}`)!;
+      const along = (person.x - CAMPS[2]!.x) * out.x + (person.z - CAMPS[2]!.z) * out.z;
+      expect(along).toBeGreaterThan(0.3);
     }
   });
 

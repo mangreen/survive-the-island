@@ -7,7 +7,7 @@ import { kaijuDesign, volcanoDesign, type KaijuDesign, type VolcanoDesign } from
 
 /** 目前採用的造型（暫定，等使用者從 `?designs` 比較後決定） */
 export const KAIJU_CHOSEN: KaijuDesign = 'spiny';
-export const VOLCANO_CHOSEN: VolcanoDesign = 'contour';
+export const VOLCANO_CHOSEN: VolcanoDesign = 'smoke';
 
 export const kaiju = (): THREE.BufferGeometry => kaijuDesign(KAIJU_CHOSEN);
 export const volcano = (): THREE.BufferGeometry => volcanoDesign(VOLCANO_CHOSEN);
