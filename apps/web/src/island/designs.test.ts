@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
+import { SMOKE_PUFFS, VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
 
 function box(geometry: ReturnType<typeof kaijuDesign>) {
@@ -24,5 +24,12 @@ describe('怪獸與火山造型', () => {
     expect(Math.max(max.x, -min.x)).toBeLessThanOrEqual(1.05);
     expect(Math.max(max.z, -min.z)).toBeLessThanOrEqual(1.05);
     expect(max.y).toBeGreaterThan(0.6);
+  });
+
+  it('火山口的煙越往上越大（離火山口越遠、越散開）', () => {
+    for (let i = 1; i < SMOKE_PUFFS.length; i++) {
+      expect(SMOKE_PUFFS[i]![1]).toBeGreaterThan(SMOKE_PUFFS[i - 1]![1]);
+      expect(SMOKE_PUFFS[i]![2]).toBeGreaterThan(SMOKE_PUFFS[i - 1]![2]);
+    }
   });
 });

@@ -1,10 +1,15 @@
 /**
- * 紙雕脊龍：照使用者自己畫的脊龍（原創造型）剪成一片一片的紙，再依深度疊起來。
- * 輪廓座標取自使用者的原畫（像素座標）；原畫檔本身不進 repo。
- * 身體、頭、尾巴與近側的腿是同一個多邊形，所以接合處天生連續；
- * 背帆、腹帶、臉、手臂、遠側的腳各是一層，疊在不同的深度。
+ * 紙雕脊龍（站姿）：照使用者自己畫、自己做成 three.js 的 v3 版分件剪成一片一片的紙。
+ * 輪廓座標取自使用者的原畫（像素座標）；原畫與 v3 檔本身不進 repo。
+ *
+ * 分件（和 v3 一樣）：
+ * - 身體三片疊起來：中間那片連著背帆（同一張紙），前後兩片是沒有帆的「殼」把帆根夾住。
+ *   腹部從尾巴尖一路到胸口是同一塊印花，斜紋沿同一條中線排，所以接得起來。
+ * - 臉：眼、眉、牙貼在殼的外面；嘴巴裡面是粉紅一片，下顎自己是三片疊的另一件。
+ * - 四肢：前肢、後肢各是獨立的一片紙，爪子是肢體輪廓的一部分（同一張紙），只是爪面印白。
+ * - 兩側都貼細節：怪獸會隨機轉向，從背面看也要有眼睛、骨條與斜紋。
  */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { card, ellipse, merge, place, type Point } from '../paper/cut';
 import type { RingFit } from '../paper/seaBodies';
 
@@ -16,23 +21,28 @@ const ORIGIN_X = 640;
 const GROUND_Y = 785;
 /** 一片紙的厚度（原畫 0.12 單位） */
 const THICKNESS = 0.12 * SCALE;
+/** 前後殼離中間那片的距離（遊戲單位） */
+const SHELL = 0.18 * SCALE;
+/** 貼在紙面上的薄片：厚度與一層一層的間距（遊戲單位） */
+const DECAL = 0.002;
+const STEP = 0.0025;
 
 const COLOR = {
   body: '#2c0f47',
-  thigh: '#35145a',
-  highlight: '#c09ae6',
-  sail: '#d193f2',
-  ribWide: '#a862dc',
-  ribNarrow: '#5a1b9a',
-  tail: '#a564d4',
-  tailStripe: '#38115e',
-  belly: '#5f2390',
-  bellyBand: '#8b3dbf',
-  farFoot: '#220a38',
+  /** 紙的側邊（紙厚）在背線與頭頂的亮色 */
+  topEdge: '#c9a3f0',
+  sailTip: '#8240b6',
+  sailBands: ['#a05ccd', '#bd82df', '#dcb0ef'],
+  rib: '#4a1590',
+  belly: '#a564d4',
+  bellyStripe: '#38115e',
+  nearLimb: '#371659',
   farArm: '#260c3e',
-  nearArm: '#371659',
+  farLeg: '#220a38',
+  crease: '#6a3a9c',
+  mouth: '#5a0f38',
+  tongue: '#c2457a',
   white: '#fdf8ff',
-  whiteEdge: '#cdb8de',
   eye: '#ffffff',
   pupil: '#14061f',
   ink: '#0d0416',
@@ -40,52 +50,121 @@ const COLOR = {
 
 // ───────────── 原畫的輪廓（像素座標） ─────────────
 
-const BODY: Point[] = [
-  [140, 655],
-  [148, 641],
+/** 中間那片：背帆和身體是同一張紙 */
+const TORSO: Point[] = [
+  [720, 218],
+  [714, 197],
+  [688, 205],
+  [678, 179],
+  [650, 195],
+  [638, 169],
+  [615, 188],
+  [598, 163],
+  [580, 186],
+  [564, 164],
+  [545, 188],
+  [522, 170],
+  [518, 198],
+  [494, 196],
+  [498, 225],
+  [472, 230],
+  [480, 258],
+  [454, 268],
+  [456, 298],
+  [430, 315],
+  [442, 345],
+  [420, 362],
+  [434, 400],
+  [418, 420],
+  [430, 470],
+  [410, 520],
+  [375, 572],
+  [320, 618],
+  [260, 638],
+  [207.05, 644.18],
   [172, 639],
-  [260, 652],
-  [330, 640],
-  [390, 605],
-  [440, 540],
-  [480, 465],
-  [520, 395],
-  [575, 325],
-  [640, 265],
-  [700, 232],
-  [750, 218],
-  [780, 195],
-  [842, 196],
-  [892, 215],
-  [937, 240],
-  [967, 266],
-  [980, 300],
-  [962, 332],
-  [940, 370],
-  [924, 405],
-  [885, 418],
+  [148, 641],
+  [140, 655],
+  [153.63, 663.86],
+  [145, 662],
+  [210, 698],
+  [290, 720],
+  [380, 725],
+  [470, 710],
+  [540, 692],
+  [600, 700],
+  [654, 682],
+  [700, 668],
+  [740, 642],
+  [770, 612],
+  [800, 592],
+  [815, 560],
+  [812, 520],
+  [826, 480],
+  [835.3, 427.93],
   [840, 415],
-  [820, 470],
-  [800, 540],
-  [770, 600],
-  [720, 650],
-  [660, 680],
-  [650, 718],
-  [682, 744],
-  [712, 752],
-  [716, 764],
-  [690, 785],
-  [542, 779],
-  [535, 740],
-  [524, 690],
-  [520, 655],
-  [450, 674],
-  [380, 694],
-  [300, 694],
-  [210, 680],
-  [160, 668],
+  [830, 408],
+  [818, 355],
+  [870, 360],
+  [915, 364],
+  [946, 360],
+  [962, 332],
+  [980, 300],
+  [967, 266],
+  [937, 240],
+  [892, 215],
+  [842, 196],
+  [780, 195],
+  [752, 216.47],
+  [752, 210],
 ];
-const SAIL: Point[] = [
+/** 前後兩片殼：身體沒有帆；頭、頸、胸、尾巴一體，嘴巴張開的缺口讓下顎另外裝 */
+const BODY: Point[] = [
+  [153.63, 663.86],
+  [145, 662],
+  [210, 698],
+  [290, 720],
+  [380, 725],
+  [470, 710],
+  [540, 692],
+  [600, 700],
+  [654, 682],
+  [700, 668],
+  [740, 642],
+  [770, 612],
+  [800, 592],
+  [815, 560],
+  [812, 520],
+  [826, 480],
+  [835.3, 427.93],
+  [840, 415],
+  [830, 408],
+  [818, 355],
+  [870, 360],
+  [915, 364],
+  [946, 360],
+  [962, 332],
+  [980, 300],
+  [967, 266],
+  [937, 240],
+  [892, 215],
+  [842, 196],
+  [780, 195],
+  [750, 218],
+  [700, 232],
+  [640, 265],
+  [575, 325],
+  [520, 395],
+  [480, 465],
+  [440, 540],
+  [390, 605],
+  [330, 640],
+  [260, 652],
+  [172, 639],
+  [148, 641],
+  [140, 655],
+];
+export const SAIL: Point[] = [
   [200, 645],
   [260, 638],
   [320, 618],
@@ -123,61 +202,142 @@ const SAIL: Point[] = [
   [330, 668],
   [210, 662],
 ];
-/** 帆上的骨條：[起點 x, y, 終點 x, y]，起點在帆緣 */
-const SAIL_RIBS: readonly (readonly [number, number, number, number])[] = [
-  [245, 636, 270, 680],
-  [290, 628, 315, 675],
-  [335, 608, 375, 665],
-  [375, 572, 430, 645],
-  [405, 528, 475, 600],
-  [427, 470, 505, 550],
-  [420, 400, 520, 505],
-  [432, 325, 540, 450],
-  [456, 280, 560, 420],
-  [486, 232, 590, 390],
-  [522, 180, 615, 360],
-  [563, 170, 645, 330],
-  [598, 172, 668, 300],
-  [640, 176, 690, 280],
-  [680, 186, 712, 260],
-  [714, 202, 730, 245],
+/** 帆骨：[帆緣上的起點, 往背部的終點]，直直指向每個尖頂 */
+const SAIL_RIBS: readonly (readonly [Point, Point])[] = [
+  [
+    [430, 470],
+    [509, 438],
+  ],
+  [
+    [260, 638],
+    [399, 613],
+  ],
+  [
+    [320, 618],
+    [428, 579],
+  ],
+  [
+    [375, 572],
+    [467, 517],
+  ],
+  [
+    [410, 520],
+    [489, 471],
+  ],
+  [
+    [418, 420],
+    [531, 421],
+  ],
+  [
+    [420, 362],
+    [558, 395],
+  ],
+  [
+    [430, 315],
+    [573, 386],
+  ],
+  [
+    [454, 268],
+    [598, 359],
+  ],
+  [
+    [472, 230],
+    [612, 348],
+  ],
+  [
+    [494, 196],
+    [627, 338],
+  ],
+  [
+    [522, 170],
+    [647, 320],
+  ],
+  [
+    [564, 164],
+    [651, 306],
+  ],
+  [
+    [598, 163],
+    [650, 298],
+  ],
+  [
+    [638, 169],
+    [666, 280],
+  ],
+  [
+    [678, 179],
+    [675, 265],
+  ],
+  [
+    [714, 197],
+    [685, 249],
+  ],
 ];
-const TAIL: Point[] = [
+/** 帆上一層一層往背部變淺：每層是帆緣往背部挪的距離（像素）與方向 */
+const BAND_SHIFT: Point = [26, 21.9];
+/** 腹部印花：尾巴尖、整條尾巴的下緣、肚子、一直到胸口 */
+export const UNDER: Point[] = [
   [145, 662],
-  [200, 668],
-  [300, 682],
-  [420, 676],
-  [530, 648],
-  [532, 686],
-  [470, 710],
-  [380, 725],
-  [290, 720],
   [210, 698],
-];
-const THIGH: Point[] = [
-  [558, 655],
-  [640, 610],
-  [662, 672],
-  [640, 715],
-  [590, 740],
-  [545, 728],
-];
-const BELLY: Point[] = [
-  [748, 394],
-  [792, 410],
-  [836, 424],
-  [826, 480],
-  [812, 520],
-  [815, 560],
-  [800, 592],
-  [770, 612],
+  [290, 720],
+  [380, 725],
+  [470, 710],
+  [540, 692],
+  [600, 700],
+  [654, 682],
+  [700, 668],
   [740, 642],
-  [700, 666],
-  [654, 673],
-  [668, 620],
-  [680, 560],
-  [696, 508],
+  [770, 612],
+  [800, 592],
+  [815, 560],
+  [812, 520],
+  [826, 480],
+  [836, 424],
+  [792, 410],
+  [748, 394],
   [730, 440],
+  [696, 508],
+  [680, 560],
+  [668, 620],
+  [640, 652],
+  [560, 668],
+  [450, 682],
+  [380, 694],
+  [300, 690],
+  [210, 676],
+];
+/** 斜紋沿這條中線排：尾巴尖 → 肚子 → 胸口 */
+const BELLY_LINE: Point[] = [
+  [150, 662],
+  [210, 687],
+  [290, 706],
+  [380, 710],
+  [470, 697],
+  [560, 682],
+  [640, 668],
+  [700, 640],
+  [750, 590],
+  [775, 520],
+  [785, 450],
+  [790, 405],
+];
+const JAW: Point[] = [
+  [812, 354],
+  [870, 360],
+  [915, 364],
+  [944, 362],
+  [940, 370],
+  [924, 405],
+  [885, 418],
+  [840, 415],
+  [800, 398],
+];
+const MOUTH: Point[] = [
+  [815, 356],
+  [938, 352],
+  [935, 372],
+  [880, 392],
+  [828, 390],
 ];
 const BROW: Point[] = [
   [834, 253],
@@ -187,46 +347,7 @@ const BROW: Point[] = [
   [870, 267],
   [838, 268],
 ];
-const FAR_FOOT: Point[] = [
-  [650, 560],
-  [775, 570],
-  [800, 600],
-  [790, 665],
-  [802, 690],
-  [845, 700],
-  [862, 706],
-  [855, 718],
-  [825, 734],
-  [697, 723],
-  [694, 695],
-  [660, 660],
-];
-const FAR_ARM: Point[] = [
-  [825, 418],
-  [872, 440],
-  [902, 462],
-  [928, 478],
-  [940, 494],
-  [934, 508],
-  [900, 510],
-  [868, 498],
-  [828, 478],
-];
-const NEAR_ARM: Point[] = [
-  [700, 428],
-  [736, 465],
-  [776, 512],
-  [814, 530],
-  [840, 548],
-  [844, 570],
-  [825, 579],
-  [788, 577],
-  [754, 562],
-  [718, 535],
-  [694, 495],
-  [684, 450],
-];
-const FACE_TEETH: Point[][] = [
+const UPPER_TEETH: Point[][] = [
   [
     [871, 330],
     [893, 329],
@@ -242,6 +363,8 @@ const FACE_TEETH: Point[][] = [
     [951, 327],
     [937, 356],
   ],
+];
+const JAW_TEETH: Point[][] = [
   [
     [881, 380],
     [898, 380],
@@ -253,95 +376,215 @@ const FACE_TEETH: Point[][] = [
     [918, 365],
   ],
 ];
-const FOOT_CLAWS: Point[][] = [
-  [
-    [684, 752],
-    [718, 756],
-    [690, 767],
-  ],
-  [
-    [677, 765],
-    [710, 769],
-    [682, 777],
-  ],
-  [
-    [667, 776],
-    [697, 779],
-    [668, 789],
-  ],
-];
-const FAR_FOOT_CLAWS: Point[][] = [
-  [
-    [828, 701],
-    [866, 708],
-    [832, 715],
-  ],
-  [
-    [826, 715],
-    [854, 722],
-    [826, 731],
-  ],
-];
-const FAR_ARM_CLAWS: Point[][] = [
-  [
-    [893, 504],
-    [907, 505],
-    [902, 524],
-  ],
-  [
-    [909, 507],
-    [922, 506],
-    [919, 525],
-  ],
-  [
-    [925, 501],
-    [940, 498],
-    [938, 521],
-  ],
-];
-const NEAR_ARM_CLAWS: Point[][] = [
-  [
-    [785, 571],
-    [801, 570],
+
+/** 四肢：爪子是輪廓的一部分（同一張紙），claws 是爪面要印白的三角形 */
+interface Limb {
+  readonly outline: Point[];
+  readonly claws: Point[][];
+  readonly crease?: Point[];
+}
+const NEAR_ARM: Limb = {
+  outline: [
+    [694, 495],
+    [718, 535],
+    [754, 562],
+    [787.166, 576.632],
     [795, 597],
-  ],
-  [
-    [807, 576],
-    [823, 576],
+    [799.309, 577.611],
+    [807.814, 578.071],
     [818, 604],
-  ],
-  [
-    [827, 572],
-    [844, 567],
+    [822.489, 578.864],
+    [825, 579],
+    [829.378, 576.926],
     [841, 601],
+    [843.724, 570.131],
+    [844, 570],
+    [843.822, 569.02],
+    [844, 567],
+    [841.592, 553.209],
+    [840.98, 553.389],
+    [840, 548],
+    [814, 530],
+    [776, 512],
+    [736, 465],
+    [700, 428],
+    [684, 450],
   ],
-];
-const HEAD_LINES: readonly { points: Point[]; width: number }[] = [
-  {
-    points: [
-      [752, 222],
-      [792, 208],
-      [846, 205],
-      [896, 221],
-      [941, 250],
-      [969, 284],
-      [978, 304],
+  claws: [
+    [
+      [785, 571],
+      [801, 570],
+      [795, 597],
     ],
-    width: 7,
-  },
-  {
-    points: [
-      [760, 235],
-      [800, 221],
-      [848, 219],
-      [892, 233],
-      [934, 260],
-      [961, 292],
-      [970, 312],
+    [
+      [807, 576],
+      [823, 576],
+      [818, 604],
     ],
-    width: 6,
-  },
-];
+    [
+      [827, 572],
+      [844, 567],
+      [841, 601],
+    ],
+  ],
+};
+const FAR_ARM: Limb = {
+  outline: [
+    [764, 480],
+    [788, 520],
+    [824, 547],
+    [857.166, 561.632],
+    [865, 582],
+    [869.309, 562.611],
+    [877.814, 563.071],
+    [888, 589],
+    [892.489, 563.864],
+    [895, 564],
+    [899.378, 561.926],
+    [911, 586],
+    [913.724, 555.131],
+    [914, 555],
+    [913.822, 554.02],
+    [914, 552],
+    [911.592, 538.209],
+    [910.98, 538.389],
+    [910, 533],
+    [884, 515],
+    [846, 497],
+    [806, 450],
+    [770, 413],
+    [754, 435],
+  ],
+  claws: [
+    [
+      [855, 556],
+      [871, 555],
+      [865, 582],
+    ],
+    [
+      [877, 561],
+      [893, 561],
+      [888, 589],
+    ],
+    [
+      [897, 557],
+      [914, 552],
+      [911, 586],
+    ],
+  ],
+};
+const NEAR_LEG: Limb = {
+  outline: [
+    [709.705, 769.084],
+    [716, 764],
+    [713.874, 757.621],
+    [718, 756],
+    [713.143, 755.429],
+    [712, 752],
+    [682, 744],
+    [656, 732],
+    [654, 712],
+    [667, 688],
+    [675, 660],
+    [674, 624],
+    [657, 592],
+    [626, 558],
+    [593, 546],
+    [550, 558],
+    [527, 582],
+    [520, 610],
+    [531, 636],
+    [553, 668],
+    [556, 694],
+    [542, 725],
+    [537, 745],
+    [539, 784],
+    [653.644, 784.759],
+    [654.098, 790.649],
+    [668, 789],
+    [679.796, 784.932],
+    [690, 785],
+  ],
+  claws: [
+    [
+      [684, 752],
+      [718, 756],
+      [690, 767],
+    ],
+    [
+      [677, 765],
+      [710, 769],
+      [682, 777],
+    ],
+    [
+      [667, 776],
+      [697, 779],
+      [668, 789],
+    ],
+  ],
+  crease: [
+    [545, 640],
+    [572, 676],
+    [612, 694],
+    [656, 692],
+  ],
+};
+const FAR_LEG: Limb = {
+  outline: [
+    [849.705, 719.084],
+    [856, 714],
+    [853.874, 707.621],
+    [858, 706],
+    [853.143, 705.429],
+    [852, 702],
+    [822, 694],
+    [796, 682],
+    [794, 662],
+    [807, 638],
+    [815, 610],
+    [814, 574],
+    [797, 542],
+    [766, 508],
+    [733, 496],
+    [690, 508],
+    [667, 532],
+    [660, 560],
+    [671, 586],
+    [693, 618],
+    [696, 644],
+    [682, 675],
+    [677, 695],
+    [679, 734],
+    [793.644, 734.759],
+    [794.098, 740.649],
+    [808, 739],
+    [819.796, 734.932],
+    [830, 735],
+  ],
+  claws: [
+    [
+      [824, 702],
+      [858, 706],
+      [830, 717],
+    ],
+    [
+      [817, 715],
+      [850, 719],
+      [822, 727],
+    ],
+    [
+      [807, 726],
+      [837, 729],
+      [808, 739],
+    ],
+  ],
+  crease: [
+    [685, 590],
+    [712, 626],
+    [752, 644],
+    [796, 642],
+  ],
+};
 
 // ───────────── 剪紙小工具 ─────────────
 
@@ -350,33 +593,12 @@ const toWorld = ([x, y]: Point, drop = 0): Point => [
   ((GROUND_Y - y) / 100) * SCALE - drop * SCALE,
 ];
 
-interface Cut {
-  /** 深度（原畫單位，往前為正） */
-  readonly z: number;
-  /** 往下挪（原畫單位） */
-  readonly drop?: number;
-  /** 厚度（遊戲單位） */
-  readonly thickness?: number;
-  readonly edge?: string;
-}
-
-function cut(points: readonly Point[], color: string, o: Cut): THREE.BufferGeometry {
-  const world = points.map((p) => toWorld(p, o.drop));
-  return place(card(world, color, o.thickness ?? THICKNESS, o.edge), 0, 0, o.z * SCALE);
-}
-
-/** 貼在紙面上的薄片：z 是遊戲單位 */
-const decal = (points: readonly Point[], color: string, z: number, drop = 0, edge?: string) =>
-  place(
-    card(
-      points.map((p) => toWorld(p, drop)),
-      color,
-      0.008,
-      edge,
-    ),
-    0,
-    0,
-    z,
+const areaOf = (points: readonly Point[]): number =>
+  Math.abs(
+    points.reduce((sum, [x, y], i) => {
+      const [nx, ny] = points[(i + 1) % points.length]!;
+      return sum + (x * ny - nx * y);
+    }, 0) / 2,
   );
 
 /** 多邊形（可以是凹的）被一個凸多邊形裁出交集（Sutherland–Hodgman） */
@@ -432,135 +654,228 @@ export function strip(points: readonly Point[], width: number): Point[] {
   return [...left, ...right.reverse()];
 }
 
+/** 兩個多邊形（都可以是凹的）的交集：先把裁框切成三角形，再逐塊裁，回傳好幾塊 */
+export function clipTo(subject: readonly Point[], frame: readonly Point[]): Point[][] {
+  const vectors = frame.map(([x, y]) => new THREE.Vector2(x, y));
+  const pieces: Point[][] = [];
+  for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(vectors, [])) {
+    const piece = intersect(subject, [frame[a!]!, frame[b!]!, frame[c!]!]);
+    if (piece.length >= 3 && areaOf(piece) > 0.05) pieces.push(piece);
+  }
+  return pieces;
+}
+
+/** 多角形的角削圓（二次曲線取中點），像手剪的圓角 */
+export function smooth(points: readonly Point[], steps = 4): Point[] {
+  const mid = (p: Point, q: Point): Point => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  return points.flatMap((c, i) => {
+    const a = mid(points[(i + points.length - 1) % points.length]!, c);
+    const b = mid(c, points[(i + 1) % points.length]!);
+    return Array.from({ length: steps }, (_, k): Point => {
+      const t = k / steps;
+      const u = 1 - t;
+      return [
+        u * u * a[0] + 2 * u * t * c[0] + t * t * b[0],
+        u * u * a[1] + 2 * u * t * c[1] + t * t * b[1],
+      ];
+    });
+  });
+}
+
+/** 腹部的斜紋：沿 BELLY_LINE 每 40 像素一條（和原畫同一套排法），裁在 UNDER 裡 */
+export function bellyStripes(): Point[][] {
+  // 原畫的斜紋是在「y 朝上」的座標排的，這裡轉過去算再轉回來
+  const up = BELLY_LINE.map(([x, y]): Point => [x, -y]);
+  const out: Point[][] = [];
+  let at = 20;
+  for (let i = 1; i < up.length; i++) {
+    const [ax, ay] = up[i - 1]!;
+    const [bx, by] = up[i]!;
+    const length = Math.hypot(bx - ax, by - ay);
+    const [ux, uy] = [(bx - ax) / length, (by - ay) / length];
+    for (; at < length; at += 40) {
+      const [x, y] = [ax + ux * at, ay + uy * at];
+      const [nx, ny] = [(-uy + ux * 0.35) * 110, (ux + uy * 0.35) * 110];
+      const band = strip(
+        [
+          [x - nx, -(y - ny)],
+          [x + nx, -(y + ny)],
+        ],
+        12,
+      );
+      const piece = intersect(UNDER, band);
+      if (piece.length >= 3 && areaOf(piece) > 1) out.push(piece);
+    }
+    at -= length;
+  }
+  return out;
+}
+
+/** 把朝上的側面（紙的厚度）染成亮色：背線與頭頂看得到一圈淡淡的紙邊 */
+function tintTopEdges(geometry: THREE.BufferGeometry, light: string): void {
+  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
+  const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
+  const target = new THREE.Color(light);
+  const current = new THREE.Color();
+  for (let i = 0; i < color.count; i++) {
+    // 正反面（法線沿 z）不染，只染側面
+    if (Math.abs(normal.getZ(i)) > 0.5) continue;
+    const t = THREE.MathUtils.smoothstep(normal.getY(i), 0.15, 0.55);
+    if (t <= 0) continue;
+    current.fromBufferAttribute(color, i).lerp(target, t);
+    color.setXYZ(i, current.r, current.g, current.b);
+  }
+}
+
+interface Cut {
+  /** 深度（原畫單位，往前為正） */
+  readonly z: number;
+  /** 往下挪（原畫單位） */
+  readonly drop?: number;
+}
+
+function cut(points: readonly Point[], color: string, o: Cut): THREE.BufferGeometry {
+  const world = points.map((p) => toWorld(p, o.drop));
+  return place(card(world, color, THICKNESS), 0, 0, o.z * SCALE);
+}
+
+/** 貼在紙面上的薄片（邊與面同色，才不會在拼縫露出深色細線）；z 是遊戲單位 */
+const decal = (points: readonly Point[], color: string, z: number, drop = 0) =>
+  place(
+    card(
+      points.map((p) => toWorld(p, drop)),
+      color,
+      DECAL,
+      color,
+    ),
+    0,
+    0,
+    z,
+  );
+
+/** 第 k 層薄片離紙面的高度 */
+const lift = (k: number) => THICKNESS / 2 + DECAL * 0.75 + STEP * k;
+
 // ───────────── 組起來 ─────────────
 
 export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lean: number } {
   const parts: THREE.BufferGeometry[] = [];
   const add = (...geometries: THREE.BufferGeometry[]) => parts.push(...geometries);
-  const white = (list: Point[][], z: number, drop = 0) =>
-    list.map((tooth) =>
-      cut(tooth, COLOR.white, { z, drop, thickness: 0.02, edge: COLOR.whiteEdge }),
-    );
-  /** 蓋在紙面上的細節比紙面再往前一點 */
-  const front = THICKNESS / 2 + 0.006;
 
-  // 紙面上的細節兩面都貼（怪獸會隨機轉向，從背面看也要有骨條與橫紋）
-  const bothSides = (
-    center: number,
-    gap: number,
-    make: (z: number) => THREE.BufferGeometry | null,
-  ) => {
-    for (const side of [1, -1]) {
-      const geometry = make(center + side * (THICKNESS / 2 + gap));
-      if (geometry) add(geometry);
+  /** 一片紙的兩面都貼上細節：centre 是紙的中心 z，k 是第幾層 */
+  const bothFaces = (centre: number, k: number, make: (z: number) => THREE.BufferGeometry[]) => {
+    for (const side of [1, -1]) add(...make(centre + side * lift(k)));
+  };
+  /** 前後殼只貼外面那一面 */
+  const shellFaces = (k: number, make: (z: number) => THREE.BufferGeometry[]) => {
+    add(...make(SHELL + lift(k)), ...make(-SHELL - lift(k)));
+  };
+  const each =
+    (polygons: readonly (readonly Point[])[], color: string, drop = 0) =>
+    (z: number) =>
+      polygons.map((polygon) => decal(polygon, color, z, drop));
+
+  // 遠側的腿與手臂：比身體更靠後
+  const limb = (shape: Limb, color: string, z: number, drop = 0) => {
+    add(cut(shape.outline, color, { z, drop }));
+    const centre = z * SCALE;
+    // 爪面印白：只留爪子與肢體重疊的部分，所以邊緣和肢體輪廓齊平
+    const clawFaces = shape.claws.flatMap((claw) => {
+      const piece = intersect(shape.outline, claw);
+      return piece.length >= 3 ? [piece] : [];
+    });
+    bothFaces(centre, 0, each(clawFaces, COLOR.white, drop));
+    if (shape.crease) {
+      const bands = shape.crease.slice(1).flatMap((end, i) => {
+        const start = shape.crease![i]!;
+        const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+        const length = Math.hypot(dx, dy);
+        const reach = 4 / length;
+        const piece = intersect(
+          shape.outline,
+          strip(
+            [
+              [start[0] - dx * reach, start[1] - dy * reach],
+              [end[0] + dx * reach, end[1] + dy * reach],
+            ],
+            8,
+          ),
+        );
+        return piece.length >= 3 ? [piece] : [];
+      });
+      bothFaces(centre, 1, each(bands, COLOR.crease, drop));
     }
   };
+  limb(FAR_LEG, COLOR.farLeg, -1.04, 0.52);
+  limb(FAR_ARM, COLOR.farArm, -0.24);
 
-  // 背帆（最後面）＋ 骨條
-  const sailZ = -0.18 * SCALE;
-  add(cut(SAIL, COLOR.sail, { z: -0.18 }));
-  for (const [x0, y0, x1, y1] of SAIL_RIBS) {
-    // 骨條從帆緣稍微往內縮一點開始，才不會戳出帆緣
-    const root: Point = [x0 + (x1 - x0) * 0.04, y0 + (y1 - y0) * 0.04];
-    const wide = intersect(
-      SAIL,
-      strip(
-        [
-          [root[0] + 15, root[1] + 3],
-          [x1 + 17, y1],
-        ],
-        17,
-      ),
+  // 身體：中間一片（連著背帆）＋前後兩片殼
+  add(cut(TORSO, COLOR.body, { z: 0 }));
+  for (const z of [0.18, -0.18]) {
+    const shell = cut(BODY, COLOR.body, { z });
+    tintTopEdges(shell, COLOR.topEdge);
+    add(shell);
+  }
+
+  // 背帆：尖端深、往背部一層層變淺；帆骨直直指向每個尖頂。貼在中間那片的兩面，帆根被殼蓋住
+  bothFaces(0, 0, each([SAIL], COLOR.sailTip));
+  COLOR.sailBands.forEach((color, i) => {
+    const shifted = smooth(
+      SAIL.map(([x, y]): Point => [x + BAND_SHIFT[0] * (i + 1), y + BAND_SHIFT[1] * (i + 1)]),
     );
-    const narrow = intersect(
-      SAIL,
-      strip(
-        [
-          [root[0], root[1]],
-          [x1, y1],
-        ],
-        9,
+    bothFaces(0, i + 1, each(clipTo(shifted, SAIL), color));
+  });
+  const ribs = SAIL_RIBS.flatMap(([a, b]) => {
+    const piece = intersect(SAIL, strip([a, b], 9));
+    return piece.length >= 3 ? [piece] : [];
+  });
+  bothFaces(0, COLOR.sailBands.length + 1, each(ribs, COLOR.rib));
+
+  // 腹部：尾巴尖到胸口同一塊印花、同一套斜紋，貼在殼的外面
+  shellFaces(0, each([UNDER], COLOR.belly));
+  shellFaces(1, each(bellyStripes(), COLOR.bellyStripe));
+
+  // 嘴巴裡面（粉紅＋舌頭）夾在中間，下顎是三片疊起來的另一件
+  add(
+    place(
+      card(
+        MOUTH.map((p) => toWorld(p)),
+        COLOR.mouth,
+        0.012,
+        COLOR.mouth,
       ),
-    );
-    bothSides(sailZ, 0.004, (z) => decal(wide, COLOR.ribWide, z));
-    bothSides(sailZ, 0.009, (z) => decal(narrow, COLOR.ribNarrow, z));
-  }
+      0,
+      0,
+      0,
+    ),
+  );
+  const [tx, ty] = toWorld([875, 380]);
+  add(
+    place(
+      card(ellipse(tx, ty, 0.45 * SCALE, 0.15 * SCALE, 14), COLOR.tongue, 0.016, COLOR.tongue),
+      0,
+      0,
+      0,
+    ),
+  );
+  for (const z of [-0.18, 0, 0.18]) add(cut(JAW, COLOR.body, { z }));
+  shellFaces(1, each(JAW_TEETH, COLOR.white));
 
-  // 尾巴下緣＋深色橫紋
-  const tailZ = -0.05 * SCALE;
-  add(cut(TAIL, COLOR.tail, { z: -0.05 }));
-  for (let x = 195; x < 520; x += 44) {
-    const stripe = intersect(
-      TAIL,
-      strip(
-        [
-          [x, 660],
-          [x + 34, 732],
-        ],
-        11,
-      ),
-    );
-    if (stripe.length >= 3) bothSides(tailZ, 0.004, (z) => decal(stripe, COLOR.tailStripe, z));
-  }
-
-  // 遠側的腳與手臂（比身體更靠後，落在地面上）
-  add(cut(FAR_FOOT, COLOR.farFoot, { z: -1.1, drop: 0.52 }));
-  add(...white(FAR_FOOT_CLAWS, -0.96, 0.52));
-  add(cut(FAR_ARM, COLOR.farArm, { z: -0.6, drop: 0.2 }));
-  add(...white(FAR_ARM_CLAWS, -0.46, 0.2));
-
-  // 身體：頭、頸、背、尾、近側的腿是同一片
-  add(cut(BODY, COLOR.body, { z: 0 }));
-  const thigh = intersect(BODY, THIGH);
-  bothSides(0, 0.006, (z) => decal(thigh, COLOR.thigh, z));
-  for (const line of HEAD_LINES) {
-    const band = strip(line.points, line.width);
-    bothSides(0, 0.01, (z) => decal(band, COLOR.highlight, z));
-  }
-
-  // 肚皮與一條一條的腹帶
-  add(cut(BELLY, COLOR.belly, { z: 0.14 }));
-  const bellyFront = 0.14 * SCALE + THICKNESS / 2;
-  for (let y = 420; y < 660; y += 46) {
-    const left: Point[] = [
-      [630, y + 18],
-      [735, y],
-      [735, y + 23],
-      [630, y + 40],
-    ];
-    const right: Point[] = [
-      [735, y],
-      [860, y + 18],
-      [860, y + 40],
-      [735, y + 23],
-    ];
-    for (const half of [left, right]) {
-      const band = intersect(BELLY, half);
-      if (band.length >= 3) add(decal(band, COLOR.bellyBand, bellyFront + 0.004));
-    }
-  }
-
-  // 臉：眼睛、眉、牙
-  const eyeZ = 0.15 * SCALE;
-  const eye = (cx: number, cy: number, r: number, color: string, z: number) => {
-    const ring = ellipse(cx, cy, r, r, 18).map((p): Point => [p[0], p[1]]);
-    add(place(card(ring, color, 0.014), 0, 0, z));
+  // 臉：眼睛（白、瞳、反光）、眉、牙、鼻孔，兩側都有
+  const disc = (cx: number, cy: number, r: number, color: string) => (z: number) => {
+    const [x, y] = toWorld([cx, cy]);
+    return [place(card(ellipse(x, y, r * SCALE, r * SCALE, 18), color, DECAL, color), 0, 0, z)];
   };
-  const [ex, ey] = toWorld([860, 285]);
-  eye(ex, ey, 0.21 * SCALE, COLOR.eye, eyeZ);
-  const [px, py] = toWorld([866, 285]);
-  eye(px, py, 0.1 * SCALE, COLOR.pupil, eyeZ + 0.012);
-  const [hx, hy] = toWorld([863, 281]);
-  eye(hx, hy, 0.03 * SCALE, COLOR.eye, eyeZ + 0.022);
-  add(cut(BROW, COLOR.ink, { z: 0.16, thickness: 0.012 }));
-  add(...white(FACE_TEETH, 0.15));
-  const [nx, ny] = toWorld([948, 303]);
-  eye(nx, ny, 0.06 * SCALE, COLOR.ink, front);
+  shellFaces(0, disc(860, 285, 0.21, COLOR.eye));
+  shellFaces(1, disc(866, 285, 0.1, COLOR.pupil));
+  shellFaces(2, disc(863, 281, 0.03, COLOR.eye));
+  shellFaces(0, each([BROW], COLOR.ink));
+  shellFaces(1, each(UPPER_TEETH, COLOR.white));
+  shellFaces(0, disc(948, 303, 0.06, COLOR.ink));
 
-  // 近側的腳趾與手臂
-  add(...white(FOOT_CLAWS, 0.14));
-  add(cut(NEAR_ARM, COLOR.nearArm, { z: 0.3 }));
-  add(...white(NEAR_ARM_CLAWS, 0.44));
+  // 近側的腿與手臂：獨立的紙片，疊在殼的前面
+  limb(NEAR_LEG, COLOR.nearLimb, 0.48);
+  limb(NEAR_ARM, COLOR.nearLimb, 0.56);
 
   return {
     figure: merge(parts),

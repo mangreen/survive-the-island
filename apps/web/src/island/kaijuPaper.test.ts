@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from '../paper/cut';
-import { intersect, strip } from './kaijuPaper';
+import {
+  SAIL,
+  UNDER,
+  bellyStripes,
+  clipTo,
+  intersect,
+  paperKaiju,
+  smooth,
+  strip,
+} from './kaijuPaper';
 
 const area = (points: readonly Point[]): number =>
   Math.abs(
@@ -73,5 +82,65 @@ describe('紙雕脊龍的剪紙小工具', () => {
       2,
     );
     expect(area(band)).toBeCloseTo(20);
+  });
+
+  it('凹的裁框也能裁：「U」形被整塊方框裁，面積等於重疊的部分', () => {
+    const u: Point[] = [
+      [0, 0],
+      [6, 0],
+      [6, 4],
+      [4, 4],
+      [4, 2],
+      [2, 2],
+      [2, 4],
+      [0, 4],
+    ];
+    const box: Point[] = [
+      [-1, -1],
+      [7, -1],
+      [7, 3],
+      [-1, 3],
+    ];
+    const pieces = clipTo(box, u);
+    // U 在 y<3 的部分：底 6x2 加兩支 2x1
+    expect(pieces.reduce((sum, piece) => sum + area(piece), 0)).toBeCloseTo(16);
+  });
+
+  it('削圓的角不會讓多邊形變大', () => {
+    const rounded = smooth(SAIL);
+    expect(rounded.length).toBeGreaterThan(SAIL.length);
+    expect(area(rounded)).toBeLessThanOrEqual(area(SAIL));
+  });
+
+  it('腹部斜紋從尾巴一路排到胸口，每一條都落在腹部印花的範圍內', () => {
+    const stripes = bellyStripes();
+    expect(stripes.length).toBeGreaterThan(20);
+    const xs = UNDER.map((p) => p[0]);
+    const ys = UNDER.map((p) => p[1]);
+    for (const piece of stripes) {
+      for (const [x, y] of piece) {
+        expect(x).toBeGreaterThanOrEqual(Math.min(...xs) - 0.5);
+        expect(x).toBeLessThanOrEqual(Math.max(...xs) + 0.5);
+        expect(y).toBeGreaterThanOrEqual(Math.min(...ys) - 0.5);
+        expect(y).toBeLessThanOrEqual(Math.max(...ys) + 0.5);
+      }
+    }
+    // 尾巴那段（x<400、y>650）與胸口那段（y<500）都有紋
+    const center = (piece: Point[]) => [
+      piece.reduce((s, p) => s + p[0], 0) / piece.length,
+      piece.reduce((s, p) => s + p[1], 0) / piece.length,
+    ];
+    expect(stripes.some((piece) => center(piece)[0]! < 400)).toBe(true);
+    expect(stripes.some((piece) => center(piece)[1]! < 500)).toBe(true);
+  });
+
+  it('站姿紙偶整隻不空、落在地面附近，而且兩側的厚度（z）對稱地放得進一格', () => {
+    const { figure } = paperKaiju();
+    figure.computeBoundingBox();
+    const { min, max } = figure.boundingBox!;
+    expect(min.y).toBeGreaterThan(-0.1);
+    expect(min.y).toBeLessThan(0.05);
+    expect(max.y - min.y).toBeGreaterThan(0.8);
+    expect(max.z - min.z).toBeLessThan(0.6);
   });
 });
