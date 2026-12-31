@@ -64,13 +64,17 @@ function lavaStreaks(
 }
 const base = (): THREE.BufferGeometry => rock(slab(hexagon(1.0), PALETTE.volcanoRock, 0, 0.12));
 
-/** 火山口上方一串往上飄的煙 */
+/** 火山口上方一串往上飄的煙：離火山口越遠越大（[x, 高於山頂, 半徑]，由下往上） */
+export const SMOKE_PUFFS: readonly (readonly [number, number, number])[] = [
+  [0.0, 0.22, 0.1],
+  [0.08, 0.45, 0.14],
+  [-0.04, 0.73, 0.19],
+];
+
 const smokeAbove = (top: number): THREE.BufferGeometry[] =>
-  [
-    [0.0, top + 0.26, 0.17],
-    [0.1, top + 0.48, 0.14],
-    [-0.02, top + 0.68, 0.11],
-  ].map(([x, y, r]) => rock(card(ellipse(x!, y!, r!, r! * 0.8, 10), '#c3b3ab', 0.07)));
+  SMOKE_PUFFS.map(([x, rise, r]) =>
+    rock(card(ellipse(x, top + rise, r, r * 0.8, 10), '#c3b3ab', 0.07)),
+  );
 
 /** 一疊由寬到窄的岩石層；回傳每層的半徑與頂面高度，給岩漿細條用 */
 function stackOf(
