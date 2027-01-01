@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from '../paper/cut';
-import { kaijuDesign } from './kaiju';
 import {
   SAIL,
   WATERLINE,
   bellyCentre,
-  crossing,
-  waterRing,
   waterlineAt,
   UNDER,
   bellyStripes,
@@ -141,9 +138,9 @@ describe('紙雕脊龍的剪紙小工具', () => {
   });
 
   it('站姿紙偶整隻不空：腳底在水面下一個水位的深度，整隻夠高、前後厚度放得進一格', () => {
-    const { figure } = paperKaiju();
-    figure.computeBoundingBox();
-    const { min, max } = figure.boundingBox!;
+    const { paper } = paperKaiju();
+    paper.computeBoundingBox();
+    const { min, max } = paper.boundingBox!;
     // 最淺的水位蓋住腳掌：腳底在水面下約 0.6 個原畫單位（×縮放 0.29）
     expect(min.y).toBeCloseTo(-WATERLINE.feet * 0.29, 1);
     expect(max.y - min.y).toBeGreaterThan(0.8);
@@ -205,46 +202,5 @@ describe('紙雕脊龍的剪紙小工具', () => {
     for (let i = 1; i <= 11; i++) {
       expect(waterlineAt(i / 11)).toBeGreaterThan(waterlineAt((i - 1) / 11));
     }
-  });
-
-  it('水平線切多邊形：量得出最左與最右', () => {
-    const box: Point[] = [
-      [10, 0],
-      [30, 0],
-      [30, 20],
-      [10, 20],
-    ];
-    expect(crossing(box, 10)).toEqual([10, 30]);
-    expect(crossing(box, 50)).toBeNull();
-  });
-
-  it('水紋圈依水位量身：最淺圈住腳掌，最深圈住頭與帆；都圈得住橫切面', () => {
-    const feet = waterRing(WATERLINE.feet);
-    const head = waterRing(WATERLINE.head);
-    expect(head.rx).toBeGreaterThan(feet.rx);
-    // 圈的中心在身體中段之間：最淺在雙腳之間，最深在頭與帆之間（偏前）
-    expect(head.dx).toBeGreaterThan(feet.dx - 0.05);
-    for (const ring of [feet, head]) {
-      expect(ring.rx).toBeGreaterThan(0.4);
-      expect(ring.rz).toBeGreaterThan(0.2);
-      expect(ring.rx).toBeLessThan(1.2);
-    }
-  });
-
-  it('站在海裡：水面以下整個切掉，越深露出得越少', () => {
-    const tops: number[] = [];
-    for (const depth of [0, 0.25, 0.5, 0.75, 1]) {
-      const geometry = kaijuDesign(depth);
-      const position = geometry.getAttribute('position');
-      let [low, high] = [Infinity, -Infinity];
-      for (let i = 0; i < position.count; i++) {
-        low = Math.min(low, position.getY(i));
-        high = Math.max(high, position.getY(i));
-      }
-      // 水面是 y=0：沒有任何東西在水面以下
-      expect(low).toBeGreaterThan(-1e-4);
-      tops.push(high);
-    }
-    for (let i = 1; i < tops.length; i++) expect(tops[i]!).toBeLessThan(tops[i - 1]!);
   });
 });

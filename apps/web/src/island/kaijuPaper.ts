@@ -11,7 +11,8 @@
  */
 import * as THREE from 'three';
 import { card, ellipse, merge, place, type Point } from '../paper/cut';
-import type { RingFit } from '../paper/seaBodies';
+import type { SkinKind } from '../paper/skins';
+import { SEA_LEVELS } from '../scene/seaStyles';
 
 /** 原畫 100 像素 = 1 單位；縮成遊戲裡一隻怪獸的大小 */
 const SCALE = 0.29;
@@ -742,6 +743,59 @@ export function bellyStripes(): Point[][] {
   return out;
 }
 
+/** 外觀選項（使用者可在 ?designs 開關比較）：紙厚亮邊的強度、皮膚紋理 */
+export interface KaijuLook {
+  /** 0 關、1 淡、2 亮：背線（頭到尾）與四肢輪廓的紙厚打一點光 */
+  readonly rim: 0 | 1 | 2;
+  /** 皮膚貼紋理（身體殼、下顎、四肢）；null 是素色紙 */
+  readonly skin: SkinKind | null;
+}
+export const PLAIN_LOOK: KaijuLook = { rim: 0, skin: null };
+
+/** 亮邊的顏色與每一檔往亮色靠多少（0..1） */
+export const RIM_LIGHT = '#dcbcff';
+export const RIM_STRENGTH = [0, 0.38, 0.72] as const;
+
+/** 貼皮膚的紙：底色提亮，紋理的明暗（乘在底色上）才看得出來 */
+export const SKIN_BOOST = 1.8;
+function brighten(geometry: THREE.BufferGeometry, factor: number): void {
+  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
+  for (let i = 0; i < color.count; i++)
+    color.setXYZ(
+      i,
+      Math.min(1, color.getX(i) * factor),
+      Math.min(1, color.getY(i) * factor),
+      Math.min(1, color.getZ(i) * factor),
+    );
+}
+
+/**
+ * 把紙的厚度（側面）染亮：'back' 只染朝上的側面（背線、頭頂、尾巴上緣），
+ * 'outline' 染整圈輪廓（四肢），朝下的腳底不染。
+ */
+export function glowEdges(
+  geometry: THREE.BufferGeometry,
+  where: 'back' | 'outline',
+  strength: number,
+): void {
+  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
+  const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
+  const target = new THREE.Color(RIM_LIGHT);
+  const current = new THREE.Color();
+  for (let i = 0; i < color.count; i++) {
+    // 正反面（法線沿 z）不染，只染側面
+    if (Math.abs(normal.getZ(i)) > 0.5) continue;
+    const ny = normal.getY(i);
+    const weight =
+      where === 'back'
+        ? THREE.MathUtils.smoothstep(ny, 0.15, 0.55)
+        : THREE.MathUtils.smoothstep(ny, -0.6, 0);
+    if (weight <= 0) continue;
+    current.fromBufferAttribute(color, i).lerp(target, weight * strength);
+    color.setXYZ(i, current.r, current.g, current.b);
+  }
+}
+
 interface Cut {
   /** 深度（原畫單位，往前為正） */
   readonly z: number;
@@ -787,66 +841,28 @@ export const WATERLINE = { feet: 0.6, head: 3.925 } as const;
 export const waterlineAt = (depth: number): number =>
   WATERLINE.feet + (WATERLINE.head - WATERLINE.feet) * Math.min(1, Math.max(0, depth));
 
-/** 水平線 y 切過多邊形：回傳切到的最左與最右 x；沒切到回傳 null */
-export function crossing(points: readonly Point[], y: number): [number, number] | null {
-  let low = Infinity;
-  let high = -Infinity;
-  points.forEach(([x0, y0], i) => {
-    const [x1, y1] = points[(i + 1) % points.length]!;
-    if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
-      const x = x0 + ((y - y0) / (y1 - y0)) * (x1 - x0);
-      low = Math.min(low, x);
-      high = Math.max(high, x);
-    }
-  });
-  return low <= high ? [low, high] : null;
-}
-
-/** 每一片紙的外形、中心深度（遊戲單位）、往下挪的量：算水位橫切面用 */
-const SHEETS: readonly { points: readonly Point[]; z: number; drop: number }[] = [
-  { points: TORSO, z: 0, drop: 0 },
-  { points: BODY, z: SHELL, drop: 0 },
-  { points: BODY, z: -SHELL, drop: 0 },
-  { points: JAW, z: SHELL, drop: 0 },
-  { points: JAW, z: -SHELL, drop: 0 },
-  { points: FAR_LEG.outline, z: LIMB_Z.farLeg * SCALE, drop: FAR_LEG_DROP },
-  { points: FAR_ARM.outline, z: LIMB_Z.farArm * SCALE, drop: 0 },
-  { points: NEAR_LEG.outline, z: LIMB_Z.nearLeg * SCALE, drop: 0 },
-  { points: NEAR_ARM.outline, z: LIMB_Z.nearArm * SCALE, drop: 0 },
-];
-
-/** 水紋圈：圍住水面那一圈的身體橫切面（水位越高，圈越往身體中段、越寬） */
-export function waterRing(waterline: number): RingFit {
-  const row = GROUND_Y - waterline * 100;
-  let [left, right, back, front] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const { points, z, drop } of SHEETS) {
-    const span = crossing(points, row - drop * 100);
-    if (!span) continue;
-    left = Math.min(left, ((span[0] - ORIGIN_X) / 100) * SCALE);
-    right = Math.max(right, ((span[1] - ORIGIN_X) / 100) * SCALE);
-    back = Math.min(back, z - THICKNESS / 2);
-    front = Math.max(front, z + THICKNESS / 2);
-  }
-  if (!Number.isFinite(left)) return { rx: 0.62, rz: 0.42, dx: 0.1, dz: -0.08 };
-  const rx = (right - left) / 2 + 0.1;
-  return {
-    rx,
-    rz: Math.max((front - back) / 2 + 0.1, rx * 0.66),
-    dx: (left + right) / 2,
-    dz: (back + front) / 2,
-  };
-}
+/** 第 level 圈（0 登陸格 … SEA_LEVELS-1 海中央）的水位（原畫單位） */
+export const levelWaterline = (level: number): number => waterlineAt(level / (SEA_LEVELS - 1));
 
 // ───────────── 組起來 ─────────────
 
-/** depth：所在海格的深淺，0 是登陸格（水蓋腳掌）、1 是海中央（只露頭） */
-export function paperKaiju(depth = 0): {
-  figure: THREE.BufferGeometry;
-  ring: RingFit;
-  lean: number;
-} {
-  const waterline = waterlineAt(depth);
+/**
+ * level：所在海格的等高線圈數，0 是登陸格（水蓋腳掌）、SEA_LEVELS-1 是海中央（只露頭）。
+ * 回傳沒有後仰、沒有水紋圈的身體（水面在 y=0）；有皮膚紋理時身體殼與四肢另成一個幾何（用皮膚材質）。
+ */
+export function paperKaiju(
+  level = 0,
+  look: KaijuLook = PLAIN_LOOK,
+): { paper: THREE.BufferGeometry; skin: THREE.BufferGeometry | null } {
+  const waterline = levelWaterline(level);
   const parts: THREE.BufferGeometry[] = [];
+  const skinParts: THREE.BufferGeometry[] = [];
+  /** 身體殼、下顎、四肢：可以亮邊、可以貼皮膚 */
+  const surface = (geometry: THREE.BufferGeometry, rim: 'back' | 'outline' | null) => {
+    if (look.skin) brighten(geometry, SKIN_BOOST);
+    if (rim && look.rim > 0) glowEdges(geometry, rim, RIM_STRENGTH[look.rim]);
+    (look.skin ? skinParts : parts).push(geometry);
+  };
   const add = (...geometries: THREE.BufferGeometry[]) => parts.push(...geometries);
 
   /** 一片紙的兩面都貼上細節：centre 是紙的中心 z，k 是第幾層 */
@@ -864,7 +880,7 @@ export function paperKaiju(depth = 0): {
 
   // 遠側的腿與手臂：比身體更靠後
   const limb = (shape: Limb, color: string, z: number, drop = 0) => {
-    add(cut(shape.outline, color, { z, drop }));
+    surface(cut(shape.outline, color, { z, drop }), 'outline');
     const centre = z * SCALE;
     // 爪面印白：只留爪子與肢體重疊的部分，所以邊緣和肢體輪廓齊平
     const clawFaces = shape.claws.flatMap((claw) => {
@@ -878,9 +894,7 @@ export function paperKaiju(depth = 0): {
 
   // 身體：中間一片（連著背帆）＋前後兩片殼
   add(cut(TORSO, COLOR.body, { z: 0 }));
-  for (const z of [0.18, -0.18]) {
-    add(cut(BODY, COLOR.body, { z }));
-  }
+  for (const z of [0.18, -0.18]) surface(cut(BODY, COLOR.body, { z }), 'back');
 
   // 背帆：尖端深、往背部一層層變淺；帆骨直直指向每個尖頂。貼在中間那片的兩面，帆根被殼蓋住
   bothFaces(0, 0, each([SAIL], COLOR.sailTip));
@@ -923,7 +937,7 @@ export function paperKaiju(depth = 0): {
       0,
     ),
   );
-  for (const z of [-0.18, 0, 0.18]) add(cut(JAW, COLOR.body, { z }));
+  for (const z of [-0.18, 0, 0.18]) surface(cut(JAW, COLOR.body, { z }), null);
   shellFaces(1, each(JAW_TEETH, COLOR.white));
 
   // 臉：眼睛（白、瞳、反光）、眉、牙、鼻孔，兩側都有
@@ -943,7 +957,9 @@ export function paperKaiju(depth = 0): {
   limb(NEAR_ARM, COLOR.nearLimb, LIMB_Z.nearArm);
 
   // 水面在 y=0：整隻往下沉到水位那麼深（水面以下被海面擋住）
-  const figure = merge(parts);
-  figure.translate(0, -waterline * SCALE, 0);
-  return { figure, ring: waterRing(waterline), lean: 0.42 };
+  const paper = merge(parts);
+  paper.translate(0, -waterline * SCALE, 0);
+  const skin = skinParts.length > 0 ? merge(skinParts) : null;
+  skin?.translate(0, -waterline * SCALE, 0);
+  return { paper, skin };
 }

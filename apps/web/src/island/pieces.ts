@@ -4,12 +4,10 @@
  */
 import type * as THREE from 'three';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
-import { SEA_LEVELS } from '../scene/seaStyles';
-import { kaijuDesign } from './kaiju';
+import { kaijuGeometry } from './kaijuSea';
 
 /** ring：所在海格的等高線圈數（0 最淺 … SEA_LEVELS-1 海中央）；水位跟著圈走 */
-export const kaiju = (ring = 0): THREE.BufferGeometry =>
-  kaijuDesign(ring / (SEA_LEVELS - 1));
+export const kaiju = (ring = 0): THREE.BufferGeometry => kaijuGeometry(ring);
 
 /** 三座火山各一種造型，依噴發（翻出）的順序：第 1、2、3 座 */
 export const VOLCANO_VARIANTS = VOLCANO_DESIGNS.length;
