@@ -6,6 +6,7 @@
  */
 import type * as THREE from 'three';
 import { addBend, bendGeometry, densify, type Bend } from './bend';
+import { clipBelow } from './clip';
 import { card as rawCard, ellipse, merge, withWater, type Point } from './cut';
 import { PALETTE } from './palette';
 import { ribbon, ripple } from './pieces';
@@ -97,8 +98,11 @@ export function onWater(
   figure: THREE.BufferGeometry,
   ring: RingFit,
   lean = 0.42,
+  /** 水面以下的身體整個切掉（站在深水裡：只有一部分露出水面） */
+  cutBelow = false,
 ): THREE.BufferGeometry {
-  return withWater(leanBack(figure, lean), ringOf(ring));
+  const leaned = leanBack(figure, lean);
+  return withWater(cutBelow ? clipBelow(leaned) : leaned, ringOf(ring));
 }
 
 function finish(

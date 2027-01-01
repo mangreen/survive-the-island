@@ -19,7 +19,8 @@ import {
   shareCell,
 } from '../scene/layout';
 import { ISLE_TOP } from '../scene/isles';
-import { CAMPS, toWorld, type Hex } from './board';
+import { depthAt, levelOf, SEA_LEVELS } from '../scene/seaStyles';
+import { CAMPS, ISLE_SHALLOWS, toWorld, type Hex } from './board';
 
 export type IslandCreatureKind = 'serpent' | 'shark' | 'kaiju';
 
@@ -42,10 +43,21 @@ export type IslandPiece =
   | (Spot & {
       readonly kind: 'creature';
       readonly creature: IslandCreatureKind;
+      /** 所在海格的等高線圈數（怪獸依它決定水淹多高） */
+      readonly ring: number;
       readonly key: string;
     })
   | (Spot & { readonly kind: 'volcano'; readonly variant: number; readonly key: string })
   | (Spot & { readonly kind: 'flame'; readonly key: string });
+
+/**
+ * 這一格的海有多深：海面等高線的第幾圈（0 最淺、SEA_LEVELS-1 海中央）。
+ * 和畫在地上的等高線是同一個公式，所以怪獸的水位會和腳下那圈海的顏色一致；登陸格都是第 0 圈。
+ */
+export const seaRing = (cell: string): number => {
+  const { x, z } = toWorld(hexOf(cell));
+  return levelOf(depthAt(x, z, ISLE_SHALLOWS), SEA_LEVELS);
+};
 
 const hexOf = (cell: string): Hex => {
   const [c, r] = cell.split(',').map(Number) as [number, number];
@@ -142,6 +154,7 @@ export function arrangeIsland(view: IslandView): IslandPiece[] {
         placed.push({
           kind: 'creature',
           creature: item.creature,
+          ring: seaRing(cell),
           x: spot.x + shift.x * size,
           y: spot.y,
           z: spot.z + shift.z * size,

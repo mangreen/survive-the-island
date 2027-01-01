@@ -149,7 +149,9 @@ export function createIslandScene(
       piece.kind === 'explorer'
         ? `explorer ${piece.color} ${piece.habitat}`
         : piece.kind === 'creature'
-          ? piece.creature
+          ? piece.creature === 'kaiju'
+            ? `kaiju ${piece.ring}`
+            : piece.creature
           : piece.kind === 'volcano'
             ? `volcano ${piece.variant % VOLCANO_VARIANTS}`
             : piece.kind;
@@ -163,7 +165,7 @@ export function createIslandScene(
       else if (piece.kind === 'volcano') geometry = volcano(piece.variant);
       else if (piece.creature === 'serpent') geometry = serpent();
       else if (piece.creature === 'shark') geometry = shark();
-      else geometry = kaiju();
+      else geometry = kaiju(piece.ring);
       geometries.set(name, geometry);
     }
     return geometry;

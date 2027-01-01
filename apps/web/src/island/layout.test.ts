@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createIslandGame, islandView, type IslandView } from '@sti/rules/island';
 import { CAMPS, toWorld } from './board';
 import { campOutward } from '../scene/layout';
-import { arrangeIsland } from './layout';
+import { SEA_LEVELS } from '../scene/seaStyles';
+import { LANDING_CELLS, hexKey } from './board';
+import { arrangeIsland, seaRing } from './layout';
 
 const opening = islandView(createIslandGame({ playerCount: 3 }, [7, 4, 2, 6]), 0);
 const [tileCell, tileCell2] = opening.tiles.map((tile) => tile.cell) as [string, string];
@@ -112,5 +114,18 @@ describe('Island 棋子排版', () => {
 
   it('排版是固定的：同一局面排兩次結果一樣', () => {
     expect(arrangeIsland(view)).toEqual(pieces);
+  });
+
+  it('海有深淺：登陸格最淺（第 0 圈）、海中央最深，怪獸帶著所在格的圈數', () => {
+    for (const cell of LANDING_CELLS.flat()) expect(seaRing(hexKey(cell))).toBe(0);
+    expect(seaRing('0,0')).toBe(SEA_LEVELS - 1);
+    // 整張棋盤的圈數都在範圍內，而且淺的與深的都有
+    const rings = new Set(
+      Array.from({ length: 13 }, (_, i) => seaRing(`${(i % 2 === 0 ? -10 : -11) + 0},${i - 6}`)),
+    );
+    expect(Math.min(...rings)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...rings)).toBeLessThan(SEA_LEVELS);
+    // 登陸格上的怪獸最淺
+    expect(byKey.get('creature:2')).toMatchObject({ ring: 0 });
   });
 });
