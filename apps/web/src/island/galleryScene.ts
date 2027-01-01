@@ -14,7 +14,8 @@ import {
   createWaterMaterial,
   surfaceDetail,
 } from '../paper/material';
-import { SKIN_KINDS, createSkinTextures, applySkin, type SkinKind } from '../paper/skins';
+import { createKaijuMaterials } from './kaijuMaterials';
+import type { KaijuLook } from './kaijuLook';
 import { PALETTE } from '../paper/palette';
 import { createStrengthData } from '../paper/strengthMap';
 import { fitCamera } from '../scene/fitCamera';
@@ -25,8 +26,9 @@ import { GROUND_SIZE, createIslandSeaTexture } from './ground';
 export interface GalleryMaterials {
   readonly paper: THREE.Material;
   readonly water: THREE.Material;
-  /** 怪獸皮膚：貼紋理的紙（用 setSkin 換貼圖） */
-  readonly skin: THREE.Material;
+  /** 怪獸的身體殼與四肢、腹帶：反光、膚色、皮膚紋理都在這兩個材質上（用 setLook 切換） */
+  readonly body: THREE.Material;
+  readonly belly: THREE.Material;
 }
 export interface GalleryItem {
   readonly label: string;
@@ -54,8 +56,8 @@ export interface GalleryScene {
   focus(row: number, column: number): void;
   /** 參數變了：更新每個物件與標籤 */
   refresh(): void;
-  /** 換怪獸皮膚的貼圖 */
-  setSkin(kind: SkinKind): void;
+  /** 套用怪獸的外觀選項（紙厚反光、皮膚紋理、膚色；只換材質設定） */
+  setLook(look: KaijuLook): void;
   resetView(): void;
   dispose(): void;
 }
@@ -96,12 +98,13 @@ export function createGalleryScene(
   const landDetail = surfaceDetail(surfaceTexture, strengthTexture, 5);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
   const water = createWaterMaterial(grain, landDetail);
-  const skinTextures = Object.fromEntries(
-    SKIN_KINDS.map((kind) => [kind, createSkinTextures(kind)]),
-  ) as Record<SkinKind, ReturnType<typeof createSkinTextures>>;
-  const skin = createPaperMaterial({ vertexColors: true, bumpScale: 3 }, landDetail);
-  applySkin(skin, SKIN_KINDS[0], skinTextures[SKIN_KINDS[0]]);
-  const materials: GalleryMaterials = { paper, water, skin };
+  const kaijuMaterials = createKaijuMaterials(grain, landDetail, sun.position);
+  const materials: GalleryMaterials = {
+    paper,
+    water,
+    body: kaijuMaterials.body,
+    belly: kaijuMaterials.belly,
+  };
   const seaTexture = createIslandSeaTexture();
   const sea = new THREE.Mesh(
     textured(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2), 'water'),
@@ -270,8 +273,8 @@ export function createGalleryScene(
       );
       updateLabels();
     },
-    setSkin(kind) {
-      applySkin(skin, kind, skinTextures[kind]);
+    setLook(look) {
+      kaijuMaterials.apply(look);
     },
     resetView,
     dispose() {
@@ -285,11 +288,7 @@ export function createGalleryScene(
       seaTexture.dispose();
       paper.dispose();
       water.dispose();
-      skin.dispose();
-      for (const textures of Object.values(skinTextures)) {
-        textures.color.dispose();
-        textures.bump.dispose();
-      }
+      kaijuMaterials.dispose();
       grain.dispose();
       surfaceTexture.dispose();
       strengthTexture.dispose();

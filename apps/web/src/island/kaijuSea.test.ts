@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { SEA_LEVELS } from '../scene/seaStyles';
-import { PLAIN_LOOK, levelWaterline, paperKaiju, type KaijuLook } from './kaijuPaper';
-import { KAIJU_SEA, kaijuBody, kaijuGeometry, measureFit, seaTable, type SeaFit } from './kaijuSea';
+import { levelWaterline, paperKaiju } from './kaijuPaper';
+import {
+  KAIJU_SEA,
+  bodyGeometries,
+  kaijuBody,
+  kaijuGeometry,
+  measureFit,
+  seaTable,
+  type SeaFit,
+} from './kaijuSea';
 
 const LEVELS = Array.from({ length: SEA_LEVELS }, (_, i) => i);
 
 /** 水面（y=0）那一圈的切口點（x, z） */
-function cutPoints(level: number, look: KaijuLook = PLAIN_LOOK): [number, number][] {
-  const { paper, skin } = kaijuBody(level, look);
+function cutPoints(level: number): [number, number][] {
   const points: [number, number][] = [];
-  for (const geometry of [paper, skin]) {
-    if (!geometry) continue;
+  for (const geometry of bodyGeometries(kaijuBody(level))) {
     const position = geometry.getAttribute('position');
     for (let i = 0; i < position.count; i++)
       if (Math.abs(position.getY(i)) < 1e-3) points.push([position.getX(i), position.getZ(i)]);
@@ -18,8 +24,10 @@ function cutPoints(level: number, look: KaijuLook = PLAIN_LOOK): [number, number
   return points;
 }
 
+/** 使用者用眼睛調的，允許差 5%（第 0 圈最邊緣的切口點差 1%） */
+const TOLERANCE = 1.05;
 const inside = ({ rx, rz, kx, kz }: SeaFit, [x, z]: [number, number]) =>
-  ((x + kx) / rx) ** 2 + ((z + kz) / rz) ** 2 <= 1 + 1e-6;
+  ((x + kx) / rx) ** 2 + ((z + kz) / rz) ** 2 <= TOLERANCE;
 
 describe('怪獸站在海裡', () => {
   it('每一圈（等高線）都有一組水紋圈參數，數值在合理範圍', () => {
@@ -41,8 +49,7 @@ describe('怪獸站在海裡', () => {
   });
 
   it('量測：剛好圈住所有切口點，而且圈比切口大一圈', () => {
-    const { paper, skin } = kaijuBody(0);
-    const fit = measureFit([paper, ...(skin ? [skin] : [])]);
+    const fit = measureFit(bodyGeometries(kaijuBody(0)));
     const points = cutPoints(0);
     for (const point of points) expect(inside(fit, point)).toBe(true);
     const xs = points.map((p) => p[0]);
@@ -88,54 +95,24 @@ describe('參數表文字（面板的「複製」）', () => {
   });
 });
 
-describe('怪獸外觀選項：紙厚亮邊與皮膚紋理', () => {
-  const colors = (look: KaijuLook) => {
-    const { paper, skin } = paperKaiju(0, look);
-    return [paper, skin].flatMap((g) => (g ? [Array.from(g.getAttribute('color').array)] : []));
-  };
-
-  it('預設是素色紙：沒有皮膚幾何，遊戲幾何只有紙與水兩組', () => {
-    expect(paperKaiju(0).skin).toBeNull();
+describe('怪獸幾何分三件，遊戲用一個幾何、四組材質', () => {
+  it('紙、身體、腹帶各有頂點；遊戲幾何 groups 是 0 紙、1 水、2 身體、3 腹帶', () => {
+    const parts = paperKaiju(0);
+    for (const geometry of [parts.paper, parts.body, parts.belly])
+      expect(geometry.getAttribute('position').count).toBeGreaterThan(100);
     const groups = kaijuGeometry(0).groups.map((group) => group.materialIndex);
-    expect(new Set(groups)).toEqual(new Set([0, 1]));
+    expect(new Set(groups)).toEqual(new Set([0, 1, 2, 3]));
   });
 
-  it('亮邊：只改頂點顏色，輪廓（頂點位置）不變；越亮越淺', () => {
-    const plain = paperKaiju(0, PLAIN_LOOK).paper;
-    const soft = paperKaiju(0, { rim: 1, skin: null }).paper;
-    const bright = paperKaiju(0, { rim: 2, skin: null }).paper;
-    expect(Array.from(soft.getAttribute('position').array)).toEqual(
-      Array.from(plain.getAttribute('position').array),
-    );
-    const sum = (g: typeof plain) =>
-      Array.from(g.getAttribute('color').array).reduce((a, b) => a + b, 0);
-    expect(sum(soft)).toBeGreaterThan(sum(plain));
-    expect(sum(bright)).toBeGreaterThan(sum(soft));
+  it('外觀選項只換材質：幾何裡沒有隨外觀變的東西（同一圈每次做出來一樣）', () => {
+    const a = Array.from(paperKaiju(3).body.getAttribute('color').array);
+    const b = Array.from(paperKaiju(3).body.getAttribute('color').array);
+    expect(a).toEqual(b);
   });
 
-  it('亮邊只染紙的側面：正反面的顏色不變', () => {
-    const plain = colors(PLAIN_LOOK)[0]!;
-    const lit = colors({ rim: 2, skin: null })[0]!;
-    const changed = lit.filter((v, i) => v !== plain[i]).length;
-    expect(changed).toBeGreaterThan(0);
-    // 大部分頂點（正反面與貼紙）不變：改變的只是輪廓那一圈的側面
-    expect(changed / lit.length).toBeLessThan(0.3);
-  });
-
-  it('皮膚：身體殼、下顎、四肢另成一個幾何（用皮膚材質），遊戲幾何多一組 2', () => {
-    const { paper, skin } = paperKaiju(0, { rim: 0, skin: 'lizard' });
-    expect(skin).not.toBeNull();
-    expect(skin!.getAttribute('uv')).toBeDefined();
-    expect(skin!.getAttribute('position').count).toBeGreaterThan(200);
-    expect(paper.getAttribute('position').count).toBeGreaterThan(200);
-    const groups = kaijuGeometry(0, { rim: 0, skin: 'pebble' }).groups.map((g) => g.materialIndex);
-    expect(new Set(groups)).toEqual(new Set([0, 1, 2]));
-  });
-
-  it('皮膚不改變外形：水紋圈在有皮膚、有亮邊時一樣蓋得住', () => {
-    const look: KaijuLook = { rim: 2, skin: 'lizard' };
-    for (const level of [0, 5, SEA_LEVELS - 1])
-      for (const point of cutPoints(level, look))
-        expect(inside(KAIJU_SEA[level]!, point)).toBe(true);
+  it('腹帶與身體殼都有 uv，皮膚紋理才貼得上去', () => {
+    const { body, belly } = paperKaiju(0);
+    expect(body.getAttribute('uv')).toBeDefined();
+    expect(belly.getAttribute('uv')).toBeDefined();
   });
 });

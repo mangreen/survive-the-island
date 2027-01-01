@@ -29,7 +29,8 @@ import { ALL_CELLS, boardPoints, cellAtPoint, toWorld } from './board';
 import { GROUND_SIZE, createIslandSeaTexture } from './ground';
 import { rescueIslands } from './isles';
 import { arrangeIsland, type IslandPiece } from './layout';
-import { VOLCANO_VARIANTS, kaiju, volcano } from './pieces';
+import { createKaijuMaterials } from './kaijuMaterials';
+import { KAIJU_LOOK, VOLCANO_VARIANTS, kaiju, volcano } from './pieces';
 
 export interface IslandScene {
   setQuality(quality: Quality): void;
@@ -92,6 +93,8 @@ export function createIslandScene(
   const seaDetail = surfaceDetail(surfaceTexture, strengthTexture, 9);
   const paper = createPaperMaterial({ vertexColors: true, map: grain }, landDetail);
   const water = createWaterMaterial(grain, landDetail);
+  const kaijuMaterials = createKaijuMaterials(grain, landDetail, sun.position);
+  kaijuMaterials.apply(KAIJU_LOOK);
 
   const seaTexture = createIslandSeaTexture();
   const seaPlane = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE).rotateX(-Math.PI / 2);
@@ -176,8 +179,12 @@ export function createIslandScene(
     figures.clear();
     for (const piece of arrangeIsland(view)) {
       const geometry = geometryOf(piece);
-      // 有水紋圈的棋子（生物、木筏、泳者）用 [紙, 水] 兩種材質，和 Atlantis 一樣
-      const mesh = new THREE.Mesh(geometry, geometry.groups.length > 0 ? [paper, water] : paper);
+      // 有水紋圈的棋子（生物、木筏、泳者）用 [紙, 水] 兩種材質，和 Atlantis 一樣；怪獸再加身體與腹帶
+      const isKaiju = piece.kind === 'creature' && piece.creature === 'kaiju';
+      const materials = isKaiju
+        ? [paper, water, kaijuMaterials.body, kaijuMaterials.belly]
+        : [paper, water];
+      const mesh = new THREE.Mesh(geometry, geometry.groups.length > 0 ? materials : paper);
       mesh.position.set(piece.x, piece.y, piece.z);
       mesh.rotation.y = piece.yaw;
       mesh.scale.setScalar(piece.scale);
@@ -340,6 +347,7 @@ export function createIslandScene(
       for (const geometry of [...tileVariants.values()].flat()) geometry.dispose();
       for (const geometry of geometries.values()) geometry.dispose();
       for (const set of forms) for (const geometry of Object.values(set)) geometry.dispose();
+      kaijuMaterials.dispose();
       sea.geometry.dispose();
       isles.geometry.dispose();
       sea.material.dispose();

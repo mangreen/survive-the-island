@@ -8,7 +8,7 @@ import type * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clipBelow } from '../paper/clip';
 import { leanBack, ringOf } from '../paper/seaBodies';
-import { PLAIN_LOOK, paperKaiju, type KaijuLook } from './kaijuPaper';
+import { paperKaiju } from './kaijuPaper';
 
 /** 怪獸往後仰多少（讓鏡頭看得到紙片的正面） */
 export const LEAN = 0.42;
@@ -24,16 +24,23 @@ export interface SeaFit {
   readonly kz: number;
 }
 
-/** 後仰、切掉水面以下的身體（沒有水紋圈）；有皮膚時 skin 是另一個幾何 */
+/** 後仰、切掉水面以下的身體（沒有水紋圈），分紙、身體、腹帶三件 */
 export interface KaijuBody {
   readonly paper: THREE.BufferGeometry;
-  readonly skin: THREE.BufferGeometry | null;
+  readonly body: THREE.BufferGeometry;
+  readonly belly: THREE.BufferGeometry;
 }
 
-export function kaijuBody(level: number, look: KaijuLook = PLAIN_LOOK): KaijuBody {
-  const { paper, skin } = paperKaiju(level, look);
+export const bodyGeometries = (body: KaijuBody): THREE.BufferGeometry[] => [
+  body.paper,
+  body.body,
+  body.belly,
+];
+
+export function kaijuBody(level: number): KaijuBody {
+  const parts = paperKaiju(level);
   const finish = (g: THREE.BufferGeometry) => clipBelow(leanBack(g, LEAN));
-  return { paper: finish(paper), skin: skin ? finish(skin) : null };
+  return { paper: finish(parts.paper), body: finish(parts.body), belly: finish(parts.belly) };
 }
 
 /** 圈的外緣多留一圈紙的寬度 */
@@ -69,21 +76,21 @@ export const ringGeometry = ({ rx, rz, kx, kz }: SeaFit): THREE.BufferGeometry =
 
 /**
  * 每一圈（0 登陸格 … 11 海中央）的水紋圈與位置。
- * 初值是 measureFit 量出來的；測試保證圈蓋得住水面那一圈的身體。
+ * 數字是使用者 01-01 在 ?designs 調出來的（原本是 measureFit 量出來的初值）。
  */
 export const KAIJU_SEA: readonly SeaFit[] = [
-  { rx: 1.17, rz: 0.46, kx: 0.29, kz: -0.01 }, // 第 0 圈：登陸格，水只蓋腳掌
-  { rx: 1.35, rz: 0.46, kx: 0.41, kz: -0.01 }, // 第 1 圈
-  { rx: 1.38, rz: 0.47, kx: 0.48, kz: -0.01 }, // 第 2 圈
-  { rx: 1.35, rz: 0.47, kx: 0.49, kz: -0.01 }, // 第 3 圈
+  { rx: 0.9, rz: 0.55, kx: 0.2, kz: 0.1 }, // 第 0 圈：登陸格，水只蓋腳掌
+  { rx: 1.1, rz: 0.55, kx: 0.4, kz: 0.04 }, // 第 1 圈
+  { rx: 1.2, rz: 0.55, kx: 0.48, kz: 0.04 }, // 第 2 圈
+  { rx: 1.1, rz: 0.5, kx: 0.42, kz: -0.04 }, // 第 3 圈
   { rx: 0.84, rz: 0.46, kx: 0.22, kz: -0.01 }, // 第 4 圈
-  { rx: 1.02, rz: 0.36, kx: 0, kz: -0.15 }, // 第 5 圈
-  { rx: 0.97, rz: 0.35, kx: -0.03, kz: -0.15 }, // 第 6 圈
-  { rx: 0.88, rz: 0.32, kx: 0.01, kz: -0.15 }, // 第 7 圈
-  { rx: 0.84, rz: 0.31, kx: 0.04, kz: -0.15 }, // 第 8 圈
-  { rx: 0.82, rz: 0.3, kx: 0.03, kz: -0.15 }, // 第 9 圈
-  { rx: 0.92, rz: 0.33, kx: -0.06, kz: -0.16 }, // 第 10 圈
-  { rx: 0.86, rz: 0.32, kx: -0.12, kz: -0.1 }, // 第 11 圈：海中央，只露頭和帆
+  { rx: 1.02, rz: 0.36, kx: 0, kz: -0.1 }, // 第 5 圈
+  { rx: 0.97, rz: 0.35, kx: -0.03, kz: -0.1 }, // 第 6 圈
+  { rx: 0.88, rz: 0.32, kx: 0.01, kz: -0.1 }, // 第 7 圈
+  { rx: 0.83, rz: 0.31, kx: 0.04, kz: -0.1 }, // 第 8 圈
+  { rx: 0.81, rz: 0.3, kx: 0.03, kz: -0.1 }, // 第 9 圈
+  { rx: 0.91, rz: 0.33, kx: -0.06, kz: -0.1 }, // 第 10 圈
+  { rx: 0.85, rz: 0.31, kx: -0.12, kz: -0.1 }, // 第 11 圈：海中央，只露頭和帆
 ];
 
 /** 參數表的文字：可以直接貼回上面的 `KAIJU_SEA`（面板的「複製」用這個） */
@@ -96,14 +103,13 @@ export function seaTable(fits: readonly SeaFit[]): string {
   return `KAIJU_SEA = [\n${lines.join('\n')}\n];`;
 }
 
-/** 遊戲用：身體＋水紋圈（＋皮膚）合成一個幾何；groups：0 紙、1 水、2 皮膚 */
+/** 遊戲用：身體（紙、水紋圈、身體、腹帶）合成一個幾何；groups：0 紙、1 水、2 身體、3 腹帶 */
 export function kaijuGeometry(
   level: number,
-  look: KaijuLook = PLAIN_LOOK,
   fit: SeaFit = KAIJU_SEA[level]!,
 ): THREE.BufferGeometry {
-  const body = kaijuBody(level, look);
-  const parts = [body.paper, ringGeometry(fit), ...(body.skin ? [body.skin] : [])];
+  const { paper, body, belly } = kaijuBody(level);
+  const parts = [paper, ringGeometry(fit), body, belly];
   const merged = mergeGeometries(parts, true);
   if (!merged) throw new Error('紙片幾何的屬性不一致，無法合併');
   for (const part of parts) part.dispose();

@@ -10,9 +10,9 @@ function box(geometry: ReturnType<typeof kaijuDesign>) {
 describe('怪獸與火山造型', () => {
   it('怪獸有水紋圈，和海蛇、鯊魚同一套材質分組', () => {
     const geometry = kaijuDesign(0);
-    // 分組 0 是紙、1 是水紋圈；沒有水紋圈的話場景不會套水材質
+    // 分組 0 是紙、1 是水紋圈（沒有水紋圈的話場景不會套水材質）、2 身體、3 腹帶
     const materials = new Set(geometry.groups.map((group) => group.materialIndex));
-    expect(materials).toEqual(new Set([0, 1]));
+    expect(materials).toEqual(new Set([0, 1, 2, 3]));
     const { min, max } = box(geometry);
     expect(max.y - min.y).toBeGreaterThan(0.5);
     // 一隻怪獸要放得進一格（格寬 2），不能比兩格還長
