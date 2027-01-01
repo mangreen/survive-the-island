@@ -234,7 +234,7 @@ describe('紙雕脊龍的剪紙小工具', () => {
   it('站在海裡：水面以下整個切掉，越深露出得越少', () => {
     const tops: number[] = [];
     for (const depth of [0, 0.25, 0.5, 0.75, 1]) {
-      const geometry = kaijuDesign('paper', depth);
+      const geometry = kaijuDesign(depth);
       const position = geometry.getAttribute('position');
       let [low, high] = [Infinity, -Infinity];
       for (let i = 0; i < position.count; i++) {

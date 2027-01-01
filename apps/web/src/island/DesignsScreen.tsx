@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../i18n';
 import { SEA_LEVELS } from '../scene/seaStyles';
-import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
+import { kaijuDesign } from './kaiju';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import { createGalleryScene, type GalleryRow, type GalleryScene } from './galleryScene';
 
@@ -17,22 +17,13 @@ const DEPTH_RINGS = [0, 3, 6, 9, SEA_LEVELS - 1] as const;
 
 const rows: readonly GalleryRow[] = [
   {
-    label: text.kaiju,
-    items: KAIJU_DESIGNS.map((design) => ({
-      label: text.kaijuNames[design],
-      afloat: true,
-      scale: KAIJU_SCALE,
-      build: ({ paper, water }) => new THREE.Mesh(kaijuDesign(design), [paper, water]),
-    })),
-  },
-  {
     label: text.kaijuDepth,
     items: DEPTH_RINGS.map((ring, index) => ({
       label: text.depthNames[index]!,
       afloat: true,
       scale: KAIJU_SCALE,
       build: ({ paper, water }) =>
-        new THREE.Mesh(kaijuDesign('paper', ring / (SEA_LEVELS - 1)), [paper, water]),
+        new THREE.Mesh(kaijuDesign(ring / (SEA_LEVELS - 1)), [paper, water]),
     })),
   },
   {

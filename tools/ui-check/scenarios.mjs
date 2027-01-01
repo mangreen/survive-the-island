@@ -96,31 +96,6 @@ export const SCENARIOS = {
       }
     },
   },
-  /** 怪獸逐隻放大看（需要 QUERY='?designs'，建議 --size 1366x768）：每隻各拍一張 */
-  designsZoom: {
-    async run({ page, shot }) {
-      const size = page.viewportSize();
-      await page.locator('.stage canvas').waitFor({ state: 'attached' });
-      await page.waitForTimeout(1500);
-      await page.getByRole('button', { name: '怪獸', exact: true }).click();
-      await page.waitForTimeout(500);
-      const names = ['paper', 'stand', 'chibi'];
-      const count = Number(process.env.KAIJU_COUNT ?? names.length);
-      for (let i = 0; i < count; i++) {
-        await page.getByRole('button', { name: '重設視角', exact: true }).click();
-        await page.waitForTimeout(200);
-        // 五隻在畫面上大約等距；滾輪以游標為中心放大
-        const x = size.width * (0.13 + (i * 0.74) / Math.max(1, count - 1));
-        await page.mouse.move(x, size.height * 0.36);
-        for (let k = 0; k < 3; k++) {
-          await page.mouse.wheel(0, -500);
-          await page.waitForTimeout(80);
-        }
-        await page.waitForTimeout(500);
-        await shot(names[i]);
-      }
-    },
-  },
   /** 人物編號牌比較（需要 QUERY='?tags'）：五種畫法並排，再各看一種 */
   tags: {
     async run({ page, shot }) {

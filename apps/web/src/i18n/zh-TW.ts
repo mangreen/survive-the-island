@@ -140,15 +140,9 @@ export const zhTW = {
       subtitle: '怪獸與火山的造型：全部原創。拖曳平移、縮放看細節。',
       stageLabel: '怪獸與火山造型比較，拖曳平移、滾輪或雙指縮放',
       all: '全部並排',
-      kaiju: '怪獸',
       kaijuDepth: '怪獸水深',
       depthNames: ['登陸格：水蓋腳掌', '淺水', '中等深度', '深水', '海中央：只露頭'],
       volcano: '火山',
-      kaijuNames: {
-        paper: 'A 紙雕脊龍（照你畫的）',
-        stand: 'B 立體疊層：穩站',
-        chibi: 'C 立體疊層：Q版',
-      },
       volcanoNames: {
         smoke: 'A 等高層疊冒煙',
         stack: 'B 層疊接階梯錐',
