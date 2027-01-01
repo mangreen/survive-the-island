@@ -1,58 +1,139 @@
-/** 開發用：怪獸與火山的造型方案比較。網址加 `?designs`。 */
+/** 開發用：怪獸（12 格水深＋可調水紋圈、外觀開關）與火山的造型比較。網址加 `?designs`。 */
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../i18n';
+import { SKIN_KINDS, type SkinKind } from '../paper/skins';
 import { SEA_LEVELS } from '../scene/seaStyles';
-import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
-import { createGalleryScene, type GalleryRow, type GalleryScene } from './galleryScene';
+import {
+  createGalleryScene,
+  type GalleryItem,
+  type GalleryMaterials,
+  type GalleryRow,
+  type GalleryScene,
+} from './galleryScene';
+import { PLAIN_LOOK, levelWaterline, type KaijuLook } from './kaijuPaper';
+import {
+  KAIJU_SEA,
+  kaijuBody,
+  measureFit,
+  ringGeometry,
+  seaTable,
+  type KaijuBody,
+  type SeaFit,
+} from './kaijuSea';
 
 const text = t.island.designs;
+const tuner = text.tuner;
 
 /** 遊戲裡怪獸的大小（和 layout 的 KAIJU.size 一致） */
 const KAIJU_SCALE = 0.85;
+const PER_ROW = SEA_LEVELS / 2;
+const LEVELS = Array.from({ length: SEA_LEVELS }, (_, i) => i);
 
-/** 怪獸站在不同深淺的海格：等高線圈數（0 登陸格 … 11 海中央） */
-const DEPTH_RINGS = [0, 3, 6, 9, SEA_LEVELS - 1] as const;
+const RANGE = {
+  rx: [0.3, 1.8],
+  rz: [0.15, 1.2],
+  kx: [-0.8, 0.8],
+  kz: [-0.8, 0.8],
+} as const;
+type Field = keyof typeof RANGE;
+const FIELDS = Object.keys(RANGE) as Field[];
 
-const rows: readonly GalleryRow[] = [
-  {
-    label: text.kaiju,
-    items: KAIJU_DESIGNS.map((design) => ({
-      label: text.kaijuNames[design],
-      afloat: true,
-      scale: KAIJU_SCALE,
-      build: ({ paper, water }) => new THREE.Mesh(kaijuDesign(design), [paper, water]),
-    })),
-  },
-  {
-    label: text.kaijuDepth,
-    items: DEPTH_RINGS.map((ring, index) => ({
-      label: text.depthNames[index]!,
-      afloat: true,
-      scale: KAIJU_SCALE,
-      build: ({ paper, water }) =>
-        new THREE.Mesh(kaijuDesign('paper', ring / (SEA_LEVELS - 1)), [paper, water]),
-    })),
-  },
-  {
-    label: text.volcano,
-    items: VOLCANO_DESIGNS.map((design) => ({
-      label: text.volcanoNames[design],
-      build: ({ paper }) => new THREE.Mesh(volcanoDesign(design), paper),
-    })),
-  },
-];
+const round = (value: number) => Math.round(value * 100) / 100;
+const clamp = (field: Field, value: number) =>
+  Math.min(RANGE[field][1], Math.max(RANGE[field][0], value));
+
+interface Live {
+  fits: SeaFit[];
+  selected: number;
+  look: KaijuLook;
+}
 
 export function DesignsScreen(props: { onBack: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GalleryScene | null>(null);
-  const [choice, setChoice] = useState<number | null>(null);
+  const [view, setView] = useState<'all' | 'kaiju' | 'volcano' | 'one'>('all');
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(() => window.innerWidth >= 900);
+  const [copied, setCopied] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [live, setLive] = useState<Live>(() => ({
+    fits: KAIJU_SEA.map((fit) => ({ ...fit })),
+    selected: 0,
+    look: PLAIN_LOOK,
+  }));
+  /** 畫廊的物件從這裡讀最新的參數（React state 更新是非同步的） */
+  const state = useRef<Live>(live);
+  const bodies = useRef(new Map<string, KaijuBody>());
 
   useEffect(() => {
     const container = host.current;
     if (!container) return;
+    const cache = bodies.current;
+    const lookKey = () => `${state.current.look.rim}|${state.current.look.skin ? 1 : 0}`;
+    /** 同一種外觀、同一圈的身體只做一次；換外觀時把舊的丟掉 */
+    const bodyOf = (level: number): KaijuBody => {
+      const key = `${lookKey()}|${level}`;
+      let body = cache.get(key);
+      if (!body) {
+        for (const [other, old] of cache)
+          if (!other.startsWith(`${lookKey()}|`)) {
+            old.paper.dispose();
+            old.skin?.dispose();
+            cache.delete(other);
+          }
+        body = kaijuBody(level, state.current.look);
+        cache.set(key, body);
+      }
+      return body;
+    };
+
+    const fill = (group: THREE.Group, level: number, materials: GalleryMaterials) => {
+      for (const child of [...group.children]) {
+        if (child.userData.ring) (child as THREE.Mesh).geometry.dispose();
+        group.remove(child);
+      }
+      const body = bodyOf(level);
+      group.add(new THREE.Mesh(body.paper, materials.paper));
+      if (body.skin) group.add(new THREE.Mesh(body.skin, materials.skin));
+      const ring = new THREE.Mesh(ringGeometry(state.current.fits[level]!), materials.water);
+      ring.userData.ring = true;
+      group.add(ring);
+    };
+
+    const kaijuItem = (level: number): GalleryItem => ({
+      label: `${text.ringName(level)}${text.ringHint[level] ? `：${text.ringHint[level]}` : ''}`,
+      caption: () => tuner.caption(levelWaterline(level), state.current.fits[level]!),
+      active: () => state.current.selected === level,
+      afloat: true,
+      scale: KAIJU_SCALE,
+      build: (materials) => {
+        const group = new THREE.Group();
+        fill(group, level, materials);
+        return group;
+      },
+      update: (object, materials) => fill(object as THREE.Group, level, materials),
+    });
+
+    const rows: readonly GalleryRow[] = [
+      {
+        label: text.kaijuRowShallow,
+        items: LEVELS.slice(0, PER_ROW).map(kaijuItem),
+      },
+      {
+        label: text.kaijuRowDeep,
+        items: LEVELS.slice(PER_ROW).map(kaijuItem),
+      },
+      {
+        label: text.volcano,
+        items: VOLCANO_DESIGNS.map((design) => ({
+          label: text.volcanoNames[design],
+          build: ({ paper }) => new THREE.Mesh(volcanoDesign(design), paper),
+        })),
+      },
+    ];
+
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-label', text.stageLabel);
     container.appendChild(canvas);
@@ -65,14 +146,95 @@ export function DesignsScreen(props: { onBack: () => void }) {
     return () => {
       scene.current?.dispose();
       scene.current = null;
+      for (const body of cache.values()) {
+        body.paper.dispose();
+        body.skin?.dispose();
+      }
+      cache.clear();
       canvas.remove();
     };
   }, []);
 
-  const pick = (next: number | null) => {
-    setChoice(next);
-    scene.current?.show(next);
+  /** 改參數：先更新畫廊讀的最新值，再刷新畫面 */
+  const commit = (next: Live) => {
+    state.current = next;
+    setLive(next);
+    setCopied(false);
+    scene.current?.refresh();
   };
+
+  const pickView = (next: 'all' | 'kaiju' | 'volcano') => {
+    setView(next);
+    scene.current?.show(next === 'all' ? null : next === 'kaiju' ? [0, 1] : [2]);
+  };
+
+  const pickLevel = (level: number) => {
+    commit({ ...state.current, selected: level });
+    setView('one');
+    scene.current?.focus(Math.floor(level / PER_ROW), level % PER_ROW);
+  };
+
+  const setField = (field: Field, value: number) => {
+    const { fits, selected } = state.current;
+    const delta = value - fits[selected]![field];
+    const next = fits.map((fit, level) => {
+      if (level === selected) return { ...fit, [field]: clamp(field, value) };
+      return linked ? { ...fit, [field]: clamp(field, fit[field] + delta) } : fit;
+    });
+    commit({ ...state.current, fits: next });
+  };
+
+  const setLook = (look: KaijuLook) => {
+    state.current = { ...state.current, look };
+    commit(state.current);
+  };
+
+  const measure = (levels: readonly number[]) => {
+    const next = state.current.fits.map((fit, level) => {
+      if (!levels.includes(level)) return fit;
+      const body = kaijuBody(level, state.current.look);
+      const measured = measureFit(body.skin ? [body.paper, body.skin] : [body.paper]);
+      body.paper.dispose();
+      body.skin?.dispose();
+      return {
+        rx: round(measured.rx),
+        rz: round(measured.rz),
+        kx: round(measured.kx),
+        kz: round(measured.kz),
+      };
+    });
+    commit({ ...state.current, fits: next });
+  };
+
+  const restore = (levels: readonly number[]) => {
+    const next = state.current.fits.map((fit, level) =>
+      levels.includes(level) ? { ...KAIJU_SEA[level]! } : fit,
+    );
+    commit({ ...state.current, fits: next });
+  };
+
+  const skinOption = (kind: SkinKind | null, label: string) => (
+    <button
+      key={kind ?? 'none'}
+      type="button"
+      aria-pressed={live.look.skin === kind}
+      onClick={() => {
+        if (kind) scene.current?.setSkin(kind);
+        setLook({ ...state.current.look, skin: kind });
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  const table = `${seaTable(live.fits)}\n// 外觀：亮邊 ${tuner.rimOptions[live.look.rim]}、皮膚 ${tuner.skinOptions[live.look.skin ?? 'none']}`;
+  const copy = () => {
+    navigator.clipboard
+      ?.writeText(table)
+      .then(() => setCopied(true))
+      .catch(() => setCopied(false));
+  };
+  const selectedFit = live.fits[live.selected]!;
 
   return (
     <main className="prototype">
@@ -80,25 +242,110 @@ export function DesignsScreen(props: { onBack: () => void }) {
         <h1>{t.appTitle}</h1>
         <p>{text.subtitle}</p>
       </header>
-      <section className="stage">
+      <section className={open ? 'stage tuner-open' : 'stage'}>
         <div className="stage-canvas" ref={host} />
         {failed && <p className="stage-error">{t.island.webglError}</p>}
+        <details className="tuner" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary>{tuner.title}</summary>
+          <fieldset>
+            <legend>{tuner.look}</legend>
+            <div className="tuner-row">
+              <span>{tuner.rim}</span>
+              {tuner.rimOptions.map((label, rim) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={live.look.rim === rim}
+                  onClick={() => setLook({ ...state.current.look, rim: rim as 0 | 1 | 2 })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="tuner-row">
+              <span>{tuner.skin}</span>
+              {skinOption(null, tuner.skinOptions.none)}
+              {SKIN_KINDS.map((kind) => skinOption(kind, tuner.skinOptions[kind]))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>{tuner.cells}</legend>
+            <div className="tuner-row tuner-cells">
+              {LEVELS.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  aria-pressed={live.selected === level && view === 'one'}
+                  aria-label={text.ringName(level)}
+                  onClick={() => pickLevel(level)}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+            {FIELDS.map((field) => (
+              <label key={field} className="tuner-slider">
+                <span>
+                  {tuner.sliders[field]}
+                  <output>{selectedFit[field].toFixed(2)}</output>
+                </span>
+                <input
+                  type="range"
+                  min={RANGE[field][0]}
+                  max={RANGE[field][1]}
+                  step={0.01}
+                  value={selectedFit[field]}
+                  onChange={(e) => setField(field, Number(e.target.value))}
+                />
+              </label>
+            ))}
+            <label className="tuner-check">
+              <input
+                type="checkbox"
+                checked={linked}
+                onChange={(e) => setLinked(e.target.checked)}
+              />
+              {tuner.linked}
+            </label>
+            <div className="tuner-row">
+              <button type="button" onClick={() => restore([live.selected])}>
+                {tuner.restore}
+              </button>
+              <button type="button" onClick={() => restore(LEVELS)}>
+                {tuner.restoreAll}
+              </button>
+              <button type="button" onClick={() => measure([live.selected])}>
+                {tuner.measure}
+              </button>
+              <button type="button" onClick={() => measure(LEVELS)}>
+                {tuner.measureAll}
+              </button>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>{tuner.table}</legend>
+            <textarea readOnly value={table} rows={8} aria-label={tuner.table} />
+            <button type="button" onClick={copy}>
+              {copied ? tuner.copied : tuner.copy}
+            </button>
+          </fieldset>
+        </details>
       </section>
       <nav className="controls">
         <div className="segmented" role="group" aria-label={text.all}>
-          <button type="button" aria-pressed={choice === null} onClick={() => pick(null)}>
+          <button type="button" aria-pressed={view === 'all'} onClick={() => pickView('all')}>
             {text.all}
           </button>
-          {rows.map((row, index) => (
-            <button
-              key={row.label}
-              type="button"
-              aria-pressed={choice === index}
-              onClick={() => pick(index)}
-            >
-              {row.label}
-            </button>
-          ))}
+          <button type="button" aria-pressed={view === 'kaiju'} onClick={() => pickView('kaiju')}>
+            {text.kaijuAll}
+          </button>
+          <button
+            type="button"
+            aria-pressed={view === 'volcano'}
+            onClick={() => pickView('volcano')}
+          >
+            {text.volcano}
+          </button>
         </div>
         <button type="button" onClick={() => scene.current?.resetView()}>
           {t.island.resetView}

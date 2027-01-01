@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SMOKE_PUFFS, VOLCANO_DESIGNS, volcanoDesign } from './designs';
-import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
+import { kaijuGeometry as kaijuDesign } from './kaijuSea';
 
 function box(geometry: ReturnType<typeof kaijuDesign>) {
   geometry.computeBoundingBox();
@@ -8,8 +8,8 @@ function box(geometry: ReturnType<typeof kaijuDesign>) {
 }
 
 describe('怪獸與火山造型', () => {
-  it.each(KAIJU_DESIGNS)('怪獸「%s」有水紋圈，和海蛇、鯊魚同一套材質分組', (design) => {
-    const geometry = kaijuDesign(design);
+  it('怪獸有水紋圈，和海蛇、鯊魚同一套材質分組', () => {
+    const geometry = kaijuDesign(0);
     // 分組 0 是紙、1 是水紋圈；沒有水紋圈的話場景不會套水材質
     const materials = new Set(geometry.groups.map((group) => group.materialIndex));
     expect(materials).toEqual(new Set([0, 1]));

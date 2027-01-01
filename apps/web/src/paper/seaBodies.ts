@@ -30,7 +30,7 @@ const stripe = (points: readonly Point[], color: string, thickness: number) =>
   rawCard(densify(points, 0.1), color, thickness, color);
 
 /** 整個生物往後仰了一點，才看得到紙片的正面 */
-function leanBack(figure: THREE.BufferGeometry, angle = 0.42): THREE.BufferGeometry {
+export function leanBack(figure: THREE.BufferGeometry, angle = 0.42): THREE.BufferGeometry {
   figure.rotateX(-angle);
   figure.translate(0, 0, 0.1);
   return figure;
@@ -88,7 +88,7 @@ export interface RingFit {
   readonly dx: number;
   readonly dz: number;
 }
-const ringOf = ({ rx, rz, dx, dz }: RingFit) => ripple(rx, rz).translate(dx, 0, dz);
+export const ringOf = ({ rx, rz, dx, dz }: RingFit) => ripple(rx, rz).translate(dx, 0, dz);
 export const SHARK_RING: RingFit = { rx: 0.66, rz: 0.32, dx: -0.18, dz: 0.07 };
 export const WHALE_RING: RingFit = { rx: 1.02, rz: 0.42, dx: 0.24, dz: 0.07 };
 export const SERPENT_RING: RingFit = { rx: 0.93, rz: 0.42, dx: -0.14, dz: 0.08 };

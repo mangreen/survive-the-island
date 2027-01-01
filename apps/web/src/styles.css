@@ -1927,3 +1927,88 @@ button:disabled {
   background: rgba(59, 45, 38, 0.8);
   color: #fff6e6;
 }
+
+/* 怪獸調整面板（?designs，開發用） */
+.tag-label.column {
+  font-size: 12px;
+  line-height: 1.25;
+}
+.tag-label.active {
+  outline: 3px solid #ffd45c;
+  background: rgba(255, 212, 92, 0.95);
+  color: #3b2d26;
+}
+.tuner {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: min(340px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  padding: 6px 10px;
+  background: rgba(255, 250, 240, 0.94);
+  border: 1px solid #cdbf9f;
+  border-radius: 10px;
+  font-size: 0.8125rem;
+}
+.tuner summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+}
+.tuner fieldset {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid #cdbf9f;
+  border-radius: 8px;
+}
+.tuner-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.tuner-row > span {
+  min-width: 5em;
+}
+.tuner-cells button {
+  min-width: 44px;
+  padding: 0;
+}
+.tuner button[aria-pressed='true'] {
+  background: #ffd45c;
+}
+.tuner-slider {
+  display: block;
+  margin-bottom: 2px;
+}
+.tuner-slider span {
+  display: flex;
+  justify-content: space-between;
+}
+.tuner-slider input {
+  width: 100%;
+  min-height: 44px;
+}
+.tuner-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.tuner textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    12px/1.35 ui-monospace,
+    monospace;
+}
+@media (min-width: 900px) {
+  /* 面板展開時，畫面讓出右邊，12 格才不會被蓋住 */
+  .stage.tuner-open .stage-canvas {
+    right: 356px;
+  }
+}

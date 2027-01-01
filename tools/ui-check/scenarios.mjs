@@ -1,4 +1,4 @@
-/* global process, getComputedStyle */
+/* global process, getComputedStyle, HTMLInputElement, Event */
 /**
  * 每個情境：position 是 positions/ 裡的固定局面（房間紀錄的 JSON），run 是要走的操作。
  * 規則改到固定局面重播不過時，用 room 讓電腦代打到同樣的情況，重新存一份。
@@ -71,53 +71,50 @@ export const SCENARIOS = {
       await shot('volcano');
     },
   },
-  /** 怪獸站在不同深淺的海格（需要 QUERY='?designs'，建議 --size 1366x768）：五個水深並排，再各放大一張 */
-  designsDepth: {
+  /**
+   * 怪獸 12 格與調整面板（需要 QUERY='?designs'，建議 --size 1366x768）：
+   * 12 格並排、選一格放大、把圈調大、開亮邊、貼皮膚。環境變數 STEPS 可只跑前幾步（逗號分隔的步驟名）。
+   */
+  designsKaiju: {
     async run({ page, shot }) {
-      const size = page.viewportSize();
+      const steps = new Set((process.env.STEPS ?? 'grid,one,tune,rim,skin,back').split(','));
       await page.locator('.stage canvas').waitFor({ state: 'attached' });
-      await page.waitForTimeout(1500);
-      await page.getByRole('button', { name: '怪獸水深', exact: true }).click();
-      await page.waitForTimeout(500);
-      await shot('row');
-      const names = ['ring0', 'ring3', 'ring6', 'ring9', 'ring11'];
-      const count = Number(process.env.DEPTH_COUNT ?? names.length);
-      for (let i = 0; i < count; i++) {
-        await page.getByRole('button', { name: '重設視角', exact: true }).click();
-        await page.waitForTimeout(200);
-        const x = size.width * (0.13 + (i * 0.74) / Math.max(1, names.length - 1));
-        await page.mouse.move(x, size.height * 0.36);
-        for (let k = 0; k < 3; k++) {
-          await page.mouse.wheel(0, -500);
-          await page.waitForTimeout(80);
-        }
-        await page.waitForTimeout(500);
-        await shot(names[i]);
+      await page.waitForTimeout(2500);
+      await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
+      await page.waitForTimeout(800);
+      if (steps.has('grid')) await shot('grid');
+      if (steps.has('one') || steps.has('tune') || steps.has('rim') || steps.has('skin')) {
+        await page.getByRole('button', { name: '第 0 圈', exact: true }).click();
+        await page.waitForTimeout(800);
+        if (steps.has('one')) await shot('ring0');
       }
-    },
-  },
-  /** 怪獸逐隻放大看（需要 QUERY='?designs'，建議 --size 1366x768）：每隻各拍一張 */
-  designsZoom: {
-    async run({ page, shot }) {
-      const size = page.viewportSize();
-      await page.locator('.stage canvas').waitFor({ state: 'attached' });
-      await page.waitForTimeout(1500);
-      await page.getByRole('button', { name: '怪獸', exact: true }).click();
-      await page.waitForTimeout(500);
-      const names = ['paper', 'stand', 'chibi'];
-      const count = Number(process.env.KAIJU_COUNT ?? names.length);
-      for (let i = 0; i < count; i++) {
-        await page.getByRole('button', { name: '重設視角', exact: true }).click();
-        await page.waitForTimeout(200);
-        // 五隻在畫面上大約等距；滾輪以游標為中心放大
-        const x = size.width * (0.13 + (i * 0.74) / Math.max(1, count - 1));
-        await page.mouse.move(x, size.height * 0.36);
-        for (let k = 0; k < 3; k++) {
-          await page.mouse.wheel(0, -500);
-          await page.waitForTimeout(80);
-        }
-        await page.waitForTimeout(500);
-        await shot(names[i]);
+      if (steps.has('tune')) {
+        const slider = page.locator('.tuner-slider input').first();
+        await slider.evaluate((el) => {
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          set.call(el, '1.6');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await page.waitForTimeout(600);
+        await shot('tuned');
+      }
+      if (steps.has('rim')) {
+        await page.getByRole('button', { name: '亮', exact: true }).click();
+        await page.waitForTimeout(2500);
+        await shot('rim');
+      }
+      if (steps.has('skin')) {
+        await page.getByRole('button', { name: '蜥蜴鱗', exact: true }).click();
+        await page.waitForTimeout(2500);
+        await shot('lizard');
+        await page.getByRole('button', { name: '顆粒', exact: true }).click();
+        await page.waitForTimeout(800);
+        await shot('pebble');
+      }
+      if (steps.has('back')) {
+        await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
+        await page.waitForTimeout(800);
+        await shot('grid-skin');
       }
     },
   },
