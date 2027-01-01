@@ -340,7 +340,9 @@ const SPECS: Record<Exclude<KaijuDesign, 'paper'>, KaijuSpec> = {
 export const kaijuSpec = (design: Exclude<KaijuDesign, 'paper'>): KaijuSpec => SPECS[design];
 
 /** 怪獸：朝 +x 的側面（原點在腳下的水面），腳下墊和海蛇、鯊魚同一套水紋圈 */
-export function kaijuDesign(design: KaijuDesign): THREE.BufferGeometry {
-  const { figure, ring, lean } = design === 'paper' ? paperKaiju() : build(SPECS[design]);
-  return onWater(figure, ring, lean);
+/** depth：所在海格的深淺（0 登陸格、1 海中央）；只有紙雕版會依水深調整露出多少 */
+export function kaijuDesign(design: KaijuDesign, depth = 0): THREE.BufferGeometry {
+  const { figure, ring, lean } = design === 'paper' ? paperKaiju(depth) : build(SPECS[design]);
+  // 紙雕版站在海裡，水面以下整個切掉；立體疊層方案照舊
+  return onWater(figure, ring, lean, design === 'paper');
 }

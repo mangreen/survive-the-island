@@ -71,6 +71,31 @@ export const SCENARIOS = {
       await shot('volcano');
     },
   },
+  /** 怪獸站在不同深淺的海格（需要 QUERY='?designs'，建議 --size 1366x768）：五個水深並排，再各放大一張 */
+  designsDepth: {
+    async run({ page, shot }) {
+      const size = page.viewportSize();
+      await page.locator('.stage canvas').waitFor({ state: 'attached' });
+      await page.waitForTimeout(1500);
+      await page.getByRole('button', { name: '怪獸水深', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('row');
+      const names = ['ring0', 'ring3', 'ring6', 'ring9', 'ring11'];
+      const count = Number(process.env.DEPTH_COUNT ?? names.length);
+      for (let i = 0; i < count; i++) {
+        await page.getByRole('button', { name: '重設視角', exact: true }).click();
+        await page.waitForTimeout(200);
+        const x = size.width * (0.13 + (i * 0.74) / Math.max(1, names.length - 1));
+        await page.mouse.move(x, size.height * 0.36);
+        for (let k = 0; k < 3; k++) {
+          await page.mouse.wheel(0, -500);
+          await page.waitForTimeout(80);
+        }
+        await page.waitForTimeout(500);
+        await shot(names[i]);
+      }
+    },
+  },
   /** 怪獸逐隻放大看（需要 QUERY='?designs'，建議 --size 1366x768）：每隻各拍一張 */
   designsZoom: {
     async run({ page, shot }) {

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../i18n';
+import { SEA_LEVELS } from '../scene/seaStyles';
 import { KAIJU_DESIGNS, kaijuDesign } from './kaiju';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import { createGalleryScene, type GalleryRow, type GalleryScene } from './galleryScene';
@@ -11,6 +12,9 @@ const text = t.island.designs;
 /** 遊戲裡怪獸的大小（和 layout 的 KAIJU.size 一致） */
 const KAIJU_SCALE = 0.85;
 
+/** 怪獸站在不同深淺的海格：等高線圈數（0 登陸格 … 11 海中央） */
+const DEPTH_RINGS = [0, 3, 6, 9, SEA_LEVELS - 1] as const;
+
 const rows: readonly GalleryRow[] = [
   {
     label: text.kaiju,
@@ -19,6 +23,16 @@ const rows: readonly GalleryRow[] = [
       afloat: true,
       scale: KAIJU_SCALE,
       build: ({ paper, water }) => new THREE.Mesh(kaijuDesign(design), [paper, water]),
+    })),
+  },
+  {
+    label: text.kaijuDepth,
+    items: DEPTH_RINGS.map((ring, index) => ({
+      label: text.depthNames[index]!,
+      afloat: true,
+      scale: KAIJU_SCALE,
+      build: ({ paper, water }) =>
+        new THREE.Mesh(kaijuDesign('paper', ring / (SEA_LEVELS - 1)), [paper, water]),
     })),
   },
   {

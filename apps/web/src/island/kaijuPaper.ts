@@ -771,9 +771,81 @@ const decal = (points: readonly Point[], color: string, z: number, drop = 0) =>
 /** 第 k 層薄片離紙面的高度 */
 const lift = (k: number) => THICKNESS / 2 + DECAL * 0.75 + STEP * k;
 
+// ───────────── 水位與水紋圈 ─────────────
+
+/** 四肢紙片的深度（原畫單位，往前為正）與遠側後腿往下挪的量 */
+const LIMB_Z = { farLeg: -1.04, farArm: -0.24, nearLeg: 0.48, nearArm: 0.56 } as const;
+const FAR_LEG_DROP = 0.52;
+
+/**
+ * 怪獸站在海裡，水位（原畫單位，從腳底算起）隨海的深淺變：
+ * 最淺（登陸格）水只蓋住腳掌，最深（海中央）只露出頭（v4 的第 1 段與第 9 段）。
+ */
+export const WATERLINE = { feet: 0.6, head: 3.925 } as const;
+
+/** depth：0 最淺、1 最深；回傳水面離腳底多高（原畫單位） */
+export const waterlineAt = (depth: number): number =>
+  WATERLINE.feet + (WATERLINE.head - WATERLINE.feet) * Math.min(1, Math.max(0, depth));
+
+/** 水平線 y 切過多邊形：回傳切到的最左與最右 x；沒切到回傳 null */
+export function crossing(points: readonly Point[], y: number): [number, number] | null {
+  let low = Infinity;
+  let high = -Infinity;
+  points.forEach(([x0, y0], i) => {
+    const [x1, y1] = points[(i + 1) % points.length]!;
+    if ((y0 <= y && y < y1) || (y1 <= y && y < y0)) {
+      const x = x0 + ((y - y0) / (y1 - y0)) * (x1 - x0);
+      low = Math.min(low, x);
+      high = Math.max(high, x);
+    }
+  });
+  return low <= high ? [low, high] : null;
+}
+
+/** 每一片紙的外形、中心深度（遊戲單位）、往下挪的量：算水位橫切面用 */
+const SHEETS: readonly { points: readonly Point[]; z: number; drop: number }[] = [
+  { points: TORSO, z: 0, drop: 0 },
+  { points: BODY, z: SHELL, drop: 0 },
+  { points: BODY, z: -SHELL, drop: 0 },
+  { points: JAW, z: SHELL, drop: 0 },
+  { points: JAW, z: -SHELL, drop: 0 },
+  { points: FAR_LEG.outline, z: LIMB_Z.farLeg * SCALE, drop: FAR_LEG_DROP },
+  { points: FAR_ARM.outline, z: LIMB_Z.farArm * SCALE, drop: 0 },
+  { points: NEAR_LEG.outline, z: LIMB_Z.nearLeg * SCALE, drop: 0 },
+  { points: NEAR_ARM.outline, z: LIMB_Z.nearArm * SCALE, drop: 0 },
+];
+
+/** 水紋圈：圍住水面那一圈的身體橫切面（水位越高，圈越往身體中段、越寬） */
+export function waterRing(waterline: number): RingFit {
+  const row = GROUND_Y - waterline * 100;
+  let [left, right, back, front] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const { points, z, drop } of SHEETS) {
+    const span = crossing(points, row - drop * 100);
+    if (!span) continue;
+    left = Math.min(left, ((span[0] - ORIGIN_X) / 100) * SCALE);
+    right = Math.max(right, ((span[1] - ORIGIN_X) / 100) * SCALE);
+    back = Math.min(back, z - THICKNESS / 2);
+    front = Math.max(front, z + THICKNESS / 2);
+  }
+  if (!Number.isFinite(left)) return { rx: 0.62, rz: 0.42, dx: 0.1, dz: -0.08 };
+  const rx = (right - left) / 2 + 0.1;
+  return {
+    rx,
+    rz: Math.max((front - back) / 2 + 0.1, rx * 0.66),
+    dx: (left + right) / 2,
+    dz: (back + front) / 2,
+  };
+}
+
 // ───────────── 組起來 ─────────────
 
-export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lean: number } {
+/** depth：所在海格的深淺，0 是登陸格（水蓋腳掌）、1 是海中央（只露頭） */
+export function paperKaiju(depth = 0): {
+  figure: THREE.BufferGeometry;
+  ring: RingFit;
+  lean: number;
+} {
+  const waterline = waterlineAt(depth);
   const parts: THREE.BufferGeometry[] = [];
   const add = (...geometries: THREE.BufferGeometry[]) => parts.push(...geometries);
 
@@ -801,8 +873,8 @@ export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lea
     });
     bothFaces(centre, 0, each(clawFaces, COLOR.white, drop));
   };
-  limb(FAR_LEG, COLOR.farLeg, -1.04, 0.52);
-  limb(FAR_ARM, COLOR.farArm, -0.24);
+  limb(FAR_LEG, COLOR.farLeg, LIMB_Z.farLeg, FAR_LEG_DROP);
+  limb(FAR_ARM, COLOR.farArm, LIMB_Z.farArm);
 
   // 身體：中間一片（連著背帆）＋前後兩片殼
   add(cut(TORSO, COLOR.body, { z: 0 }));
@@ -867,12 +939,11 @@ export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lea
   shellFaces(0, disc(948, 303, 0.06, COLOR.ink));
 
   // 近側的腿與手臂：獨立的紙片，疊在殼的前面
-  limb(NEAR_LEG, COLOR.nearLimb, 0.48);
-  limb(NEAR_ARM, COLOR.nearLimb, 0.56);
+  limb(NEAR_LEG, COLOR.nearLimb, LIMB_Z.nearLeg);
+  limb(NEAR_ARM, COLOR.nearLimb, LIMB_Z.nearArm);
 
-  return {
-    figure: merge(parts),
-    ring: { rx: 0.62, rz: 0.42, dx: 0.1, dz: -0.08 },
-    lean: 0.42,
-  };
+  // 水面在 y=0：整隻往下沉到水位那麼深（水面以下被海面擋住）
+  const figure = merge(parts);
+  figure.translate(0, -waterline * SCALE, 0);
+  return { figure, ring: waterRing(waterline), lean: 0.42 };
 }
