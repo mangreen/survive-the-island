@@ -29,8 +29,6 @@ const STEP = 0.0025;
 
 const COLOR = {
   body: '#2c0f47',
-  /** 紙的側邊（紙厚）在背線與頭頂的亮色 */
-  topEdge: '#c9a3f0',
   sailTip: '#8240b6',
   sailBands: ['#a05ccd', '#bd82df', '#dcb0ef'],
   rib: '#4a1590',
@@ -39,7 +37,6 @@ const COLOR = {
   nearLimb: '#371659',
   farArm: '#260c3e',
   farLeg: '#220a38',
-  crease: '#6a3a9c',
   mouth: '#5a0f38',
   tongue: '#c2457a',
   white: '#fdf8ff',
@@ -275,8 +272,8 @@ const SAIL_RIBS: readonly (readonly [Point, Point])[] = [
 ];
 /** 帆上一層一層往背部變淺：每層是帆緣往背部挪的距離（像素）與方向 */
 const BAND_SHIFT: Point = [26, 21.9];
-/** 腹部印花：尾巴尖、整條尾巴的下緣、肚子、一直到胸口 */
-export const UNDER: Point[] = [
+/** 腹帶外緣 = 身體下緣（尾巴尖 → 肚子 → 胸口），和殼的輪廓齊平 */
+const BELLY_OUTER: Point[] = [
   [145, 662],
   [210, 698],
   [290, 720],
@@ -292,35 +289,68 @@ export const UNDER: Point[] = [
   [815, 560],
   [812, 520],
   [826, 480],
-  [836, 424],
-  [792, 410],
+  [835.3, 427.93],
+];
+/** 腹帶內緣的控制點：從尾巴尖的零寬度，平順地一路變寬到胸口（不是先一樣窄、到胸口才突然變寬） */
+const BELLY_INNER: Point[] = [
+  [145, 662],
+  [215, 689],
+  [300, 695],
+  [390, 692],
+  [480, 672],
+  [555, 645],
+  [615, 612],
+  [668, 568],
+  [706, 515],
+  [734, 452],
   [748, 394],
-  [730, 440],
-  [696, 508],
-  [680, 560],
-  [668, 620],
-  [640, 652],
-  [560, 668],
-  [450, 682],
-  [380, 694],
-  [300, 690],
-  [210, 676],
 ];
-/** 斜紋沿這條中線排：尾巴尖 → 肚子 → 胸口 */
-const BELLY_LINE: Point[] = [
-  [150, 662],
-  [210, 687],
-  [290, 706],
-  [380, 710],
-  [470, 697],
-  [560, 682],
-  [640, 668],
-  [700, 640],
-  [750, 590],
-  [775, 520],
-  [785, 450],
-  [790, 405],
-];
+const BELLY_SAMPLES = 120;
+
+/** 折線依弧長等距取點 */
+function resample(points: readonly Point[], count: number): Point[] {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    lengths.push(
+      lengths[i - 1]! +
+        Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]),
+    );
+  }
+  const total = lengths[lengths.length - 1]!;
+  const out: Point[] = [];
+  let seg = 1;
+  for (let k = 0; k < count; k++) {
+    const at = (total * k) / (count - 1);
+    while (seg < points.length - 1 && lengths[seg]! < at) seg++;
+    const t = (at - lengths[seg - 1]!) / (lengths[seg]! - lengths[seg - 1]! || 1);
+    const [a, b] = [points[seg - 1]!, points[seg]!];
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+
+/** 內緣：平滑曲線（Catmull-Rom）再依弧長等距取點 */
+const innerCurve = (): Point[] => {
+  const curve = new THREE.CatmullRomCurve3(
+    BELLY_INNER.map(([x, y]) => new THREE.Vector3(x, y, 0)),
+    false,
+    'centripetal',
+  );
+  return curve.getSpacedPoints(BELLY_SAMPLES - 1).map((v): Point => [v.x, v.y]);
+};
+
+/** 腹部印花：外緣 + 內緣圍成的一條帶子，尾巴尖到胸口是同一塊 */
+export const UNDER: Point[] = [...BELLY_OUTER, ...innerCurve().reverse().slice(0, -1)];
+
+/** 腹帶的中線與每一處的寬度（外緣與內緣依弧長比例配對） */
+export function bellyCentre(): { centre: Point[]; width: number[] } {
+  const outer = resample(BELLY_OUTER, BELLY_SAMPLES);
+  const inner = innerCurve();
+  return {
+    centre: outer.map((o, i): Point => [(o[0] + inner[i]![0]) / 2, (o[1] + inner[i]![1]) / 2]),
+    width: outer.map((o, i) => Math.hypot(o[0] - inner[i]![0], o[1] - inner[i]![1])),
+  };
+}
 const JAW: Point[] = [
   [812, 354],
   [870, 360],
@@ -381,7 +411,6 @@ const JAW_TEETH: Point[][] = [
 interface Limb {
   readonly outline: Point[];
   readonly claws: Point[][];
-  readonly crease?: Point[];
 }
 const NEAR_ARM: Limb = {
   outline: [
@@ -522,12 +551,6 @@ const NEAR_LEG: Limb = {
       [668, 789],
     ],
   ],
-  crease: [
-    [545, 640],
-    [572, 676],
-    [612, 694],
-    [656, 692],
-  ],
 };
 const FAR_LEG: Limb = {
   outline: [
@@ -577,12 +600,6 @@ const FAR_LEG: Limb = {
       [837, 729],
       [808, 739],
     ],
-  ],
-  crease: [
-    [685, 590],
-    [712, 626],
-    [752, 644],
-    [796, 642],
   ],
 };
 
@@ -682,49 +699,47 @@ export function smooth(points: readonly Point[], steps = 4): Point[] {
   });
 }
 
-/** 腹部的斜紋：沿 BELLY_LINE 每 40 像素一條（和原畫同一套排法），裁在 UNDER 裡 */
+/** 斜紋的間距與寬度（像素，和原畫同一套） */
+const STRIPE_PERIOD = 40;
+const STRIPE_WIDTH = 12;
+
+/**
+ * 腹部的斜紋：沿腹帶中線每隔固定弧長一條（所以間隔平均），斜斜地橫過整條腹帶，裁在 UNDER 裡。
+ * 回傳每條斜紋的多邊形，順序由尾巴尖到胸口。
+ */
 export function bellyStripes(): Point[][] {
-  // 原畫的斜紋是在「y 朝上」的座標排的，這裡轉過去算再轉回來
-  const up = BELLY_LINE.map(([x, y]): Point => [x, -y]);
+  const { centre, width } = bellyCentre();
   const out: Point[][] = [];
-  let at = 20;
-  for (let i = 1; i < up.length; i++) {
-    const [ax, ay] = up[i - 1]!;
-    const [bx, by] = up[i]!;
-    const length = Math.hypot(bx - ax, by - ay);
-    const [ux, uy] = [(bx - ax) / length, (by - ay) / length];
-    for (; at < length; at += 40) {
-      const [x, y] = [ax + ux * at, ay + uy * at];
-      const [nx, ny] = [(-uy + ux * 0.35) * 110, (ux + uy * 0.35) * 110];
-      const band = strip(
-        [
-          [x - nx, -(y - ny)],
-          [x + nx, -(y + ny)],
-        ],
-        12,
+  let walked = 0;
+  let next = STRIPE_PERIOD / 2;
+  for (let i = 1; i < centre.length; i++) {
+    const [a, b] = [centre[i - 1]!, centre[i]!];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    while (next <= walked + length) {
+      const t = (next - walked) / length;
+      const [x, y] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      // 前進方向（畫面 y 朝下）；斜紋朝身體內側偏 0.35 個前進方向
+      const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const [dx, dy] = [uy + ux * 0.35, -ux + uy * 0.35];
+      const norm = Math.hypot(dx, dy);
+      const reach = width[i]! * 0.62 + 8;
+      const [rx, ry] = [(dx / norm) * reach, (dy / norm) * reach];
+      const piece = intersect(
+        UNDER,
+        strip(
+          [
+            [x - rx, y - ry],
+            [x + rx, y + ry],
+          ],
+          STRIPE_WIDTH,
+        ),
       );
-      const piece = intersect(UNDER, band);
       if (piece.length >= 3 && areaOf(piece) > 1) out.push(piece);
+      next += STRIPE_PERIOD;
     }
-    at -= length;
+    walked += length;
   }
   return out;
-}
-
-/** 把朝上的側面（紙的厚度）染成亮色：背線與頭頂看得到一圈淡淡的紙邊 */
-function tintTopEdges(geometry: THREE.BufferGeometry, light: string): void {
-  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
-  const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
-  const target = new THREE.Color(light);
-  const current = new THREE.Color();
-  for (let i = 0; i < color.count; i++) {
-    // 正反面（法線沿 z）不染，只染側面
-    if (Math.abs(normal.getZ(i)) > 0.5) continue;
-    const t = THREE.MathUtils.smoothstep(normal.getY(i), 0.15, 0.55);
-    if (t <= 0) continue;
-    current.fromBufferAttribute(color, i).lerp(target, t);
-    color.setXYZ(i, current.r, current.g, current.b);
-  }
 }
 
 interface Cut {
@@ -785,26 +800,6 @@ export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lea
       return piece.length >= 3 ? [piece] : [];
     });
     bothFaces(centre, 0, each(clawFaces, COLOR.white, drop));
-    if (shape.crease) {
-      const bands = shape.crease.slice(1).flatMap((end, i) => {
-        const start = shape.crease![i]!;
-        const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
-        const length = Math.hypot(dx, dy);
-        const reach = 4 / length;
-        const piece = intersect(
-          shape.outline,
-          strip(
-            [
-              [start[0] - dx * reach, start[1] - dy * reach],
-              [end[0] + dx * reach, end[1] + dy * reach],
-            ],
-            8,
-          ),
-        );
-        return piece.length >= 3 ? [piece] : [];
-      });
-      bothFaces(centre, 1, each(bands, COLOR.crease, drop));
-    }
   };
   limb(FAR_LEG, COLOR.farLeg, -1.04, 0.52);
   limb(FAR_ARM, COLOR.farArm, -0.24);
@@ -812,9 +807,7 @@ export function paperKaiju(): { figure: THREE.BufferGeometry; ring: RingFit; lea
   // 身體：中間一片（連著背帆）＋前後兩片殼
   add(cut(TORSO, COLOR.body, { z: 0 }));
   for (const z of [0.18, -0.18]) {
-    const shell = cut(BODY, COLOR.body, { z });
-    tintTopEdges(shell, COLOR.topEdge);
-    add(shell);
+    add(cut(BODY, COLOR.body, { z }));
   }
 
   // 背帆：尖端深、往背部一層層變淺；帆骨直直指向每個尖頂。貼在中間那片的兩面，帆根被殼蓋住

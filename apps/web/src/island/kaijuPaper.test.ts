@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Point } from '../paper/cut';
 import {
   SAIL,
+  bellyCentre,
   UNDER,
   bellyStripes,
   clipTo,
@@ -114,7 +115,7 @@ describe('紙雕脊龍的剪紙小工具', () => {
 
   it('腹部斜紋從尾巴一路排到胸口，每一條都落在腹部印花的範圍內', () => {
     const stripes = bellyStripes();
-    expect(stripes.length).toBeGreaterThan(20);
+    expect(stripes.length).toBeGreaterThanOrEqual(18);
     const xs = UNDER.map((p) => p[0]);
     const ys = UNDER.map((p) => p[1]);
     for (const piece of stripes) {
@@ -142,5 +143,52 @@ describe('紙雕脊龍的剪紙小工具', () => {
     expect(min.y).toBeLessThan(0.05);
     expect(max.y - min.y).toBeGreaterThan(0.8);
     expect(max.z - min.z).toBeLessThan(0.6);
+  });
+
+  it('腹帶從尾巴尖的零寬度平順變寬到胸口：不會先一樣窄、到胸口才突然變寬', () => {
+    const { width } = bellyCentre();
+    expect(width[0]!).toBeLessThan(1);
+    expect(width[width.length - 1]!).toBeGreaterThan(80);
+    // 相鄰兩個取樣點的寬度差很小（沒有階梯）
+    for (let i = 1; i < width.length; i++) {
+      expect(Math.abs(width[i]! - width[i - 1]!)).toBeLessThan(6);
+    }
+    // 前面大半段（尾巴到肚子）單調變寬
+    const tail = width.slice(0, Math.floor(width.length * 0.7));
+    for (let i = 1; i < tail.length; i++)
+      expect(tail[i]!).toBeGreaterThanOrEqual(tail[i - 1]! - 0.5);
+  });
+
+  it('腹部印花是一個不自我交叉的多邊形', () => {
+    const cross = (a: Point, b: Point, c: Point) =>
+      (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const n = UNDER.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const [a, b] = [UNDER[i]!, UNDER[(i + 1) % n]!];
+        const [c, d] = [UNDER[j]!, UNDER[(j + 1) % n]!];
+        const crossing = cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
+        expect(crossing).toBe(false);
+      }
+    }
+  });
+
+  it('斜紋間隔平均：相鄰兩條的距離接近一個週期（40 像素）', () => {
+    const stripes = bellyStripes();
+    const centres = stripes.map((piece) => [
+      piece.reduce((sum, p) => sum + p[0], 0) / piece.length,
+      piece.reduce((sum, p) => sum + p[1], 0) / piece.length,
+    ]);
+    const gaps = centres
+      .slice(1)
+      .map((c, i) => Math.hypot(c[0]! - centres[i]![0]!, c[1]! - centres[i]![1]!));
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    expect(mean).toBeGreaterThan(36);
+    expect(mean).toBeLessThan(44);
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThan(24);
+      expect(gap).toBeLessThan(56);
+    }
   });
 });
