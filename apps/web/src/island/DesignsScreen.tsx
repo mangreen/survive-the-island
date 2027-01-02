@@ -15,13 +15,16 @@ import {
 import { SCALE_RANGE, TONES, PLAIN_LOOK, type KaijuLook } from './kaijuLook';
 import { levelWaterline } from './kaijuPaper';
 import {
+  FACINGS,
   KAIJU_SEA,
+  facingParts,
   fitFor,
   kaijuBody,
   bodyGeometries,
   measureFit,
   ringGeometry,
   seaTable,
+  type Facing,
   type KaijuBody,
   type SeaFit,
 } from './kaijuSea';
@@ -52,8 +55,8 @@ interface Live {
   fits: SeaFit[];
   selected: number;
   look: KaijuLook;
-  /** 朝左（左右鏡像）；false 是朝右 */
-  mirror: boolean;
+  /** 朝哪個方向走（六角格的六個走向）；朝左是左右鏡像 */
+  facing: Facing;
 }
 
 export function DesignsScreen(props: { onBack: () => void }) {
@@ -68,7 +71,7 @@ export function DesignsScreen(props: { onBack: () => void }) {
     fits: KAIJU_SEA.map((fit) => ({ ...fit })),
     selected: 0,
     look: PLAIN_LOOK,
-    mirror: false,
+    facing: 'right',
   }));
   /** 畫廊的物件從這裡讀最新的參數（React state 更新是非同步的） */
   const state = useRef<Live>(live);
@@ -79,11 +82,12 @@ export function DesignsScreen(props: { onBack: () => void }) {
     if (!container) return;
     const cache = bodies.current;
     /** 同一圈的身體只做一次（外觀選項只換材質，不用重建） */
-    const bodyOf = (level: number, mirror: boolean): KaijuBody => {
-      const key = `${level}:${mirror ? 'L' : 'R'}`;
+    const bodyOf = (level: number, facing: Facing): KaijuBody => {
+      const key = `${level}:${facing}`;
       let body = cache.get(key);
       if (!body) {
-        body = kaijuBody(level, mirror);
+        const { yaw, mirror } = facingParts(facing);
+        body = kaijuBody(level, mirror, yaw);
         cache.set(key, body);
       }
       return body;
@@ -94,15 +98,20 @@ export function DesignsScreen(props: { onBack: () => void }) {
         if (child.userData.ring) (child as THREE.Mesh).geometry.dispose();
         group.remove(child);
       }
-      const { mirror } = state.current;
-      const body = bodyOf(level, mirror);
+      const { facing } = state.current;
+      const body = bodyOf(level, facing);
       group.add(
         new THREE.Mesh(body.paper, materials.paper),
         new THREE.Mesh(body.body, materials.body),
         new THREE.Mesh(body.belly, materials.belly),
       );
       const ring = new THREE.Mesh(
-        ringGeometry(fitFor(state.current.fits[level]!, mirror)),
+        ringGeometry(
+          // 朝正右（或鏡像的正左）用使用者調好的數字；斜著走的圈由身體量出來
+          facingParts(facing).yaw === 0
+            ? fitFor(state.current.fits[level]!, facingParts(facing).mirror)
+            : measureFit(bodyGeometries(body)),
+        ),
         materials.water,
       );
       ring.userData.ring = true;
@@ -189,7 +198,7 @@ export function DesignsScreen(props: { onBack: () => void }) {
     commit({ ...state.current, fits: next });
   };
 
-  const face = (mirror: boolean) => commit({ ...state.current, mirror });
+  const face = (facing: Facing) => commit({ ...state.current, facing });
 
   const setLook = (look: KaijuLook) => {
     scene.current?.setLook(look);
@@ -282,13 +291,17 @@ export function DesignsScreen(props: { onBack: () => void }) {
           </fieldset>
           <fieldset>
             <legend>{tuner.facing}</legend>
-            <div className="tuner-row">
-              <button type="button" aria-pressed={!live.mirror} onClick={() => face(false)}>
-                {tuner.faceRight}
-              </button>
-              <button type="button" aria-pressed={live.mirror} onClick={() => face(true)}>
-                {tuner.faceLeft}
-              </button>
+            <div className="tuner-row tuner-facings">
+              {FACINGS.map((facing) => (
+                <button
+                  key={facing}
+                  type="button"
+                  aria-pressed={live.facing === facing}
+                  onClick={() => face(facing)}
+                >
+                  {tuner.faces[facing]}
+                </button>
+              ))}
             </div>
           </fieldset>
           <fieldset>

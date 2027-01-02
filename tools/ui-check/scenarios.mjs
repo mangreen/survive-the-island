@@ -112,12 +112,24 @@ export const SCENARIOS = {
       await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
       await page.waitForTimeout(800);
       if (steps.has('grid')) await shot('grid');
-      // 12 格一起朝左（鏡像），再換回朝右
-      if (steps.has('heading')) {
-        await page.getByRole('button', { name: '朝左（鏡像）', exact: true }).click();
+      // 只想看某個走向時：FACING='右後' 之類（按鈕上的字）
+      if (process.env.FACING) {
+        await page.getByRole('button', { name: process.env.FACING, exact: true }).click();
         await page.waitForTimeout(900);
-        await shot('heading-left');
-        await page.getByRole('button', { name: '朝右', exact: true }).click();
+      }
+      // 12 格一起換走向：右前、右後、左前、左後（左邊是右邊的鏡像），再換回朝右
+      if (steps.has('heading')) {
+        for (const [name, key] of [
+          ['右後', 'rightBack'],
+          ['右前', 'rightFront'],
+          ['左後（鏡像）', 'leftBack'],
+          ['左前（鏡像）', 'leftFront'],
+        ]) {
+          await page.getByRole('button', { name, exact: true }).click();
+          await page.waitForTimeout(900);
+          await shot(`heading-${key}`);
+        }
+        await page.getByRole('button', { name: '右', exact: true }).click();
         await page.waitForTimeout(900);
       }
       if (steps.has('one') || steps.has('tune') || steps.has('rim') || steps.has('skin')) {

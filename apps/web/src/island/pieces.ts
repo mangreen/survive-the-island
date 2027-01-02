@@ -5,14 +5,17 @@
 import type * as THREE from 'three';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import { PLAIN_LOOK, type KaijuLook } from './kaijuLook';
-import { kaijuGeometry } from './kaijuSea';
+import { facingParts, kaijuGeometry, type Facing } from './kaijuSea';
 
 /** ring：所在海格的等高線圈數（0 最淺 … SEA_LEVELS-1 海中央）；水位跟著圈走 */
 /** 遊戲裡怪獸的外觀（暫定素色；等使用者在 ?designs 比較後選定） */
 export const KAIJU_LOOK: KaijuLook = PLAIN_LOOK;
 
-export const kaiju = (ring = 0, mirror = false): THREE.BufferGeometry =>
-  kaijuGeometry(ring, undefined, mirror);
+/** facing：六角格的六個走向（右、右後、右前、左、左後、左前）；預設朝右 */
+export const kaiju = (ring = 0, facing: Facing = 'right'): THREE.BufferGeometry => {
+  const { yaw, mirror } = facingParts(facing);
+  return kaijuGeometry(ring, undefined, mirror, yaw);
+};
 
 /** 三座火山各一種造型，依噴發（翻出）的順序：第 1、2、3 座 */
 export const VOLCANO_VARIANTS = VOLCANO_DESIGNS.length;

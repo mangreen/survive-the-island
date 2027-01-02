@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import { SEA_LEVELS } from '../scene/seaStyles';
 import { levelWaterline, paperKaiju } from './kaijuPaper';
 import {
+  FACINGS,
   KAIJU_SEA,
   bodyGeometries,
+  facingParts,
+  ringGeometry,
   kaijuBody,
   fitFor,
   kaijuGeometry,
@@ -105,6 +108,55 @@ describe('怪獸站在海裡', () => {
         expect(agree / total).toBeGreaterThan(0.98);
       }
     });
+  });
+
+  describe('六個走向（右、右後、右前、左、左後、左前）', () => {
+    it('右後轉 +60°、右前轉 −60°，左邊三個是它們的鏡像', () => {
+      expect(facingParts('right')).toEqual({ yaw: 0, mirror: false });
+      expect(facingParts('rightBack').yaw).toBeCloseTo(Math.PI / 3);
+      expect(facingParts('rightFront').yaw).toBeCloseTo(-Math.PI / 3);
+      for (const side of ['', 'Back', 'Front']) {
+        const right = facingParts(`right${side}` as (typeof FACINGS)[number]);
+        const left = facingParts(`left${side}` as (typeof FACINGS)[number]);
+        expect(left.yaw).toBe(right.yaw);
+        expect(left.mirror).toBe(true);
+        expect(right.mirror).toBe(false);
+      }
+    });
+
+    it.each(FACINGS.filter((f) => f !== 'right' && f !== 'left'))(
+      '%s：量出來的圈蓋得住每一格的切口點',
+      (facing) => {
+        const { yaw, mirror } = facingParts(facing);
+        for (const level of LEVELS) {
+          const body = bodyGeometries(kaijuBody(level, mirror, yaw));
+          const fit = measureFit(body);
+          const points: [number, number][] = [];
+          for (const geometry of body) {
+            const position = geometry.getAttribute('position');
+            for (let i = 0; i < position.count; i++)
+              if (Math.abs(position.getY(i)) < 1e-3)
+                points.push([position.getX(i), position.getZ(i)]);
+          }
+          // 圈心 = 怪獸原點 − (kx, kz)；每個切口點都在橢圓裡
+          for (const [x, z] of points) {
+            const [dx, dz] = [(x + fit.kx) / fit.rx, (z + fit.kz) / fit.rz];
+            expect(dx * dx + dz * dz).toBeLessThanOrEqual(1.0001);
+          }
+          expect(ringGeometry(fit).getAttribute('position').count).toBeGreaterThan(0);
+        }
+      },
+    );
+  });
+
+  it('遊戲用的 kaijuGeometry：六個走向都做得出來，斜走的圈是量出來的', () => {
+    for (const facing of FACINGS) {
+      const { yaw, mirror } = facingParts(facing);
+      const merged = kaijuGeometry(3, undefined, mirror, yaw);
+      expect(merged.getAttribute('position').count).toBeGreaterThan(100);
+      expect(merged.groups).toHaveLength(4);
+      merged.dispose();
+    }
   });
 
   it('量測：剛好圈住所有切口點，而且圈比切口大一圈', () => {
