@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { SEA_LEVELS } from '../scene/seaStyles';
 import { levelWaterline, paperKaiju } from './kaijuPaper';
 import {
   KAIJU_SEA,
   bodyGeometries,
   kaijuBody,
-  fitAt,
+  fitFor,
   kaijuGeometry,
   measureFit,
   seaTable,
@@ -49,11 +50,10 @@ describe('怪獸站在海裡', () => {
     for (const point of points) expect(inside(KAIJU_SEA[level]!, point)).toBe(true);
   });
 
-  describe('轉向（8 個方向，先轉再後仰）', () => {
-    const yawOf = (heading: number) => (heading * Math.PI) / 4;
-    const cut = (level: number, yaw: number): [number, number][] => {
+  describe('朝左（左右鏡像）', () => {
+    const cut = (level: number, mirror: boolean): [number, number][] => {
       const points: [number, number][] = [];
-      for (const geometry of bodyGeometries(kaijuBody(level, yaw))) {
+      for (const geometry of bodyGeometries(kaijuBody(level, mirror))) {
         const position = geometry.getAttribute('position');
         for (let i = 0; i < position.count; i++)
           if (Math.abs(position.getY(i)) < 1e-3) points.push([position.getX(i), position.getZ(i)]);
@@ -61,25 +61,49 @@ describe('怪獸站在海裡', () => {
       return points;
     };
 
-    it('朝右（yaw 0）用使用者調的表；其他方向用量測的', () => {
-      const body = kaijuBody(3);
-      expect(fitAt(3, 0, body)).toBe(KAIJU_SEA[3]);
-      expect(fitAt(3, Math.PI / 2, kaijuBody(3, Math.PI / 2))).not.toBe(KAIJU_SEA[3]);
+    it.each(LEVELS)('第 %i 圈：朝左時水紋圈也蓋得住切口（圈心前後反過來）', (level) => {
+      const fit = fitFor(KAIJU_SEA[level]!, true);
+      expect(fit.kx).toBe(-KAIJU_SEA[level]!.kx);
+      for (const point of cut(level, true)) expect(inside(fit, point)).toBe(true);
     });
 
-    it.each([1, 2, 3, 4, 5, 6, 7])('方向 %i：每一圈的水紋圈都蓋得住切口', (heading) => {
-      for (const level of [0, 5, 11]) {
-        const yaw = yawOf(heading);
-        const fit = fitAt(level, yaw, kaijuBody(level, yaw));
-        for (const point of cut(level, yaw)) expect(inside(fit, point)).toBe(true);
+    it('朝右不動：fitFor 原樣回傳', () => {
+      expect(fitFor(KAIJU_SEA[3]!, false)).toBe(KAIJU_SEA[3]);
+    });
+
+    it('切口正好左右對稱（x 反過來，z 不變），所以四肢不會對不齊', () => {
+      const right = cut(5, false)
+        .map(([x, z]) => `${(-x).toFixed(3)},${z.toFixed(3)}`)
+        .sort();
+      const left = cut(5, true)
+        .map(([x, z]) => `${x.toFixed(3)},${z.toFixed(3)}`)
+        .sort();
+      expect(left).toEqual(right);
+    });
+
+    it('鏡像後三角形的正面還是朝外（法線和繞向一致），不會被當成背面剔掉', () => {
+      for (const mirror of [false, true]) {
+        const geometry = kaijuBody(0, mirror).body;
+        const position = geometry.getAttribute('position');
+        const normal = geometry.getAttribute('normal');
+        const index = geometry.getIndex();
+        const count = index ? index.count : position.count;
+        const vertex = (k: number) => (index ? index.getX(k) : k);
+        let agree = 0;
+        let total = 0;
+        const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+        for (let t = 0; t + 2 < count; t += 3) {
+          a.fromBufferAttribute(position, vertex(t));
+          b.fromBufferAttribute(position, vertex(t + 1));
+          c.fromBufferAttribute(position, vertex(t + 2));
+          const face = b.sub(a).cross(c.sub(a));
+          if (face.lengthSq() < 1e-12) continue;
+          const n = new THREE.Vector3().fromBufferAttribute(normal, vertex(t));
+          total++;
+          if (face.dot(n) > 0) agree++;
+        }
+        expect(agree / total).toBeGreaterThan(0.98);
       }
-    });
-
-    it('朝左（180°）是朝右的左右鏡像（水面高度與範圍相同）', () => {
-      const right = cut(5, 0).map(([x]) => x);
-      const left = cut(5, Math.PI).map(([x]) => x);
-      expect(Math.min(...left)).toBeCloseTo(-Math.max(...right), 1);
-      expect(Math.max(...left)).toBeCloseTo(-Math.min(...right), 1);
     });
   });
 

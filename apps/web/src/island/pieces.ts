@@ -11,7 +11,8 @@ import { kaijuGeometry } from './kaijuSea';
 /** 遊戲裡怪獸的外觀（暫定素色；等使用者在 ?designs 比較後選定） */
 export const KAIJU_LOOK: KaijuLook = PLAIN_LOOK;
 
-export const kaiju = (ring = 0): THREE.BufferGeometry => kaijuGeometry(ring);
+export const kaiju = (ring = 0, mirror = false): THREE.BufferGeometry =>
+  kaijuGeometry(ring, undefined, mirror);
 
 /** 三座火山各一種造型，依噴發（翻出）的順序：第 1、2、3 座 */
 export const VOLCANO_VARIANTS = VOLCANO_DESIGNS.length;

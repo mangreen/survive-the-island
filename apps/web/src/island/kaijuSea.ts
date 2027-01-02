@@ -38,12 +38,44 @@ export const bodyGeometries = (body: KaijuBody): THREE.BufferGeometry[] => [
 ];
 
 /**
- * yaw：先讓站直的紙偶轉向，再往鏡頭這邊後仰、切掉水面以下。
- * 這樣不管朝哪裡，後仰都是朝鏡頭（轉向後再後仰，不是後仰後再轉）。
+ * 左右鏡像（x 反過來，三角形的繞向也跟著換，不然會被當成背面剔掉）。
+ * 怪獸本來就有一點角度，為了看到遠側的前後肢；朝左時用鏡像而不是轉 180°，
+ * 四肢才不會對不齊（使用者 01-02 決定）。
  */
-export function kaijuBody(level: number, yaw = 0): KaijuBody {
+export function mirrorX<G extends THREE.BufferGeometry>(geometry: G): G {
+  geometry.scale(-1, 1, 1);
+  const index = geometry.getIndex();
+  if (index) {
+    for (let i = 0; i < index.count; i += 3) {
+      const b = index.getX(i + 1);
+      index.setX(i + 1, index.getX(i + 2));
+      index.setX(i + 2, b);
+    }
+    index.needsUpdate = true;
+  } else {
+    for (const name of Object.keys(geometry.attributes)) {
+      const attribute = geometry.getAttribute(name);
+      const size = attribute.itemSize;
+      for (let v = 0; v + 2 < attribute.count; v += 3) {
+        for (let k = 0; k < size; k++) {
+          const t = attribute.getComponent(v + 1, k);
+          attribute.setComponent(v + 1, k, attribute.getComponent(v + 2, k));
+          attribute.setComponent(v + 2, k, t);
+        }
+      }
+      attribute.needsUpdate = true;
+    }
+  }
+  return geometry;
+}
+
+/** mirror：朝左（左右鏡像）。先後仰、切掉水面以下，最後才鏡像，後仰與水面都不受影響 */
+export function kaijuBody(level: number, mirror = false): KaijuBody {
   const parts = paperKaiju(level);
-  const finish = (g: THREE.BufferGeometry) => clipBelow(leanBack(g.rotateY(yaw), LEAN));
+  const finish = (g: THREE.BufferGeometry) => {
+    const done = clipBelow(leanBack(g, LEAN));
+    return mirror ? mirrorX(done) : done;
+  };
   return { paper: finish(parts.paper), body: finish(parts.body), belly: finish(parts.belly) };
 }
 
@@ -107,22 +139,18 @@ export function seaTable(fits: readonly SeaFit[]): string {
   return `KAIJU_SEA = [\n${lines.join('\n')}\n];`;
 }
 
-/**
- * 這個朝向用哪一組圈：朝右（yaw 0）用使用者調好的表；其他方向身體的切口形狀不同
- * （表是照朝右量的，轉過去只蓋得住一半），改用實際量測（`measureFit`）。
- */
-export const fitAt = (
-  level: number,
-  yaw: number,
-  body: KaijuBody,
-  table: readonly SeaFit[] = KAIJU_SEA,
-): SeaFit => (yaw === 0 ? table[level]! : measureFit(bodyGeometries(body)));
+/** 朝左時圈也鏡像：圈心的前後（kx）反過來，圈本身左右對稱 */
+export const fitFor = (fit: SeaFit, mirror: boolean): SeaFit =>
+  mirror ? { ...fit, kx: -fit.kx } : fit;
 
 /** 遊戲用：身體（紙、水紋圈、身體、腹帶）合成一個幾何；groups：0 紙、1 水、2 身體、3 腹帶 */
-export function kaijuGeometry(level: number, fit?: SeaFit, yaw = 0): THREE.BufferGeometry {
-  const made = kaijuBody(level, yaw);
-  const { paper, body, belly } = made;
-  const parts = [paper, ringGeometry(fit ?? fitAt(level, yaw, made)), body, belly];
+export function kaijuGeometry(
+  level: number,
+  fit: SeaFit = KAIJU_SEA[level]!,
+  mirror = false,
+): THREE.BufferGeometry {
+  const { paper, body, belly } = kaijuBody(level, mirror);
+  const parts = [paper, ringGeometry(fitFor(fit, mirror)), body, belly];
   const merged = mergeGeometries(parts, true);
   if (!merged) throw new Error('紙片幾何的屬性不一致，無法合併');
   for (const part of parts) part.dispose();
