@@ -69,10 +69,35 @@ export function mirrorX<G extends THREE.BufferGeometry>(geometry: G): G {
   return geometry;
 }
 
-/** mirror：朝左（左右鏡像）。先後仰、切掉水面以下，最後才鏡像，後仰與水面都不受影響 */
-export function kaijuBody(level: number, mirror = false): KaijuBody {
+/**
+ * 六角棋格只有六個走向（沒有正前、正後）：右（東）、右後（東北，往遠處）、右前（東南，往鏡頭）；
+ * 左邊三個是它們的左右鏡像（使用者 01-02）。yaw 是把朝右的身體繞垂直軸轉幾度（正的往遠處轉）。
+ */
+export type Facing = 'right' | 'rightBack' | 'rightFront' | 'left' | 'leftBack' | 'leftFront';
+
+export const FACINGS: readonly Facing[] = [
+  'right',
+  'rightBack',
+  'rightFront',
+  'left',
+  'leftBack',
+  'leftFront',
+];
+
+export const facingParts = (facing: Facing): { yaw: number; mirror: boolean } => {
+  const mirror = facing.startsWith('left');
+  const side = facing.replace(/^(right|left)/, '');
+  return { yaw: side === 'Back' ? Math.PI / 3 : side === 'Front' ? -Math.PI / 3 : 0, mirror };
+};
+
+/**
+ * mirror：朝左（左右鏡像）；yaw：先把身體轉幾度（右後／右前）。
+ * 先轉向、後仰、切掉水面以下，最後才鏡像，後仰與水面都不受影響
+ */
+export function kaijuBody(level: number, mirror = false, yaw = 0): KaijuBody {
   const parts = paperKaiju(level);
   const finish = (g: THREE.BufferGeometry) => {
+    if (yaw !== 0) g.rotateY(yaw);
     const done = clipBelow(leanBack(g, LEAN));
     return mirror ? mirrorX(done) : done;
   };
@@ -112,14 +137,15 @@ export const ringGeometry = ({ rx, rz, kx, kz }: SeaFit): THREE.BufferGeometry =
 
 /**
  * 每一圈（0 登陸格 … 11 海中央）的水紋圈與位置。
- * 數字是使用者 01-01 在 ?designs 調出來的（原本是 measureFit 量出來的初值）。
+ * 數字是使用者 01-01 在 ?designs 調出來的（原本是 measureFit 量出來的初值）；
+ * 01-02 四肢改貼身體，只有第 4 圈被前爪蓋不住，所以只把它的 rx 加寬。
  */
 export const KAIJU_SEA: readonly SeaFit[] = [
   { rx: 0.9, rz: 0.55, kx: 0.2, kz: 0.1 }, // 第 0 圈：登陸格，水只蓋腳掌
   { rx: 1.1, rz: 0.55, kx: 0.4, kz: 0.04 }, // 第 1 圈
   { rx: 1.2, rz: 0.55, kx: 0.48, kz: 0.04 }, // 第 2 圈
   { rx: 1.1, rz: 0.5, kx: 0.42, kz: -0.04 }, // 第 3 圈
-  { rx: 0.84, rz: 0.46, kx: 0.22, kz: -0.01 }, // 第 4 圈
+  { rx: 0.96, rz: 0.46, kx: 0.22, kz: -0.01 }, // 第 4 圈（01-02 四肢貼身後，前爪在水面那圈多露一點：rx 0.84→0.96，圈心不動）
   { rx: 1.02, rz: 0.36, kx: 0, kz: -0.1 }, // 第 5 圈
   { rx: 0.97, rz: 0.35, kx: -0.03, kz: -0.1 }, // 第 6 圈
   { rx: 0.88, rz: 0.32, kx: 0.01, kz: -0.1 }, // 第 7 圈
@@ -148,9 +174,12 @@ export function kaijuGeometry(
   level: number,
   fit: SeaFit = KAIJU_SEA[level]!,
   mirror = false,
+  yaw = 0,
 ): THREE.BufferGeometry {
-  const { paper, body, belly } = kaijuBody(level, mirror);
-  const parts = [paper, ringGeometry(fitFor(fit, mirror)), body, belly];
+  const { paper, body, belly } = kaijuBody(level, mirror, yaw);
+  // 正右／正左用調好的數字；斜著走的圈由身體量出來（量的是鏡像後的身體，不必再 fitFor）
+  const ring = yaw === 0 ? fitFor(fit, mirror) : measureFit(bodyGeometries({ paper, body, belly }));
+  const parts = [paper, ringGeometry(ring), body, belly];
   const merged = mergeGeometries(parts, true);
   if (!merged) throw new Error('紙片幾何的屬性不一致，無法合併');
   for (const part of parts) part.dispose();

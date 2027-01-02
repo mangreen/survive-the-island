@@ -422,11 +422,11 @@ const JAW_TEETH: Point[][] = [
 ];
 
 /** 四肢：爪子是輪廓的一部分（同一張紙），claws 是爪面要印白的三角形 */
-interface Limb {
+export interface Limb {
   readonly outline: Point[];
   readonly claws: Point[][];
 }
-const NEAR_ARM: Limb = {
+export const NEAR_ARM: Limb = {
   outline: [
     [694, 495],
     [718, 535],
@@ -471,7 +471,7 @@ const NEAR_ARM: Limb = {
     ],
   ],
 };
-const FAR_ARM: Limb = {
+export const FAR_ARM: Limb = {
   outline: [
     [764, 480],
     [788, 520],
@@ -516,7 +516,7 @@ const FAR_ARM: Limb = {
     ],
   ],
 };
-const NEAR_LEG: Limb = {
+export const NEAR_LEG: Limb = {
   outline: [
     [709.705, 769.084],
     [716, 764],
@@ -566,7 +566,7 @@ const NEAR_LEG: Limb = {
     ],
   ],
 };
-const FAR_LEG: Limb = {
+export const FAR_LEG: Limb = {
   outline: [
     [849.705, 719.084],
     [856, 714],
@@ -787,9 +787,21 @@ const lift = (k: number) => THICKNESS / 2 + DECAL * 0.75 + STEP * k;
 
 // ───────────── 水位與水紋圈 ─────────────
 
-/** 四肢紙片的深度（原畫單位，往前為正）與遠側後腿往下挪的量 */
-const LIMB_Z = { farLeg: -1.04, farArm: -0.24, nearLeg: 0.48, nearArm: 0.56 } as const;
-const FAR_LEG_DROP = 0.52;
+/**
+ * 四肢紙片的深度（原畫單位，往前為正）：近側的四肢貼在前殼外面、遠側的貼在後殼外面，
+ * 中間只留腹部印花（第 1 層）的厚度，所以怎麼轉向四肢都貼著身體（使用者 01-02）。
+ * 近側手臂比腿多出半張紙厚，蓋在腿前面。
+ */
+export const LIMB_FLUSH = (SHELL + lift(1) + DECAL + THICKNESS / 2) / SCALE;
+const LIMB_LAYER = 0.06;
+export const LIMB_Z = {
+  farLeg: -LIMB_FLUSH - LIMB_LAYER,
+  farArm: -LIMB_FLUSH,
+  nearLeg: LIMB_FLUSH,
+  nearArm: LIMB_FLUSH + LIMB_LAYER,
+} as const;
+/** 遠側後腿在畫面上往下挪：遠了多少就挪多少（原本隔 1.52 挪 0.52，比例照舊） */
+const FAR_LEG_DROP = (0.52 / 1.52) * (LIMB_Z.nearLeg - LIMB_Z.farLeg);
 
 /**
  * 怪獸站在海裡，水位（原畫單位，從腳底算起）隨海的深淺變：

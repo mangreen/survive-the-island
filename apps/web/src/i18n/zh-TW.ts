@@ -155,9 +155,15 @@ export const zhTW = {
         scale: '紋理粗細（越大格子越粗）',
         tone: '膚色（腹部跟著換）',
         toneOptions: { dark: '深', mid: '中', light: '淺', white: '白' },
-        facing: '朝向（12 格一起換；朝左是左右鏡像）',
-        faceRight: '朝右',
-        faceLeft: '朝左（鏡像）',
+        facing: '走向（12 格一起換；六角格沒有正前正後）',
+        faces: {
+          right: '右',
+          rightBack: '右後',
+          rightFront: '右前',
+          left: '左（鏡像）',
+          leftBack: '左後（鏡像）',
+          leftFront: '左前（鏡像）',
+        },
         cells: '選一格來調（12 格深淺）',
         sliders: {
           rx: '圈寬（水紋圈左右半徑）',

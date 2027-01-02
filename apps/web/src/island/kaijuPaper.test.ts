@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import type { Point } from '../paper/cut';
 import {
   COLOR,
+  LIMB_FLUSH,
+  LIMB_Z,
   SAIL,
   WATERLINE,
   bellyCentre,
@@ -231,5 +233,27 @@ describe('紙雕脊龍的剪紙小工具', () => {
     for (let i = 1; i <= 11; i++) {
       expect(waterlineAt(i / 11)).toBeGreaterThan(waterlineAt((i - 1) / 11));
     }
+  });
+});
+
+describe('四肢貼著身體（使用者 01-02：轉向後四肢不能離開身體）', () => {
+  it('近側在前面、遠側在後面，手臂比腿更外面，而且都在身體殼附近', () => {
+    expect(LIMB_Z.nearLeg).toBeGreaterThan(0);
+    expect(LIMB_Z.nearArm).toBeGreaterThan(LIMB_Z.nearLeg);
+    expect(LIMB_Z.farLeg).toBeLessThan(LIMB_Z.farArm);
+    expect(LIMB_Z.farArm).toBeLessThan(0);
+    // 殼在 ±0.18；四肢只比殼多出殼外的印花與半張紙厚，不再像以前隔著 0.3～1.0 的空隙
+    expect(LIMB_FLUSH).toBeGreaterThan(0.18);
+    expect(LIMB_FLUSH).toBeLessThan(0.45);
+  });
+
+  it('整隻怪獸的前後厚度很薄（以前遠側後腿離身體 0.3，整隻厚約 0.5）', () => {
+    const { body, paper, belly } = paperKaiju(0);
+    const box = new THREE.Box3();
+    for (const g of [body, paper, belly]) {
+      g.computeBoundingBox();
+      box.union(g.boundingBox!);
+    }
+    expect(box.max.z - box.min.z).toBeLessThan(0.28);
   });
 });
