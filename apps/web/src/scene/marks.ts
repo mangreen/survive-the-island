@@ -23,6 +23,9 @@ export const MARK_COLORS = {
   /** 要去的地方，或正在發生事情的地方 */
   target: '#ff3b1f',
   outline: '#123d0c',
+  /** 走不到的格子：半透明灰底、黑灰框線 */
+  blockedFill: '#6b7077',
+  blockedLine: '#1c1e22',
 } as const;
 
 export interface Marks {
@@ -34,6 +37,8 @@ export interface Marks {
   readonly selected: CellKey | null;
   /** 等確認的目標，或正在發生事情的格子 */
   readonly focus: CellKey | null;
+  /** 看起來走得到、其實走不到的格子：灰底黑灰框（沒給就是沒有） */
+  readonly blocked?: readonly CellKey[];
 }
 
 /**
@@ -79,6 +84,10 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
       ...choosable(),
     ],
     selected: [{ geometry: ring(0.8, 0.98), material: flat(MARK_COLORS.selected, 1) }],
+    blocked: [
+      { geometry: ring(0, 0.9), material: flat(MARK_COLORS.blockedFill, 0.5) },
+      { geometry: ring(0.86, 0.97), material: flat(MARK_COLORS.blockedLine, 0.95) },
+    ],
     focus: [
       { geometry: ring(0, 0.76), material: flat(MARK_COLORS.target, 0.2) },
       { geometry: ring(0.76, 0.98), material: flat(MARK_COLORS.target, 1) },
@@ -101,14 +110,15 @@ export function createMarkLayer(heightOf: (cell: CellKey) => number) {
     group,
     show(marks: Marks) {
       clear();
-      const cells: Record<keyof Marks, readonly CellKey[]> = {
+      const cells: Record<keyof typeof styles, readonly CellKey[]> = {
         subjects: marks.subjects,
         targets: marks.targets,
         selected: marks.selected ? [marks.selected] : [],
         focus: marks.focus ? [marks.focus] : [],
+        blocked: marks.blocked ?? [],
       };
       const matrix = new THREE.Matrix4();
-      (Object.keys(styles) as (keyof Marks)[]).forEach((kind, order) => {
+      (Object.keys(styles) as (keyof typeof styles)[]).forEach((kind, order) => {
         if (cells[kind].length === 0) return;
         for (const { geometry, material } of styles[kind]) {
           const mesh = new THREE.InstancedMesh(geometry, material, cells[kind].length);

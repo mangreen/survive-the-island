@@ -21,6 +21,7 @@ const everyKind = {
   targets: ['1,0'],
   selected: '2,0',
   focus: '3,0',
+  blocked: ['4,0', '5,0'],
 };
 
 describe('框線和場景的前後關係', () => {
@@ -33,6 +34,16 @@ describe('框線和場景的前後關係', () => {
       expect(material.depthTest).toBe(true);
       expect(material.depthWrite).toBe(false);
     }
+    layer.dispose();
+  });
+
+  it('走不到的格子：灰底黑灰框，每格兩層（底＋框），沒給就不畫', () => {
+    const layer = createMarkLayer(() => 0.2);
+    layer.show({ ...NO_MARKS, blocked: ['4,0', '5,0'] });
+    expect(layer.group.children).toHaveLength(2);
+    for (const child of layer.group.children) expect((child as THREE.InstancedMesh).count).toBe(2);
+    layer.show(NO_MARKS);
+    expect(layer.group.children).toHaveLength(0);
     layer.dispose();
   });
 

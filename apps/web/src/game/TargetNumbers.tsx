@@ -38,9 +38,11 @@ interface Props {
   readonly targets: readonly Target[];
   /** 已經選起來的目標，編號牌反白 */
   readonly current: Target | null;
+  /** 編號牌的底色類別（例如「到了就得停下」的原因）；沒給的維持綠色 */
+  readonly tone?: (place: Target) => string | undefined;
 }
 
-export function TargetNumbers({ scene, targets, current }: Props) {
+export function TargetNumbers({ scene, targets, current, tone }: Props) {
   const key = JSON.stringify(targets);
   const [badges, setBadges] = useState<readonly Badge[]>([]);
   useEffect(() => {
@@ -58,7 +60,11 @@ export function TargetNumbers({ scene, targets, current }: Props) {
         .map((b) => (
           <span
             key={b.place}
-            className={b.place === current ? 'current' : undefined}
+            className={
+              [b.place === current ? 'current' : '', tone?.(b.place) ?? '']
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             style={{
               left: b.x,
               top: b.y,

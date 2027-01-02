@@ -85,6 +85,17 @@ export const SCENARIOS = {
       await shot('b-why');
       const why = await page.locator('.squid-why').textContent();
       if (!why || why.includes('點一個')) throw new Error(`點 ✕ 沒有顯示原因：${why}`);
+      // C：沒有「停」與 ✕ 小標，編號牌換色、走不到的格子塗灰
+      await page.getByRole('button', { name: 'C 編號換色＋灰格', exact: true }).click();
+      await page.waitForTimeout(800);
+      await shot('c');
+      const small = await page.locator('.squid-demo .stop-badges > *').count();
+      if (small !== 0) throw new Error(`C 不該有小標，卻有 ${small} 個`);
+      const tones = await page.locator('.target-numbers span[class*="tone-"]').count();
+      if (tones < 3) throw new Error(`C 的編號牌沒換色：${tones}`);
+      await page.getByRole('button', { name: '鯨魚藍・船橘', exact: true }).click();
+      await page.waitForTimeout(500);
+      await shot('c-whale-blue');
     },
   },
   /**
