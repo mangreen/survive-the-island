@@ -71,6 +71,22 @@ export const SCENARIOS = {
       await shot('volcano');
     },
   },
+  /** 烏賊停止格的標示設計稿（需要 QUERY='?designs=squid'）：A 只標停、B 再標走不到並點開原因 */
+  designsSquid: {
+    async run({ page, shot }) {
+      await page.locator('.stage canvas').waitFor({ state: 'attached' });
+      await page.waitForTimeout(2500);
+      await shot('a');
+      await page.getByRole('button', { name: 'B 再標走不到的格子', exact: true }).click();
+      await page.waitForTimeout(800);
+      await shot('b');
+      await page.locator('.squid-demo .blocked').nth(4).click();
+      await page.waitForTimeout(400);
+      await shot('b-why');
+      const why = await page.locator('.squid-why').textContent();
+      if (!why || why.includes('點一個')) throw new Error(`點 ✕ 沒有顯示原因：${why}`);
+    },
+  },
   /**
    * 怪獸 12 格與調整面板（需要 QUERY='?designs'，建議 --size 1366x768）：
    * 12 格並排、選一格放大、把圈調大、開亮邊、貼皮膚。環境變數 STEPS 可只跑前幾步（逗號分隔的步驟名）。
@@ -85,19 +101,13 @@ export const SCENARIOS = {
       await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
       await page.waitForTimeout(800);
       if (steps.has('grid')) await shot('grid');
-      // 12 格一起轉向：右後、後、左、前各一張，最後轉回右
+      // 12 格一起朝左（鏡像），再換回朝右
       if (steps.has('heading')) {
-        for (const [name, key] of [
-          ['右後', 'back-right'],
-          ['後', 'back'],
-          ['左', 'left'],
-          ['前', 'front'],
-          ['右', 'right'],
-        ]) {
-          await page.getByRole('button', { name, exact: true }).click();
-          await page.waitForTimeout(700);
-          await shot(`heading-${key}`);
-        }
+        await page.getByRole('button', { name: '朝左（鏡像）', exact: true }).click();
+        await page.waitForTimeout(900);
+        await shot('heading-left');
+        await page.getByRole('button', { name: '朝右', exact: true }).click();
+        await page.waitForTimeout(900);
       }
       if (steps.has('one') || steps.has('tune') || steps.has('rim') || steps.has('skin')) {
         await page.getByRole('button', { name: '第 0 圈', exact: true }).click();

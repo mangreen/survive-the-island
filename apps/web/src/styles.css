@@ -2012,3 +2012,104 @@ button:disabled {
     right: 356px;
   }
 }
+
+/* ?designs=squid：烏賊停止格標示的設計稿 */
+.squid-demo .stop-badges {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.squid-demo .stop,
+.squid-demo .blocked-sample,
+.squid-demo .blocked span {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 3px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 19px;
+  text-align: center;
+  border: 1.5px solid #fff;
+  border-radius: 4px;
+}
+
+.squid-demo .stop-badges .stop,
+.squid-demo .stop-badges .blocked {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.squid-demo .stop-land {
+  background: #b5651d;
+}
+
+.squid-demo .stop-boat {
+  background: #1d5fb5;
+}
+
+.squid-demo .stop-whale {
+  background: #6b3fa0;
+}
+
+.squid-demo .blocked-sample,
+.squid-demo .blocked span {
+  background: rgb(70 70 70 / 88%);
+}
+
+/* 觸控範圍 44px，看得到的標記小一點，不蓋住格子。
+   用負 margin 置中（不用 transform）：按下去的彈跳動畫會改 transform，格子標記會被帶走而點不到 */
+.squid-demo .stop-badges .blocked {
+  transform: none;
+  margin: -22px 0 0 -22px;
+}
+
+.squid-demo .blocked {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.squid-demo .squid-note {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  max-width: min(360px, 60vw);
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  background: rgb(246 239 224 / 92%);
+  border-radius: 6px;
+}
+
+.squid-demo .squid-note p,
+.squid-demo .squid-note ul {
+  margin: 0 0 4px;
+}
+
+.squid-demo .squid-note ul {
+  padding: 0;
+  list-style: none;
+}
+
+.squid-demo .squid-note li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.squid-demo .squid-title {
+  font-weight: 700;
+}
+
+.squid-demo .squid-why {
+  padding-top: 4px;
+  border-top: 1px solid #0002;
+}

@@ -16,7 +16,7 @@ import { SCALE_RANGE, TONES, PLAIN_LOOK, type KaijuLook } from './kaijuLook';
 import { levelWaterline } from './kaijuPaper';
 import {
   KAIJU_SEA,
-  fitAt,
+  fitFor,
   kaijuBody,
   bodyGeometries,
   measureFit,
@@ -41,9 +41,7 @@ const RANGE = {
   kz: [-0.8, 0.8],
 } as const;
 type Field = keyof typeof RANGE;
-/** 8 個方向，每個 45° */
-const HEADINGS = 8;
-const yawOf = (heading: number) => (heading * 2 * Math.PI) / HEADINGS;
+
 const FIELDS = Object.keys(RANGE) as Field[];
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -54,8 +52,8 @@ interface Live {
   fits: SeaFit[];
   selected: number;
   look: KaijuLook;
-  /** 朝向 0～7：每一格 45°（0 朝右，逆時針） */
-  heading: number;
+  /** 朝左（左右鏡像）；false 是朝右 */
+  mirror: boolean;
 }
 
 export function DesignsScreen(props: { onBack: () => void }) {
@@ -70,7 +68,7 @@ export function DesignsScreen(props: { onBack: () => void }) {
     fits: KAIJU_SEA.map((fit) => ({ ...fit })),
     selected: 0,
     look: PLAIN_LOOK,
-    heading: 0,
+    mirror: false,
   }));
   /** 畫廊的物件從這裡讀最新的參數（React state 更新是非同步的） */
   const state = useRef<Live>(live);
@@ -81,33 +79,32 @@ export function DesignsScreen(props: { onBack: () => void }) {
     if (!container) return;
     const cache = bodies.current;
     /** 同一圈的身體只做一次（外觀選項只換材質，不用重建） */
-    const bodyOf = (level: number, heading: number): KaijuBody => {
-      const key = `${level}:${heading}`;
+    const bodyOf = (level: number, mirror: boolean): KaijuBody => {
+      const key = `${level}:${mirror ? 'L' : 'R'}`;
       let body = cache.get(key);
       if (!body) {
-        body = kaijuBody(level, yawOf(heading));
+        body = kaijuBody(level, mirror);
         cache.set(key, body);
       }
       return body;
     };
-
-    /** 朝右用使用者調的圈；其他方向用量測的（調整面板只影響朝右） */
-    const ringFit = (level: number, heading: number, body: KaijuBody): SeaFit =>
-      fitAt(level, yawOf(heading), body, state.current.fits);
 
     const fill = (group: THREE.Group, level: number, materials: GalleryMaterials) => {
       for (const child of [...group.children]) {
         if (child.userData.ring) (child as THREE.Mesh).geometry.dispose();
         group.remove(child);
       }
-      const { heading } = state.current;
-      const body = bodyOf(level, heading);
+      const { mirror } = state.current;
+      const body = bodyOf(level, mirror);
       group.add(
         new THREE.Mesh(body.paper, materials.paper),
         new THREE.Mesh(body.body, materials.body),
         new THREE.Mesh(body.belly, materials.belly),
       );
-      const ring = new THREE.Mesh(ringGeometry(ringFit(level, heading, body)), materials.water);
+      const ring = new THREE.Mesh(
+        ringGeometry(fitFor(state.current.fits[level]!, mirror)),
+        materials.water,
+      );
       ring.userData.ring = true;
       group.add(ring);
     };
@@ -192,7 +189,7 @@ export function DesignsScreen(props: { onBack: () => void }) {
     commit({ ...state.current, fits: next });
   };
 
-  const turn = (direction: number) => commit({ ...state.current, heading: direction });
+  const face = (mirror: boolean) => commit({ ...state.current, mirror });
 
   const setLook = (look: KaijuLook) => {
     scene.current?.setLook(look);
@@ -284,20 +281,13 @@ export function DesignsScreen(props: { onBack: () => void }) {
             </div>
           </fieldset>
           <fieldset>
-            <legend>{tuner.heading}</legend>
+            <legend>{tuner.facing}</legend>
             <div className="tuner-row">
-              {tuner.headings.map((label, direction) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={live.heading === direction}
-                  onClick={() => turn(direction)}
-                >
-                  {label}
-                </button>
-              ))}
-              <button type="button" onClick={() => turn((live.heading + 1) % HEADINGS)}>
-                {tuner.turnNext}
+              <button type="button" aria-pressed={!live.mirror} onClick={() => face(false)}>
+                {tuner.faceRight}
+              </button>
+              <button type="button" aria-pressed={live.mirror} onClick={() => face(true)}>
+                {tuner.faceLeft}
               </button>
             </div>
           </fieldset>

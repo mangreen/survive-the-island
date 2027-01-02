@@ -155,9 +155,9 @@ export const zhTW = {
         scale: '紋理粗細（越大格子越粗）',
         tone: '膚色（腹部跟著換）',
         toneOptions: { dark: '深', mid: '中', light: '淺', white: '白' },
-        heading: '朝向（12 格一起轉，看 8 個方向）',
-        headings: ['右', '右後', '後', '左後', '左', '左前', '前', '右前'],
-        turnNext: '下一個方向 ⟳',
+        facing: '朝向（12 格一起換；朝左是左右鏡像）',
+        faceRight: '朝右',
+        faceLeft: '朝左（鏡像）',
         cells: '選一格來調（12 格深淺）',
         sliders: {
           rx: '圈寬（水紋圈左右半徑）',
@@ -184,6 +184,27 @@ export const zhTW = {
       },
     },
     /** 人物固定編號牌的畫法比較（開發用，網址加 ?tags） */
+    squid: {
+      subtitle: '烏賊選目的地：把「到了就得停下」的格子標出來（局面是真的，標示方式是設計稿）。',
+      variantLabel: '標示方式',
+      variants: {
+        stops: 'A 只標會停的格子',
+        blocked: 'B 再標走不到的格子',
+      },
+      stopMark: '停',
+      prompt: '烏賊：選一格（最多 3 格）',
+      rule: '烏賊進到下面這些格子就得停下，不能再往前：',
+      legend: {
+        land: '相鄰的陸地上有人（會吃陸地上的人）',
+        boat: '有載人的船（會吃船上的人）',
+        whale: '有鯨魚（會把鯨魚趕走）',
+        blocked: '走不到：要先經過會停下的格子（點一下看原因）',
+      },
+      reason: { land: '相鄰陸地有人', boat: '有載人的船', whale: '有鯨魚' },
+      blockedBecause: (number: number, reason: string) =>
+        `走不到：要先經過 ${number} 號格，那格${reason}，烏賊會在那裡停下。`,
+      pickBlocked: '點一個 ✕ 看為什麼走不到。',
+    },
     tags: {
       subtitle: '人物編號牌比較：同一組人物換五種畫法。拖曳平移、縮放看細節。',
       stageLabel: '人物編號牌比較，拖曳平移、滾輪或雙指縮放',

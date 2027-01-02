@@ -33,6 +33,7 @@ import { SuccessionNotice } from './online/SuccessionNotice';
 import { TurnClock } from './online/TurnClock';
 import { currentRelayUrl, roomFromSearch } from './online/relay';
 import { IslandSceneScreen } from './island/IslandSceneScreen';
+import { SquidDemoScreen } from './island/SquidDemoScreen';
 import { DesignsScreen } from './island/DesignsScreen';
 import { TagsScreen } from './island/TagsScreen';
 import { PrototypeScreen } from './prototype/PrototypeScreen';
@@ -47,6 +48,7 @@ type Screen =
   | { kind: 'island-scene' }
   | { kind: 'tags' }
   | { kind: 'designs' }
+  | { kind: 'designs-squid' }
   /** 連線：房主建房等人／客人輸入房號 */
   | {
       kind: 'online-host';
@@ -73,6 +75,8 @@ function firstScreen(): Screen {
   const query = new URLSearchParams(location.search);
   if (query.get('island') === 'scene') return { kind: 'island-scene' };
   if (query.has('tags')) return { kind: 'tags' };
+  // ?designs=kaiju（也是單純 ?designs）：怪獸與火山；?designs=squid：烏賊停止格標示
+  if (query.get('designs') === 'squid') return { kind: 'designs-squid' };
   if (query.has('designs')) return { kind: 'designs' };
   const relay = currentRelayUrl();
   const code = relay ? roomFromSearch(location.search) : null;
@@ -304,6 +308,7 @@ export function App() {
   if (screen.kind === 'island-scene') return <IslandSceneScreen onBack={back} />;
   if (screen.kind === 'tags') return <TagsScreen onBack={back} />;
   if (screen.kind === 'designs') return <DesignsScreen onBack={back} />;
+  if (screen.kind === 'designs-squid') return <SquidDemoScreen onBack={back} />;
   if (screen.kind === 'online-host' && relay) {
     return (
       <HostLobbyScreen
