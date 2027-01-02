@@ -77,12 +77,28 @@ export const SCENARIOS = {
    */
   designsKaiju: {
     async run({ page, shot }) {
-      const steps = new Set((process.env.STEPS ?? 'grid,one,tune,rim,skin,tone').split(','));
+      const steps = new Set(
+        (process.env.STEPS ?? 'grid,heading,one,tune,rim,skin,tone').split(','),
+      );
       await page.locator('.stage canvas').waitFor({ state: 'attached' });
       await page.waitForTimeout(2500);
       await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
       await page.waitForTimeout(800);
       if (steps.has('grid')) await shot('grid');
+      // 12 格一起轉向：右後、後、左、前各一張，最後轉回右
+      if (steps.has('heading')) {
+        for (const [name, key] of [
+          ['右後', 'back-right'],
+          ['後', 'back'],
+          ['左', 'left'],
+          ['前', 'front'],
+          ['右', 'right'],
+        ]) {
+          await page.getByRole('button', { name, exact: true }).click();
+          await page.waitForTimeout(700);
+          await shot(`heading-${key}`);
+        }
+      }
       if (steps.has('one') || steps.has('tune') || steps.has('rim') || steps.has('skin')) {
         await page.getByRole('button', { name: '第 0 圈', exact: true }).click();
         await page.waitForTimeout(800);
