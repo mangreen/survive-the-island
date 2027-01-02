@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import type { Point } from '../paper/cut';
 import {
+  COLOR,
   SAIL,
   WATERLINE,
   bellyCentre,
@@ -145,6 +147,33 @@ describe('紙雕脊龍的剪紙小工具', () => {
     expect(min.y).toBeCloseTo(-WATERLINE.feet * 0.29, 1);
     expect(max.y - min.y).toBeGreaterThan(0.8);
     expect(max.z - min.z).toBeLessThan(0.6);
+  });
+
+  it('嘴貼在殼的外面：左右兩側都有酒紅的口腔（白膚色也看得到牙）', () => {
+    const { paper } = paperKaiju();
+    const colors = paper.getAttribute('color')!;
+    const position = paper.getAttribute('position')!;
+    const near = (hex: string, side: 1 | -1) => {
+      const target = new THREE.Color(hex);
+      let n = 0;
+      for (let i = 0; i < colors.count; i++) {
+        const same =
+          Math.abs(colors.getX(i) - target.r) < 1e-3 &&
+          Math.abs(colors.getY(i) - target.g) < 1e-3 &&
+          Math.abs(colors.getZ(i) - target.b) < 1e-3;
+        if (same && Math.sign(position.getZ(i)) === side) n++;
+      }
+      return n;
+    };
+    for (const side of [1, -1] as const) {
+      expect(near(COLOR.mouth, side)).toBeGreaterThan(0);
+    }
+    // 口腔要夠暗，牙齒（白）才明顯
+    const luma = (hex: string) => {
+      const c = new THREE.Color(hex);
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    };
+    expect(luma(COLOR.mouth)).toBeLessThan(0.05);
   });
 
   it('腹帶從尾巴尖的零寬度平順變寬到胸口：不會先一樣窄、到胸口才突然變寬', () => {

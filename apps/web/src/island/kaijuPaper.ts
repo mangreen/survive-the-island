@@ -38,7 +38,8 @@ export const COLOR = {
   nearLimb: '#371659',
   farArm: '#260c3e',
   farLeg: '#220a38',
-  mouth: '#5a0f38',
+  mouth: '#62091f',
+  eyeRim: '#1a0820',
   tongue: '#c2457a',
   white: '#fdf8ff',
   eye: '#ffffff',
@@ -370,6 +371,18 @@ const MOUTH: Point[] = [
   [880, 392],
   [828, 390],
 ];
+/** 臉上張開的嘴（貼在殼的外面）：上緣在牙根、下緣在下顎裡，牙齒疊在上面 */
+const MOUTH_OPEN: Point[] = [
+  [868, 327],
+  [955, 325],
+  [951, 352],
+  [941, 377],
+  [916, 395],
+  [876, 396],
+  [842, 386],
+  [824, 370],
+  [846, 348],
+];
 const BROW: Point[] = [
   [834, 253],
   [880, 255],
@@ -402,9 +415,9 @@ const JAW_TEETH: Point[][] = [
     [890, 360],
   ],
   [
-    [910, 384],
-    [926, 383],
-    [918, 365],
+    [909, 382],
+    [925, 378],
+    [917, 362],
   ],
 ];
 
@@ -890,18 +903,21 @@ export function paperKaiju(level = 0): KaijuParts {
     ),
   );
   for (const z of [-0.18, 0, 0.18]) surface(cut(JAW, COLOR.body, { z }));
-  shellFaces(1, each(JAW_TEETH, COLOR.white));
+  // 嘴的外觀：酒紅的口腔，牙齒疊在最上面（白膚色也看得到）
+  shellFaces(0, each([MOUTH_OPEN], COLOR.mouth));
+  shellFaces(2, each(JAW_TEETH, COLOR.white));
 
   // 臉：眼睛（白、瞳、反光）、眉、牙、鼻孔，兩側都有
   const disc = (cx: number, cy: number, r: number, color: string) => (z: number) => {
     const [x, y] = toWorld([cx, cy]);
     return [place(card(ellipse(x, y, r * SCALE, r * SCALE, 18), color, DECAL, color), 0, 0, z)];
   };
-  shellFaces(0, disc(860, 285, 0.21, COLOR.eye));
-  shellFaces(1, disc(866, 285, 0.1, COLOR.pupil));
-  shellFaces(2, disc(863, 281, 0.03, COLOR.eye));
+  shellFaces(0, disc(860, 285, 0.25, COLOR.eyeRim));
+  shellFaces(1, disc(860, 285, 0.21, COLOR.eye));
+  shellFaces(2, disc(866, 285, 0.1, COLOR.pupil));
+  shellFaces(3, disc(863, 281, 0.03, COLOR.eye));
   shellFaces(0, each([BROW], COLOR.ink));
-  shellFaces(1, each(UPPER_TEETH, COLOR.white));
+  shellFaces(2, each(UPPER_TEETH, COLOR.white));
   shellFaces(0, disc(948, 303, 0.06, COLOR.ink));
 
   // 近側的腿與手臂：獨立的紙片，疊在殼的前面
