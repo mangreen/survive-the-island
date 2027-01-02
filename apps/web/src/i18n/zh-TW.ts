@@ -155,6 +155,9 @@ export const zhTW = {
         scale: '紋理粗細（越大格子越粗）',
         tone: '膚色（腹部跟著換）',
         toneOptions: { dark: '深', mid: '中', light: '淺', white: '白' },
+        heading: '朝向（12 格一起轉，看 8 個方向）',
+        headings: ['右', '右後', '後', '左後', '左', '左前', '前', '右前'],
+        turnNext: '下一個方向 ⟳',
         cells: '選一格來調（12 格深淺）',
         sliders: {
           rx: '圈寬（水紋圈左右半徑）',

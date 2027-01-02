@@ -114,6 +114,8 @@ export function createGalleryScene(
     ),
   );
   sea.receiveShadow = true;
+  // 和遊戲一樣先畫海面；不然離鏡頭遠的幾列會被海面蓋過，水紋圈看不到
+  sea.renderOrder = -10;
   scene.add(sea);
 
   const labelLayer = document.createElement('div');

@@ -5,6 +5,7 @@ import {
   KAIJU_SEA,
   bodyGeometries,
   kaijuBody,
+  fitAt,
   kaijuGeometry,
   measureFit,
   seaTable,
@@ -46,6 +47,40 @@ describe('怪獸站在海裡', () => {
     const points = cutPoints(level);
     expect(points.length).toBeGreaterThan(3);
     for (const point of points) expect(inside(KAIJU_SEA[level]!, point)).toBe(true);
+  });
+
+  describe('轉向（8 個方向，先轉再後仰）', () => {
+    const yawOf = (heading: number) => (heading * Math.PI) / 4;
+    const cut = (level: number, yaw: number): [number, number][] => {
+      const points: [number, number][] = [];
+      for (const geometry of bodyGeometries(kaijuBody(level, yaw))) {
+        const position = geometry.getAttribute('position');
+        for (let i = 0; i < position.count; i++)
+          if (Math.abs(position.getY(i)) < 1e-3) points.push([position.getX(i), position.getZ(i)]);
+      }
+      return points;
+    };
+
+    it('朝右（yaw 0）用使用者調的表；其他方向用量測的', () => {
+      const body = kaijuBody(3);
+      expect(fitAt(3, 0, body)).toBe(KAIJU_SEA[3]);
+      expect(fitAt(3, Math.PI / 2, kaijuBody(3, Math.PI / 2))).not.toBe(KAIJU_SEA[3]);
+    });
+
+    it.each([1, 2, 3, 4, 5, 6, 7])('方向 %i：每一圈的水紋圈都蓋得住切口', (heading) => {
+      for (const level of [0, 5, 11]) {
+        const yaw = yawOf(heading);
+        const fit = fitAt(level, yaw, kaijuBody(level, yaw));
+        for (const point of cut(level, yaw)) expect(inside(fit, point)).toBe(true);
+      }
+    });
+
+    it('朝左（180°）是朝右的左右鏡像（水面高度與範圍相同）', () => {
+      const right = cut(5, 0).map(([x]) => x);
+      const left = cut(5, Math.PI).map(([x]) => x);
+      expect(Math.min(...left)).toBeCloseTo(-Math.max(...right), 1);
+      expect(Math.max(...left)).toBeCloseTo(-Math.min(...right), 1);
+    });
   });
 
   it('量測：剛好圈住所有切口點，而且圈比切口大一圈', () => {
