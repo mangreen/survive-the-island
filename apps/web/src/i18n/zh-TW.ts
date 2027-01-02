@@ -190,7 +190,11 @@ export const zhTW = {
       variants: {
         stops: 'A 只標會停的格子',
         blocked: 'B 再標走不到的格子',
+        colour: 'C 編號換色＋灰格',
       },
+      paletteLabel: '配色',
+      palettes: { boatBlue: '船藍・鯨魚紫', whaleBlue: '鯨魚藍・船橘' },
+      chipSample: '1',
       stopMark: '停',
       prompt: '烏賊：選一格（最多 3 格）',
       rule: '烏賊進到下面這些格子就得停下，不能再往前：',
@@ -199,6 +203,7 @@ export const zhTW = {
         boat: '有載人的船（會吃船上的人）',
         whale: '有鯨魚（會把鯨魚趕走）',
         blocked: '走不到：要先經過會停下的格子（點一下看原因）',
+        grey: '灰色的格子走不到：要先經過會停下的格子',
       },
       reason: { land: '相鄰陸地有人', boat: '有載人的船', whale: '有鯨魚' },
       blockedBecause: (number: number, reason: string) =>

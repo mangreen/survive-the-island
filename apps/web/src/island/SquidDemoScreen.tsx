@@ -14,8 +14,14 @@ import { planSquid, squidState, type StopReason } from './squidDemo';
 
 const text = t.island.squid;
 
-/** 標示方式：A 只標會停的格子；B 再把「走不到」的格子也標出來 */
-type Variant = 'stops' | 'blocked';
+/**
+ * 標示方式：A 只標會停的格子；B 再把「走不到」的格子也標出來；
+ * C 不加小標，直接把編號牌依原因換色，走不到的格子塗灰（使用者 01-02 22:50）
+ */
+type Variant = 'stops' | 'blocked' | 'colour';
+
+/** C 的配色：鯨魚的代表色是藍，所以也試一套「鯨魚藍、船橘」 */
+type Palette = 'boatBlue' | 'whaleBlue';
 
 /** 擺法：和使用者截圖同一種情況（烏賊貼著島，旁邊有載人船與有人的陸地） */
 const STATE = squidState({
@@ -69,6 +75,7 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [failed, setFailed] = useState(false);
   const [variant, setVariant] = useState<Variant>('stops');
+  const [palette, setPalette] = useState<Palette>('boatBlue');
   const [asked, setAsked] = useState<CellKey | null>(null);
   const onScene = useCallback((next: BoardScene | null) => setScene(next), []);
   const onError = useCallback(() => setFailed(true), []);
@@ -77,10 +84,24 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
   useEffect(() => {
     if (!scene) return;
     scene.showLayout(viewLayout(viewFor(STATE, 0)));
-    scene.showMarks({ ...NO_MARKS, targets: plan.targets, selected: plan.squid });
-  }, [scene, plan]);
+    scene.showMarks({
+      ...NO_MARKS,
+      targets: plan.targets,
+      selected: plan.squid,
+      blocked: variant === 'colour' ? [...plan.blocked.keys()] : [],
+    });
+  }, [scene, plan, variant]);
 
-  const stopCells = useMemo(() => [...plan.stops.keys()], [plan]);
+  const tone = useCallback(
+    (cell: CellKey) =>
+      variant === 'colour' ? `tone-${plan.stops.get(cell) ?? 'free'}` : undefined,
+    [plan, variant],
+  );
+
+  const stopCells = useMemo(
+    () => (variant === 'colour' ? [] : [...plan.stops.keys()]),
+    [plan, variant],
+  );
   const blockedCells = useMemo(
     () => (variant === 'blocked' ? [...plan.blocked.keys()] : []),
     [plan, variant],
@@ -96,7 +117,7 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
   };
 
   return (
-    <main className="prototype squid-demo">
+    <main className={`prototype squid-demo palette-${palette}`}>
       <header className="top-bar">
         <h1>{t.appTitle}</h1>
         <p>{text.subtitle}</p>
@@ -104,7 +125,7 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
       <section className="stage">
         <Stage onScene={onScene} onStats={onStats} onError={onError} />
         {failed && <p className="stage-error">{t.island.webglError}</p>}
-        {scene && <TargetNumbers scene={scene} targets={plan.targets} current={null} />}
+        {scene && <TargetNumbers scene={scene} targets={plan.targets} current={null} tone={tone} />}
         <div className="stop-badges">
           {stopBadges.map((badge) => (
             <span
@@ -134,10 +155,20 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
           <ul>
             {(['land', 'boat', 'whale'] as const).map((reason: StopReason) => (
               <li key={reason}>
-                <span className={`stop stop-${reason}`}>{text.stopMark}</span>
+                {variant === 'colour' ? (
+                  <span className={`tone-chip tone-${reason}`}>{text.chipSample}</span>
+                ) : (
+                  <span className={`stop stop-${reason}`}>{text.stopMark}</span>
+                )}
                 {text.legend[reason]}
               </li>
             ))}
+            {variant === 'colour' && (
+              <li>
+                <span className="grey-sample" />
+                {text.legend.grey}
+              </li>
+            )}
             {variant === 'blocked' && (
               <li>
                 <span className="blocked-sample">✕</span>
@@ -166,7 +197,28 @@ export function SquidDemoScreen(props: { onBack: () => void }) {
           >
             {text.variants.blocked}
           </button>
+          <button
+            type="button"
+            aria-pressed={variant === 'colour'}
+            onClick={() => setVariant('colour')}
+          >
+            {text.variants.colour}
+          </button>
         </div>
+        {variant === 'colour' && (
+          <div className="segmented" role="group" aria-label={text.paletteLabel}>
+            {(['boatBlue', 'whaleBlue'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={palette === id}
+                onClick={() => setPalette(id)}
+              >
+                {text.palettes[id]}
+              </button>
+            ))}
+          </div>
+        )}
         <button type="button" onClick={() => scene?.resetView()}>
           {t.island.resetView}
         </button>

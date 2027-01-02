@@ -2060,6 +2060,61 @@ button:disabled {
   background: rgb(70 70 70 / 88%);
 }
 
+/* C：編號牌依「到了就得停下」的原因換色；兩套配色都是棕＝相鄰陸地有人 */
+.squid-demo {
+  --tone-land: #a0601f;
+  --tone-boat: #2f6fe0;
+  --tone-whale: #8a3fd0;
+  --tone-boat-ink: #fff;
+}
+
+.squid-demo.palette-whaleBlue {
+  --tone-boat: #ff8a1f;
+  --tone-whale: #2f6fe0;
+  --tone-boat-ink: #3a1a00;
+}
+
+.squid-demo .target-numbers span.tone-land,
+.squid-demo .tone-chip.tone-land {
+  color: #fff;
+  background: var(--tone-land);
+  border-color: #2b1606;
+}
+
+.squid-demo .target-numbers span.tone-boat,
+.squid-demo .tone-chip.tone-boat {
+  color: var(--tone-boat-ink);
+  background: var(--tone-boat);
+  border-color: #0d1d3d;
+}
+
+.squid-demo .target-numbers span.tone-whale,
+.squid-demo .tone-chip.tone-whale {
+  color: #fff;
+  background: var(--tone-whale);
+  border-color: #1a0b33;
+}
+
+.squid-demo .tone-chip {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 2px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+  border: 1.5px solid;
+  border-radius: 4px;
+}
+
+.squid-demo .grey-sample {
+  display: inline-block;
+  width: 18px;
+  height: 16px;
+  background: rgb(107 112 119 / 50%);
+  border: 2px solid #1c1e22;
+  border-radius: 3px;
+}
+
 /* 觸控範圍 44px，看得到的標記小一點，不蓋住格子。
    用負 margin 置中（不用 transform）：按下去的彈跳動畫會改 transform，格子標記會被帶走而點不到 */
 .squid-demo .stop-badges .blocked {
