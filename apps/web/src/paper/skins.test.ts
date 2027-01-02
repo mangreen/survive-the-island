@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SKIN_KINDS, SKIN_SIZE, skinHeights } from './skins';
+import { SKIN_PATTERNS, SKIN_SIZE, skinHeights } from './skins';
 
 const stats = (values: Float32Array) => {
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
@@ -8,7 +8,7 @@ const stats = (values: Float32Array) => {
 };
 
 describe('怪獸皮膚紋理（程式原創，不用任何外部圖片）', () => {
-  it.each(SKIN_KINDS)('「%s」數值在 0..1，有明顯的凹凸起伏', (kind) => {
+  it.each(SKIN_PATTERNS)('「%s」數值在 0..1，有明顯的凹凸起伏', (kind) => {
     const heights = skinHeights(kind);
     expect(heights).toHaveLength(SKIN_SIZE * SKIN_SIZE);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(0);
@@ -19,7 +19,7 @@ describe('怪獸皮膚紋理（程式原創，不用任何外部圖片）', () =
     expect(mean).toBeLessThan(0.9);
   });
 
-  it.each(SKIN_KINDS)('「%s」可以無縫平鋪：邊緣接起來的差異不比內部相鄰像素大很多', (kind) => {
+  it.each(SKIN_PATTERNS)('「%s」可以無縫平鋪：邊緣接起來的差異不比內部相鄰像素大很多', (kind) => {
     const size = 128;
     const heights = skinHeights(kind, size);
     const at = (x: number, y: number) => heights[y * size + x]!;

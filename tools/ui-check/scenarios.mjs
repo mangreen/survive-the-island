@@ -77,7 +77,7 @@ export const SCENARIOS = {
    */
   designsKaiju: {
     async run({ page, shot }) {
-      const steps = new Set((process.env.STEPS ?? 'grid,one,tune,rim,skin,back').split(','));
+      const steps = new Set((process.env.STEPS ?? 'grid,one,tune,rim,skin,tone').split(','));
       await page.locator('.stage canvas').waitFor({ state: 'attached' });
       await page.waitForTimeout(2500);
       await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
@@ -104,17 +104,22 @@ export const SCENARIOS = {
         await shot('rim');
       }
       if (steps.has('skin')) {
-        await page.getByRole('button', { name: '蜥蜴鱗', exact: true }).click();
-        await page.waitForTimeout(2500);
-        await shot('lizard');
-        await page.getByRole('button', { name: '顆粒', exact: true }).click();
-        await page.waitForTimeout(800);
-        await shot('pebble');
+        await page.getByRole('button', { name: '細格', exact: true }).click();
+        await page.waitForTimeout(1200);
+        await shot('mosaic');
       }
-      if (steps.has('back')) {
-        await page.getByRole('button', { name: '怪獸 12 格', exact: true }).click();
-        await page.waitForTimeout(800);
-        await shot('grid-skin');
+      // 膚色：深、中、淺、白（每一種各一張；腹部一起換）
+      if (steps.has('tone')) {
+        for (const [name, key] of [
+          ['深', 'dark'],
+          ['中', 'mid'],
+          ['淺', 'light'],
+          ['白', 'white'],
+        ]) {
+          await page.getByRole('button', { name, exact: true }).click();
+          await page.waitForTimeout(800);
+          await shot(`tone-${key}`);
+        }
       }
     },
   },

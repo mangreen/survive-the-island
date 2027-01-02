@@ -148,10 +148,13 @@ export const zhTW = {
       tuner: {
         title: '怪獸調整面板',
         look: '外觀（開關比較）',
-        rim: '紙厚亮邊',
+        rim: '紙厚反光',
         rimOptions: ['關', '淡', '亮'],
         skin: '皮膚紋理',
-        skinOptions: { none: '關', lizard: '蜥蜴鱗', pebble: '顆粒' },
+        skinOptions: { none: '關', lizard: '蜥蜴鱗', pebble: '顆粒', mosaic: '細格' },
+        scale: '紋理粗細（越大格子越粗）',
+        tone: '膚色（腹部跟著換）',
+        toneOptions: { dark: '深', mid: '中', light: '淺', white: '白' },
         cells: '選一格來調（12 格深淺）',
         sliders: {
           rx: '圈寬（水紋圈左右半徑）',

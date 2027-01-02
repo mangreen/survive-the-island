@@ -3,19 +3,24 @@
  * 一張「高度圖」（0 是凹縫、1 是鱗片頂），同時當顏色明暗與凹凸貼圖用。
  * - lizard：一排一排交錯的橢圓小鱗片，鱗與鱗之間有細細的暗縫
  * - pebble：顆粒狀的皮革，圓圓的暗色凹坑被一圈淺色的脊線隔開
+ * - mosaic：細細的多邊形小格（像碎裂的釉面），格與格之間一條深色細縫，每格明暗略有不同
  */
 import * as THREE from 'three';
 
-export const SKIN_KINDS = ['lizard', 'pebble'] as const;
-export type SkinKind = (typeof SKIN_KINDS)[number];
+export const SKIN_PATTERNS = ['lizard', 'pebble', 'mosaic'] as const;
+export type SkinPattern = (typeof SKIN_PATTERNS)[number];
 
 export const SKIN_SIZE = 256;
 
 /** 一張貼圖涵蓋多大（遊戲單位）：越小鱗片越細 */
-export const SKIN_TILE: Readonly<Record<SkinKind, number>> = { lizard: 0.44, pebble: 0.5 };
+export const SKIN_TILE: Readonly<Record<SkinPattern, number>> = {
+  lizard: 0.44,
+  pebble: 0.5,
+  mosaic: 0.3,
+};
 
 /** 暗縫處的顏色明暗：高度 0 時留多少（1 = 不變暗） */
-const FLOOR: Readonly<Record<SkinKind, number>> = { lizard: 0.42, pebble: 0.3 };
+const FLOOR: Readonly<Record<SkinPattern, number>> = { lizard: 0.42, pebble: 0.3, mosaic: 0.4 };
 
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -89,10 +94,35 @@ function pebble(x: number, y: number, size: number): number {
   return smoothstep(radius * 0.75, radius * 1.1, nearest) * 0.82 + 0.18;
 }
 
+/** 碎格：抖動格點的 F1、F2，格緣（F2 − F1 很小）是暗縫，每格的明暗不同，格中央微微隆起 */
+function mosaic(x: number, y: number, size: number): number {
+  const cells = 16;
+  const cell = size / cells;
+  const [gx, gy] = [Math.floor(x / cell), Math.floor(y / cell)];
+  let [first, second] = [Infinity, Infinity];
+  let tone = 0.5;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const [cx, cy] = [gx + dx, gy + dy];
+      const [wx, wy] = [wrap(cx, cells), wrap(cy, cells)];
+      const px = (cx + 0.1 + hash(wx, wy, 5) * 0.8) * cell;
+      const py = (cy + 0.1 + hash(wx, wy, 6) * 0.8) * cell;
+      const d = Math.hypot(x - px, y - py) / cell;
+      if (d < first) {
+        second = first;
+        first = d;
+        tone = hash(wx, wy, 7);
+      } else if (d < second) second = d;
+    }
+  }
+  const inside = smoothstep(0.02, 0.14, second - first);
+  return inside * (0.7 + tone * 0.22 + (1 - Math.min(1, first)) * 0.08);
+}
+
 /** 高度圖（0..1），size × size，上下左右接得起來 */
-export function skinHeights(kind: SkinKind, size = SKIN_SIZE): Float32Array {
+export function skinHeights(kind: SkinPattern, size = SKIN_SIZE): Float32Array {
   const heights = new Float32Array(size * size);
-  const field = kind === 'lizard' ? lizard : pebble;
+  const field = { lizard, pebble, mosaic }[kind];
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) heights[y * size + x] = field(x + 0.5, y + 0.5, size);
   return heights;
@@ -116,7 +146,7 @@ const tile = (data: Uint8Array, colorSpace: THREE.ColorSpace): THREE.DataTexture
   return texture;
 };
 
-export function createSkinTextures(kind: SkinKind): SkinTextures {
+export function createSkinTextures(kind: SkinPattern): SkinTextures {
   const heights = skinHeights(kind);
   const color = new Uint8Array(heights.length * 4);
   const bump = new Uint8Array(heights.length * 4);
@@ -133,7 +163,7 @@ export function createSkinTextures(kind: SkinKind): SkinTextures {
 /** 把貼圖換成另一種皮膚（貼圖座標是遊戲單位，所以用 repeat 決定鱗片大小） */
 export function applySkin(
   material: THREE.MeshLambertMaterial,
-  kind: SkinKind,
+  kind: SkinPattern,
   textures: SkinTextures,
 ) {
   material.map = textures.color;

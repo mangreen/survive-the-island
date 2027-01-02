@@ -11,7 +11,6 @@
  */
 import * as THREE from 'three';
 import { card, ellipse, merge, place, type Point } from '../paper/cut';
-import type { SkinKind } from '../paper/skins';
 import { SEA_LEVELS } from '../scene/seaStyles';
 
 /** 原畫 100 像素 = 1 單位；縮成遊戲裡一隻怪獸的大小 */
@@ -28,7 +27,8 @@ const SHELL = 0.18 * SCALE;
 const DECAL = 0.002;
 const STEP = 0.0025;
 
-const COLOR = {
+/** 紙的顏色（也是膚色變白時，材質換色要參考的原色） */
+export const COLOR = {
   body: '#2c0f47',
   sailTip: '#8240b6',
   sailBands: ['#a05ccd', '#bd82df', '#dcb0ef'],
@@ -743,59 +743,6 @@ export function bellyStripes(): Point[][] {
   return out;
 }
 
-/** 外觀選項（使用者可在 ?designs 開關比較）：紙厚亮邊的強度、皮膚紋理 */
-export interface KaijuLook {
-  /** 0 關、1 淡、2 亮：背線（頭到尾）與四肢輪廓的紙厚打一點光 */
-  readonly rim: 0 | 1 | 2;
-  /** 皮膚貼紋理（身體殼、下顎、四肢）；null 是素色紙 */
-  readonly skin: SkinKind | null;
-}
-export const PLAIN_LOOK: KaijuLook = { rim: 0, skin: null };
-
-/** 亮邊的顏色與每一檔往亮色靠多少（0..1） */
-export const RIM_LIGHT = '#dcbcff';
-export const RIM_STRENGTH = [0, 0.38, 0.72] as const;
-
-/** 貼皮膚的紙：底色提亮，紋理的明暗（乘在底色上）才看得出來 */
-export const SKIN_BOOST = 1.8;
-function brighten(geometry: THREE.BufferGeometry, factor: number): void {
-  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
-  for (let i = 0; i < color.count; i++)
-    color.setXYZ(
-      i,
-      Math.min(1, color.getX(i) * factor),
-      Math.min(1, color.getY(i) * factor),
-      Math.min(1, color.getZ(i) * factor),
-    );
-}
-
-/**
- * 把紙的厚度（側面）染亮：'back' 只染朝上的側面（背線、頭頂、尾巴上緣），
- * 'outline' 染整圈輪廓（四肢），朝下的腳底不染。
- */
-export function glowEdges(
-  geometry: THREE.BufferGeometry,
-  where: 'back' | 'outline',
-  strength: number,
-): void {
-  const color = geometry.getAttribute('color') as THREE.BufferAttribute;
-  const normal = geometry.getAttribute('normal') as THREE.BufferAttribute;
-  const target = new THREE.Color(RIM_LIGHT);
-  const current = new THREE.Color();
-  for (let i = 0; i < color.count; i++) {
-    // 正反面（法線沿 z）不染，只染側面
-    if (Math.abs(normal.getZ(i)) > 0.5) continue;
-    const ny = normal.getY(i);
-    const weight =
-      where === 'back'
-        ? THREE.MathUtils.smoothstep(ny, 0.15, 0.55)
-        : THREE.MathUtils.smoothstep(ny, -0.6, 0);
-    if (weight <= 0) continue;
-    current.fromBufferAttribute(color, i).lerp(target, weight * strength);
-    color.setXYZ(i, current.r, current.g, current.b);
-  }
-}
-
 interface Cut {
   /** 深度（原畫單位，往前為正） */
   readonly z: number;
@@ -846,24 +793,27 @@ export const levelWaterline = (level: number): number => waterlineAt(level / (SE
 
 // ───────────── 組起來 ─────────────
 
+/** 三件：材質各不相同（紙、身體、腹帶），遊戲幾何的 groups 依序是 0 紙、1 水、2 身體、3 腹帶 */
+export interface KaijuParts {
+  readonly paper: THREE.BufferGeometry;
+  readonly body: THREE.BufferGeometry;
+  readonly belly: THREE.BufferGeometry;
+}
+
 /**
  * level：所在海格的等高線圈數，0 是登陸格（水蓋腳掌）、SEA_LEVELS-1 是海中央（只露頭）。
- * 回傳沒有後仰、沒有水紋圈的身體（水面在 y=0）；有皮膚紋理時身體殼與四肢另成一個幾何（用皮膚材質）。
+ * 回傳沒有後仰、沒有水紋圈的身體（水面在 y=0），分三件：
+ * paper（背帆、臉、牙、爪…）、body（身體殼、下顎、四肢：可貼皮膚紋理、亮邊、換膚色）、belly（腹帶與斜紋：換膚色）。
  */
-export function paperKaiju(
-  level = 0,
-  look: KaijuLook = PLAIN_LOOK,
-): { paper: THREE.BufferGeometry; skin: THREE.BufferGeometry | null } {
+export function paperKaiju(level = 0): KaijuParts {
   const waterline = levelWaterline(level);
   const parts: THREE.BufferGeometry[] = [];
-  const skinParts: THREE.BufferGeometry[] = [];
-  /** 身體殼、下顎、四肢：可以亮邊、可以貼皮膚 */
-  const surface = (geometry: THREE.BufferGeometry, rim: 'back' | 'outline' | null) => {
-    if (look.skin) brighten(geometry, SKIN_BOOST);
-    if (rim && look.rim > 0) glowEdges(geometry, rim, RIM_STRENGTH[look.rim]);
-    (look.skin ? skinParts : parts).push(geometry);
-  };
-  const add = (...geometries: THREE.BufferGeometry[]) => parts.push(...geometries);
+  const bodyParts: THREE.BufferGeometry[] = [];
+  const bellyParts: THREE.BufferGeometry[] = [];
+  let target = parts;
+  /** 身體殼、下顎、四肢 */
+  const surface = (geometry: THREE.BufferGeometry) => bodyParts.push(geometry);
+  const add = (...geometries: THREE.BufferGeometry[]) => target.push(...geometries);
 
   /** 一片紙的兩面都貼上細節：centre 是紙的中心 z，k 是第幾層 */
   const bothFaces = (centre: number, k: number, make: (z: number) => THREE.BufferGeometry[]) => {
@@ -880,7 +830,7 @@ export function paperKaiju(
 
   // 遠側的腿與手臂：比身體更靠後
   const limb = (shape: Limb, color: string, z: number, drop = 0) => {
-    surface(cut(shape.outline, color, { z, drop }), 'outline');
+    surface(cut(shape.outline, color, { z, drop }));
     const centre = z * SCALE;
     // 爪面印白：只留爪子與肢體重疊的部分，所以邊緣和肢體輪廓齊平
     const clawFaces = shape.claws.flatMap((claw) => {
@@ -894,7 +844,7 @@ export function paperKaiju(
 
   // 身體：中間一片（連著背帆）＋前後兩片殼
   add(cut(TORSO, COLOR.body, { z: 0 }));
-  for (const z of [0.18, -0.18]) surface(cut(BODY, COLOR.body, { z }), 'back');
+  for (const z of [0.18, -0.18]) surface(cut(BODY, COLOR.body, { z }));
 
   // 背帆：尖端深、往背部一層層變淺；帆骨直直指向每個尖頂。貼在中間那片的兩面，帆根被殼蓋住
   bothFaces(0, 0, each([SAIL], COLOR.sailTip));
@@ -911,8 +861,10 @@ export function paperKaiju(
   bothFaces(0, COLOR.sailBands.length + 1, each(ribs, COLOR.rib));
 
   // 腹部：尾巴尖到胸口同一塊印花、同一套斜紋，貼在殼的外面
+  target = bellyParts;
   shellFaces(0, each([UNDER], COLOR.belly));
   shellFaces(1, each(bellyStripes(), COLOR.bellyStripe));
+  target = parts;
 
   // 嘴巴裡面（粉紅＋舌頭）夾在中間，下顎是三片疊起來的另一件
   add(
@@ -937,7 +889,7 @@ export function paperKaiju(
       0,
     ),
   );
-  for (const z of [-0.18, 0, 0.18]) surface(cut(JAW, COLOR.body, { z }), null);
+  for (const z of [-0.18, 0, 0.18]) surface(cut(JAW, COLOR.body, { z }));
   shellFaces(1, each(JAW_TEETH, COLOR.white));
 
   // 臉：眼睛（白、瞳、反光）、眉、牙、鼻孔，兩側都有
@@ -957,9 +909,10 @@ export function paperKaiju(
   limb(NEAR_ARM, COLOR.nearLimb, LIMB_Z.nearArm);
 
   // 水面在 y=0：整隻往下沉到水位那麼深（水面以下被海面擋住）
-  const paper = merge(parts);
-  paper.translate(0, -waterline * SCALE, 0);
-  const skin = skinParts.length > 0 ? merge(skinParts) : null;
-  skin?.translate(0, -waterline * SCALE, 0);
-  return { paper, skin };
+  const [paper, body, belly] = [parts, bodyParts, bellyParts].map((list) => {
+    const geometry = merge(list);
+    geometry.translate(0, -waterline * SCALE, 0);
+    return geometry;
+  }) as [THREE.BufferGeometry, THREE.BufferGeometry, THREE.BufferGeometry];
+  return { paper, body, belly };
 }

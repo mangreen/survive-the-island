@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { t } from '../i18n';
-import { SKIN_KINDS, type SkinKind } from '../paper/skins';
+import { SKIN_PATTERNS, type SkinPattern } from '../paper/skins';
 import { SEA_LEVELS } from '../scene/seaStyles';
 import { VOLCANO_DESIGNS, volcanoDesign } from './designs';
 import {
@@ -12,10 +12,12 @@ import {
   type GalleryRow,
   type GalleryScene,
 } from './galleryScene';
-import { PLAIN_LOOK, levelWaterline, type KaijuLook } from './kaijuPaper';
+import { SCALE_RANGE, TONES, PLAIN_LOOK, type KaijuLook } from './kaijuLook';
+import { levelWaterline } from './kaijuPaper';
 import {
   KAIJU_SEA,
   kaijuBody,
+  bodyGeometries,
   measureFit,
   ringGeometry,
   seaTable,
@@ -65,26 +67,18 @@ export function DesignsScreen(props: { onBack: () => void }) {
   }));
   /** 畫廊的物件從這裡讀最新的參數（React state 更新是非同步的） */
   const state = useRef<Live>(live);
-  const bodies = useRef(new Map<string, KaijuBody>());
+  const bodies = useRef(new Map<number, KaijuBody>());
 
   useEffect(() => {
     const container = host.current;
     if (!container) return;
     const cache = bodies.current;
-    const lookKey = () => `${state.current.look.rim}|${state.current.look.skin ? 1 : 0}`;
-    /** 同一種外觀、同一圈的身體只做一次；換外觀時把舊的丟掉 */
+    /** 同一圈的身體只做一次（外觀選項只換材質，不用重建） */
     const bodyOf = (level: number): KaijuBody => {
-      const key = `${lookKey()}|${level}`;
-      let body = cache.get(key);
+      let body = cache.get(level);
       if (!body) {
-        for (const [other, old] of cache)
-          if (!other.startsWith(`${lookKey()}|`)) {
-            old.paper.dispose();
-            old.skin?.dispose();
-            cache.delete(other);
-          }
-        body = kaijuBody(level, state.current.look);
-        cache.set(key, body);
+        body = kaijuBody(level);
+        cache.set(level, body);
       }
       return body;
     };
@@ -95,8 +89,11 @@ export function DesignsScreen(props: { onBack: () => void }) {
         group.remove(child);
       }
       const body = bodyOf(level);
-      group.add(new THREE.Mesh(body.paper, materials.paper));
-      if (body.skin) group.add(new THREE.Mesh(body.skin, materials.skin));
+      group.add(
+        new THREE.Mesh(body.paper, materials.paper),
+        new THREE.Mesh(body.body, materials.body),
+        new THREE.Mesh(body.belly, materials.belly),
+      );
       const ring = new THREE.Mesh(ringGeometry(state.current.fits[level]!), materials.water);
       ring.userData.ring = true;
       group.add(ring);
@@ -146,10 +143,8 @@ export function DesignsScreen(props: { onBack: () => void }) {
     return () => {
       scene.current?.dispose();
       scene.current = null;
-      for (const body of cache.values()) {
-        body.paper.dispose();
-        body.skin?.dispose();
-      }
+      for (const body of cache.values())
+        for (const geometry of bodyGeometries(body)) geometry.dispose();
       cache.clear();
       canvas.remove();
     };
@@ -185,17 +180,14 @@ export function DesignsScreen(props: { onBack: () => void }) {
   };
 
   const setLook = (look: KaijuLook) => {
-    state.current = { ...state.current, look };
-    commit(state.current);
+    scene.current?.setLook(look);
+    commit({ ...state.current, look });
   };
 
   const measure = (levels: readonly number[]) => {
     const next = state.current.fits.map((fit, level) => {
       if (!levels.includes(level)) return fit;
-      const body = kaijuBody(level, state.current.look);
-      const measured = measureFit(body.skin ? [body.paper, body.skin] : [body.paper]);
-      body.paper.dispose();
-      body.skin?.dispose();
+      const measured = measureFit(bodyGeometries(kaijuBody(level)));
       return {
         rx: round(measured.rx),
         rz: round(measured.rz),
@@ -213,21 +205,18 @@ export function DesignsScreen(props: { onBack: () => void }) {
     commit({ ...state.current, fits: next });
   };
 
-  const skinOption = (kind: SkinKind | null, label: string) => (
+  const lookOption = <K extends keyof KaijuLook>(key: K, value: KaijuLook[K], label: string) => (
     <button
-      key={kind ?? 'none'}
+      key={String(value)}
       type="button"
-      aria-pressed={live.look.skin === kind}
-      onClick={() => {
-        if (kind) scene.current?.setSkin(kind);
-        setLook({ ...state.current.look, skin: kind });
-      }}
+      aria-pressed={live.look[key] === value}
+      onClick={() => setLook({ ...state.current.look, [key]: value })}
     >
       {label}
     </button>
   );
 
-  const table = `${seaTable(live.fits)}\n// 外觀：亮邊 ${tuner.rimOptions[live.look.rim]}、皮膚 ${tuner.skinOptions[live.look.skin ?? 'none']}`;
+  const table = `${seaTable(live.fits)}\n// 外觀：亮邊 ${tuner.rimOptions[live.look.rim]}、皮膚 ${tuner.skinOptions[live.look.pattern ?? 'none']}、膚色 ${tuner.toneOptions[live.look.tone]}`;
   const copy = () => {
     navigator.clipboard
       ?.writeText(table)
@@ -251,21 +240,32 @@ export function DesignsScreen(props: { onBack: () => void }) {
             <legend>{tuner.look}</legend>
             <div className="tuner-row">
               <span>{tuner.rim}</span>
-              {tuner.rimOptions.map((label, rim) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={live.look.rim === rim}
-                  onClick={() => setLook({ ...state.current.look, rim: rim as 0 | 1 | 2 })}
-                >
-                  {label}
-                </button>
-              ))}
+              {tuner.rimOptions.map((label, rim) => lookOption('rim', rim as 0 | 1 | 2, label))}
             </div>
             <div className="tuner-row">
               <span>{tuner.skin}</span>
-              {skinOption(null, tuner.skinOptions.none)}
-              {SKIN_KINDS.map((kind) => skinOption(kind, tuner.skinOptions[kind]))}
+              {lookOption('pattern', null, tuner.skinOptions.none)}
+              {SKIN_PATTERNS.map((pattern: SkinPattern) =>
+                lookOption('pattern', pattern, tuner.skinOptions[pattern]),
+              )}
+            </div>
+            <label className="tuner-slider">
+              <span>
+                {tuner.scale}
+                <output>{live.look.scale.toFixed(1)}</output>
+              </span>
+              <input
+                type="range"
+                min={SCALE_RANGE[0]}
+                max={SCALE_RANGE[1]}
+                step={0.1}
+                value={live.look.scale}
+                onChange={(e) => setLook({ ...state.current.look, scale: Number(e.target.value) })}
+              />
+            </label>
+            <div className="tuner-row">
+              <span>{tuner.tone}</span>
+              {TONES.map((tone) => lookOption('tone', tone, tuner.toneOptions[tone]))}
             </div>
           </fieldset>
           <fieldset>
